@@ -76,3 +76,25 @@ ticket counters were put back to the largest number in use.
   sentence showed in its box.
 - **Not seen on a screen:** the request box with several properties. It needs a request that
   nobody has answered, and making one tells the office. His next public request shows it.
+
+## Removed at his word
+
+Later the same day: "Remove all the other care plans and care plan test and reset the counter
+please." Removed, in one step that would have stopped had anything real been attached:
+
+- The ten plans RC-1001 to RC-1010, with their nine invoices, four card payment records, their
+  inspections and the tickets #6079 to #6087.
+- The requests R-4004 and R-4005 and their two opportunities.
+- The six properties Test 1 to Test 6, and the test customer in his own name with its property
+  and contact.
+- Every notice that named any of them, and the one invoice PDF in the file store.
+
+Checked afterwards: no plan, inspection, card payment or plan invoice is left; the largest
+ticket is #6078; the requests left are R-4001 to R-4003. The counters were put back: the next
+plan is RC-1001, the next ticket #6079, the next request R-4004. His test customer "bell county"
+and its two first properties were kept. The Stripe test payments stay in Stripe's own test
+records, where they bill nobody.
+
+Still his to run: test 6, a request from the public page with a size range only, a new name and
+Check. Test 3 and the renewal test were not finished either; a plan near its end is made again
+when he asks.
