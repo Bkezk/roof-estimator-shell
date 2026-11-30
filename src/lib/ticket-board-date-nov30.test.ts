@@ -79,13 +79,17 @@ describe("the rule (lib/ticket-board-date.ts)", () => {
       kept: DUE,
     });
   });
-  it("a ticket that had no date keeps none", () => {
+  // Nov 30, 2026, later (the audit's fault 10): this read "a ticket that had no date keeps none"
+  // and expected { scheduled_date: THU, kept: null }. "It had no date" was stored the same as
+  // "nothing kept", so taken off the board the ticket kept the board's day. It is now kept that
+  // it had none (ticket-no-date-fix-nov30.test.ts).
+  it("a ticket that had no date keeps that it had none", () => {
     expect(
       boardDateWrite(
         { stage: "open", technician_id: null, scheduled_date: null },
         { technician_id: TECH, scheduled_date: THU },
       ),
-    ).toEqual({ scheduled_date: THU, kept: null });
+    ).toEqual({ scheduled_date: THU, kept: null, keptNoDate: true });
   });
   it("whatever was kept while nobody had it is stale: the date it has now is the one kept", () => {
     expect(
@@ -575,9 +579,11 @@ describe("listBoardJobs: the board knows where a ticket goes back to", () => {
   it("it is read on its own, loosely, and a read that fails leaves it out without stopping the board", () => {
     const svc = flat(read("src/lib/service.functions.ts"));
     expect(svc).toContain("keptDatesOnBoard(sb),");
-    expect(svc).toContain(".select(`id, ${DATE_BEFORE_BOARD}`)");
+    // (Nov 30, 2026, later, the audit's fault 10: it selected "id, ${DATE_BEFORE_BOARD}" alone.
+    // The read now also brings "it had no date", and is a little longer.)
+    expect(svc).toContain(".select(`id, ${DATE_BEFORE_BOARD}, ${NO_DATE_BEFORE_BOARD}`)");
     expect(svc).toMatch(
-      /async function keptDatesOnBoard[\s\S]{0,1700}catch \(e\) \{ console\.error\(/,
+      /async function keptDatesOnBoard[\s\S]{0,1900}catch \(e\) \{ console\.error\(/,
     );
     // The four reads the board always made still name only the generated columns.
     expect(read("src/lib/service.functions.ts")).not.toMatch(
@@ -593,8 +599,11 @@ describe("the generated database types are not edited; the column rides on loose
   it("one place reads it for a write, one place puts it on an update", () => {
     const svc = flat(read("src/lib/service.functions.ts"));
     expect(svc).toContain("async function keptDateOf(sb: SupabaseClient<Database>, id: string)");
+    // (Nov 30, 2026, later, the audit's fault 10: the update carried the kept date's key alone,
+    // and the rule was handed "date_before_board: takenOff ? await keptDateOf(sb, data.id) :
+    // null". "It had no date" now rides beside the kept date, written and read together.)
     expect(svc).toContain(
-      '("kept" in w ? { ...patch, [DATE_BEFORE_BOARD]: w.kept ?? null } : patch) as T;',
+      '("kept" in w ? { ...patch, [DATE_BEFORE_BOARD]: w.kept ?? null, [NO_DATE_BEFORE_BOARD]: w.keptNoDate ? true : null, } : patch) as T;',
     );
     // A read of the kept date that fails stops the write: it is not guessed at.
     expect(svc).toMatch(
@@ -602,7 +611,7 @@ describe("the generated database types are not edited; the column rides on loose
     );
     // Asked only when a technician is being taken off.
     expect(svc).toContain(
-      "{ ...cur, date_before_board: takenOff ? await keptDateOf(sb, data.id) : null }",
+      "{ ...cur, ...(takenOff ? await keptDateOf(sb, data.id) : NOTHING_KEPT) }",
     );
   });
 });

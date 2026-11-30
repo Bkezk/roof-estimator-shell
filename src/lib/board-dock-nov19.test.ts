@@ -142,8 +142,12 @@ describe("the screen", () => {
         page,
       ),
     ).toBe(true);
+    // (Nov 30, 2026, the audit's fault 9: it read "assignFn({ data: { id: a.job.id,
+    // technician_id: a.technician_id, scheduled_date: a.scheduled_date }, })". The same write
+    // now also says what the screen showed of the ticket, so a move from a board that is behind
+    // is refused: board-stale-move-fix-nov30.test.ts.)
     expect(page).toContain(
-      "assignFn({ data: { id: a.job.id, technician_id: a.technician_id, scheduled_date: a.scheduled_date }, })",
+      "assignFn({ data: { id: a.job.id, technician_id: a.technician_id, scheduled_date: a.scheduled_date, ...moveGuard(a.job), }, })",
     );
     expect(page).toContain("const assignFn = useServerFn(assignServiceJob);");
   });

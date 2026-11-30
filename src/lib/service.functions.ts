@@ -44,8 +44,14 @@ import {
   withInstructions,
 } from "@/lib/ticket-instructions";
 import { assignDateProblem, ticketDateProblem } from "@/lib/ticket-date";
-import { boardDateWrite, DATE_BEFORE_BOARD, type BoardDateWrite } from "@/lib/ticket-board-date";
-import { dateMoveNote, dateMoveProblem } from "@/lib/followup-rules";
+import {
+  boardDateWrite,
+  DATE_BEFORE_BOARD,
+  NO_DATE_BEFORE_BOARD,
+  takeOffLeavesNoDate,
+  type BoardDateWrite,
+} from "@/lib/ticket-board-date";
+import { dateMoveNote, dateMoveProblem, longDay } from "@/lib/followup-rules";
 import type { SyncResult } from "@/lib/followups.server";
 import type { OpportunityMove } from "@/lib/opportunities.functions";
 import {
@@ -147,6 +153,8 @@ export type ServiceJobWithTech = ServiceJobRow & {
    * Newer than the generated types: on the row when the database has the column.
    */
   date_before_board?: string | null;
+  /** It had no date when it was put on the board (Nov 30, 2026, the audit's fault 10). */
+  no_date_before_board?: boolean | null;
 };
 
 /**
@@ -198,6 +206,8 @@ export type ServiceJobListRow = Pick<ServiceJobRow, ListJobColumn> & {
    * ticket-board-date.ts). Only the Tech Board's read fills it (listBoardJobs).
    */
   date_before_board?: string | null;
+  /** It had no date then, so it goes back to none (the audit's fault 10). The board's read too. */
+  no_date_before_board?: boolean | null;
 };
 
 type Ctx = { supabase: SupabaseClient<Database>; userId: string };
@@ -247,11 +257,20 @@ async function withTechNames<T extends { technician_id: string | null }>(
 // unassigned it reclaims it previously assigned due date". The rule is ticket-board-date.ts. The
 // column (service_jobs.date_before_board) is newer than the generated database types, so it is
 // read and written through the three loose helpers here; the generated types are not edited.
+// Nov 30, later (the audit's fault 10): `no_date_before_board` rides beside it the same way: a
+// ticket that had no date when it was put on goes back to no date.
 type LooseError = { message: string } | null;
-type KeptDateRow = { id?: string; date_before_board?: string | null };
+type KeptDateRow = {
+  id?: string;
+  date_before_board?: string | null;
+  no_date_before_board?: boolean | null;
+};
+/** What is kept of a ticket's date from before it was put on the board. */
+type KeptBefore = { date_before_board: string | null; no_date_before_board: boolean };
+const NOTHING_KEPT: KeptBefore = { date_before_board: null, no_date_before_board: false };
 
-/** The kept date of one ticket. A read that fails is said: the write that asked for it stops. */
-async function keptDateOf(sb: SupabaseClient<Database>, id: string): Promise<string | null> {
+/** What is kept of one ticket. A read that fails is said: the write that asked for it stops. */
+async function keptDateOf(sb: SupabaseClient<Database>, id: string): Promise<KeptBefore> {
   const loose = sb as unknown as {
     from: (t: string) => {
       select: (c: string) => {
@@ -264,21 +283,24 @@ async function keptDateOf(sb: SupabaseClient<Database>, id: string): Promise<str
   };
   const { data, error } = await loose
     .from("service_jobs")
-    .select(DATE_BEFORE_BOARD)
+    .select(`${DATE_BEFORE_BOARD}, ${NO_DATE_BEFORE_BOARD}`)
     .eq("id", id)
     .maybeSingle();
   if (error) throw new Error(error.message);
-  return data?.date_before_board ?? null;
+  return {
+    date_before_board: data?.date_before_board ?? null,
+    no_date_before_board: data?.no_date_before_board === true,
+  };
 }
 
 /**
  * The kept dates of the tickets that are on the board now (a technician, Open or Scheduled), by
- * ticket: the board says "back to Mon, Dec 1" before a ticket is taken off. A read that fails
- * leaves them out and nothing else is held up: the board then says the day stays, and the save
- * still gives the date back.
+ * ticket: the board says "back to Mon, Dec 1" before a ticket is taken off, or "back to no
+ * date" for one that had none. A read that fails leaves them out and nothing else is held up:
+ * the board then says the day stays, and the save still gives the date back.
  */
-async function keptDatesOnBoard(sb: SupabaseClient<Database>): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
+async function keptDatesOnBoard(sb: SupabaseClient<Database>): Promise<Map<string, KeptBefore>> {
+  const out = new Map<string, KeptBefore>();
   try {
     const loose = sb as unknown as {
       from: (t: string) => {
@@ -287,11 +309,7 @@ async function keptDatesOnBoard(sb: SupabaseClient<Database>): Promise<Map<strin
             c: string,
             v: null,
           ) => {
-            not: (
-              c: string,
-              op: string,
-              v: null,
-            ) => {
+            or: (filters: string) => {
               in: (
                 c: string,
                 v: string[],
@@ -305,13 +323,19 @@ async function keptDatesOnBoard(sb: SupabaseClient<Database>): Promise<Map<strin
     };
     const { data, error } = await loose
       .from("service_jobs")
-      .select(`id, ${DATE_BEFORE_BOARD}`)
+      .select(`id, ${DATE_BEFORE_BOARD}, ${NO_DATE_BEFORE_BOARD}`)
       .is("deleted_at", null)
-      .not(DATE_BEFORE_BOARD, "is", null)
+      .or(`${DATE_BEFORE_BOARD}.not.is.null,${NO_DATE_BEFORE_BOARD}.eq.true`)
       .in("stage", ["open", "scheduled"])
       .limit(BOARD_WEEK_LIMIT);
     if (error) throw new Error(error.message);
-    for (const r of data ?? []) if (r.id && r.date_before_board) out.set(r.id, r.date_before_board);
+    for (const r of data ?? []) {
+      if (!r.id) continue;
+      if (r.date_before_board)
+        out.set(r.id, { date_before_board: r.date_before_board, no_date_before_board: false });
+      else if (r.no_date_before_board === true)
+        out.set(r.id, { date_before_board: null, no_date_before_board: true });
+    }
   } catch (e) {
     console.error(
       `The Tech Board could not read the dates tickets had before they were put on it: ${e instanceof Error ? e.message : String(e)}`,
@@ -320,9 +344,18 @@ async function keptDatesOnBoard(sb: SupabaseClient<Database>): Promise<Map<strin
   return out;
 }
 
-/** A ticket's update with the kept date's key on it, when this write changes it. */
+/**
+ * A ticket's update with the kept date's two keys on it, when this write changes them: the date
+ * it had, and whether it had none. Always both, so one never outlives the other.
+ */
 const withKeptDate = <T extends object>(patch: T, w: BoardDateWrite): T =>
-  ("kept" in w ? { ...patch, [DATE_BEFORE_BOARD]: w.kept ?? null } : patch) as T;
+  ("kept" in w
+    ? {
+        ...patch,
+        [DATE_BEFORE_BOARD]: w.kept ?? null,
+        [NO_DATE_BEFORE_BOARD]: w.keptNoDate ? true : null,
+      }
+    : patch) as T;
 
 /** Every ticket for the office; a technician's own tickets only (RLS filters the rows). */
 export const listServiceJobs = createServerFn({ method: "GET" })
@@ -424,7 +457,13 @@ export const listBoardJobs = createServerFn({ method: "GET" })
     ].filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
     const named = await withTechNames(sb, rows);
     return kept.size
-      ? named.map((r) => (kept.has(r.id) ? { ...r, date_before_board: kept.get(r.id)! } : r))
+      ? named.map((r) => {
+          const k = kept.get(r.id);
+          if (!k) return r;
+          return k.date_before_board
+            ? { ...r, date_before_board: k.date_before_board }
+            : { ...r, no_date_before_board: true };
+        })
       : named;
   });
 
@@ -807,7 +846,7 @@ export const saveServiceJob = createServerFn({ method: "POST" })
         fields.scheduled_date !== undefined ? fields.scheduled_date : cur.scheduled_date;
       const techOff = !!cur.technician_id && !patch.technician_id;
       const onBoard = boardDateWrite(
-        { ...cur, date_before_board: techOff ? await keptDateOf(sb, id) : null },
+        { ...cur, ...(techOff ? await keptDateOf(sb, id) : NOTHING_KEPT) },
         { technician_id: patch.technician_id, scheduled_date: dateAfter },
         "form",
       );
@@ -962,7 +1001,11 @@ async function logTicketDateMove(
   newYmd: string | null | undefined,
   actor: { id: string; name: string | null },
 ): Promise<void> {
-  const note = dateMoveNote("Date", oldYmd, newYmd);
+  // A ticket that had no date when it was put on the board goes back to none when it is taken
+  // off (Nov 30, 2026, the audit's fault 10): that is on record too.
+  const note =
+    dateMoveNote("Date", oldYmd, newYmd) ??
+    (oldYmd && !newYmd ? `Back to no date (it was ${longDay(oldYmd)})` : null);
   if (!note) return;
   const { error } = await sb.from("service_job_events").insert({
     service_job_id: jobId,
@@ -1179,11 +1222,13 @@ export const assignServiceJob = createServerFn({ method: "POST" })
           .nullable(),
         // Work Overview's "Assign to…" on an Unassigned row (Oct 15): the ticket must still
         // have nobody on it, or the call fails with CLAIM_TAKEN — two dispatchers handing out
-        // the same ticket cannot both succeed. A plain reassignment (the Board, the ticket page)
-        // leaves it out and overwrites as before.
+        // the same ticket cannot both succeed. A move that leaves it out overwrites as before.
+        // Since Nov 30, 2026 the Tech Board sends it too, for a ticket its screen showed with
+        // nobody on it (lib/board-phone.ts moveGuard); the site published before that does not.
         expect_unassigned: z.boolean().optional(),
         // Work Overview's drag onto another day (Oct 21): the technician the row showed, who
-        // must still be on the ticket (see above). The Board and the ticket page leave it out.
+        // must still be on the ticket (see above). Since Nov 30, 2026 the Tech Board sends it
+        // too, with the day, for every move of a ticket somebody has (the audit's fault 9).
         expect_technician_id: z.string().uuid().optional(),
         // And the day the row showed (Oct 21, the eighth audit): null for a row without one.
         // Required with expect_technician_id (see above); meaningless without it.
@@ -1198,8 +1243,10 @@ export const assignServiceJob = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<ServiceJobWithTech & { snooze_cleared: boolean }> => {
     const p = await serviceWrite(context);
     if (!dispatchesTickets(p)) throw new Error("Only the office or a manager dispatches tickets");
+    // Every ticket needs a date, said before anything is read, as always. A move with no day is
+    // looked at again below: taking the technician off a ticket that has no date is allowed.
     const dateProblem = assignDateProblem(data.scheduled_date);
-    if (dateProblem) throw new Error(dateProblem);
+    if (dateProblem && data.technician_id) throw new Error(dateProblem);
     const sb = context.supabase;
     const { data: cur, error: cErr } = await sb
       .from("service_jobs")
@@ -1208,6 +1255,17 @@ export const assignServiceJob = createServerFn({ method: "POST" })
       .maybeSingle();
     if (cErr) throw new Error(cErr.message);
     if (!cur) throw new Error("Ticket not found");
+    // Nov 30, 2026 (the audit's fault 10): a ticket a technician has, with no date (a Roof Care
+    // inspection claimed with no day), could not be taken off on the board at all: the take-off
+    // sends no day, because there is none. It takes no date away, so it is let through
+    // (ticket-board-date.ts takeOffLeavesNoDate). Every other move with no day is refused.
+    if (dateProblem && !takeOffLeavesNoDate(cur, data)) throw new Error(dateProblem);
+    // Nov 30, 2026 (the audit's fault 9): only an Open or Scheduled ticket moves on the board.
+    // Until now this was asked only of a move that said which technician it saw, and the Tech
+    // Board said nothing: from a board that was behind, a ticket a technician had since marked
+    // Done could be moved or taken off. Now whatever the move says. No screen assigns a
+    // finished ticket: the board and Work Overview offer only Open and Scheduled ones.
+    if (!MOVABLE_STAGES.includes(cur.stage)) throw new Error(TICKET_CHANGED);
     if (data.expect_unassigned && cur.technician_id) throw new Error(CLAIM_TAKEN);
     // A move from a stale row (Oct 21): the ticket was reassigned or finished since the page
     // loaded — refused, so the drop cannot hand it back or move finished work.
@@ -1236,7 +1294,7 @@ export const assignServiceJob = createServerFn({ method: "POST" })
     // back in this same write. Its day while a technician has it is the day dropped on, as before.
     const takenOff = !!cur.technician_id && !data.technician_id;
     const onBoard = boardDateWrite(
-      { ...cur, date_before_board: takenOff ? await keptDateOf(sb, data.id) : null },
+      { ...cur, ...(takenOff ? await keptDateOf(sb, data.id) : NOTHING_KEPT) },
       data,
     );
     const stage = assignedStage(cur.stage, data.technician_id, onBoard.scheduled_date);
@@ -1626,8 +1684,10 @@ export async function moveCarePlanTicketDate(
   if (!cur || cur.deleted_at || cur.scheduled_date === toYmd) return;
   // A pushed-back inspection says what the ticket's date is: a date kept from before the ticket
   // was put on the board is cleared, so taking the technician off later does not undo the push
-  // (Nov 30, 2026; ticket-board-date.ts).
-  const hadKept = !!(cur as { date_before_board?: string | null }).date_before_board;
+  // (Nov 30, 2026; ticket-board-date.ts). The same for "it had no date" (the audit's fault 10):
+  // nearly every plan inspection is made with no date, and pushed back it now has one.
+  const before = cur as { date_before_board?: string | null; no_date_before_board?: boolean };
+  const hadKept = !!before.date_before_board || before.no_date_before_board === true;
   const { data: saved, error: uErr } = await sb
     .from("service_jobs")
     .update(
@@ -1645,4 +1705,92 @@ export async function moveCarePlanTicketDate(
     technician_id: cur.technician_id,
     scheduled_date: cur.scheduled_date,
   });
+}
+
+/**
+ * A person is about to be deleted (Admin › Users; Nov 30, 2026, the audit's fault 11). Until now
+ * the database alone emptied the technician on every ticket of theirs (the foreign key's ON
+ * DELETE SET NULL): no date was given back, an Open or Scheduled ticket stayed Scheduled with
+ * nobody on it, and the date kept from before the board stayed filled, so the next time it was
+ * put on, a board day was kept as "the date it had".
+ *
+ * So each of their Open and Scheduled tickets is taken off first, with the write the board makes
+ * for a take-off (assignServiceJob): the rule asked (ticket-board-date.ts), the date given back,
+ * the stage as a take-off leaves it. The date's way back goes on the ticket's Timeline, its crew
+ * loses its lead and its follow-up is closed as "unassigned", all without a notice: nobody is
+ * told once for each ticket. Tickets at Done or later are left as the foreign key leaves them.
+ * Answers how many live tickets went back to Unassigned.
+ */
+export async function takeTechnicianOff(
+  sb: SupabaseClient<Database>,
+  technicianId: string,
+  actor: { id: string; name: string | null },
+): Promise<number> {
+  const { data: theirs, error } = await sb
+    .from("service_jobs")
+    .select("id, stage, scheduled_date, technician_id")
+    .eq("technician_id", technicianId)
+    .in("stage", [...MOVABLE_STAGES]);
+  if (error) throw new Error(error.message);
+  let count = 0;
+  for (const cur of theirs ?? []) {
+    const onBoard = boardDateWrite(
+      { ...cur, ...(await keptDateOf(sb, cur.id)) },
+      { technician_id: null, scheduled_date: cur.scheduled_date },
+    );
+    const { data: row, error: uErr } = await sb
+      .from("service_jobs")
+      .update(
+        withKeptDate(
+          {
+            technician_id: null,
+            scheduled_date: onBoard.scheduled_date,
+            stage: assignedStage(cur.stage, null, onBoard.scheduled_date),
+            updated_by_name: actor.name,
+          },
+          onBoard,
+        ),
+      )
+      .eq("id", cur.id)
+      // Still theirs and still Open or Scheduled at the write: one that moved on in between is
+      // left as it is.
+      .eq("technician_id", technicianId)
+      .in("stage", [...MOVABLE_STAGES])
+      .select("*")
+      .maybeSingle();
+    if (uErr) throw new Error(uErr.message);
+    if (!row) continue;
+    if (!row.deleted_at) count += 1;
+    // The ticket is saved. What follows is best effort, as it is after a drop on the board: the
+    // person's removal is not stopped by it.
+    try {
+      await logTicketDateMove(sb, row.id, cur.scheduled_date, row.scheduled_date, actor);
+      const { syncCrewLead } = await import("@/lib/service-crew.server");
+      await syncCrewLead(sb, row.id, null);
+      const { syncFollowup } = await import("@/lib/followups.server");
+      await syncFollowup(
+        {
+          kind: "ticket",
+          itemId: row.id,
+          accountId: row.account_id,
+          // Nobody: the open follow-up is closed as "unassigned", and no notice is sent.
+          assigneeId: null,
+          title: `Ticket #${row.number} ${row.customer_name}`,
+          url: `/service?id=${row.id}`,
+          closing: !!row.deleted_at,
+          closeReason: "deleted",
+          dueDate: row.scheduled_date,
+          actorId: actor.id,
+          actorName: actor.name,
+          quiet: true,
+        },
+        sb,
+      );
+    } catch (e) {
+      console.error(
+        `Ticket #${row.number} went back to Unassigned, but its crew or follow-up did not follow: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }
+  return count;
 }

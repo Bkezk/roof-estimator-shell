@@ -246,17 +246,21 @@ describe("the bar at the bottom of the pop-up", () => {
   it("with a change picked it is the one button that saves, saying what it will do", () => {
     expect(f).toContain("{canMove && changed ? (");
     expect(f).toContain('aria-label={words ? moveWordsLine(words) : "Pick a day to save"}');
-    expect(f).toContain('{!date ? "Pick a day to save" : (words?.main ?? "Save")}');
+    // (Nov 30, 2026, the audit's fault 10: these two read "{!date ? …" and "disabled={!changed
+    // || !date}". A move still needs a day, but one: Nobody on a ticket that has no date, which
+    // could not be taken off here at all: ticket-no-date-fix-nov30.test.ts.)
+    expect(f).toContain('{needsDay ? "Pick a day to save" : (words?.main ?? "Save")}');
     expect(f).toContain("{words.sub}");
     // Only a real change with a day, through the same single write as a drag.
-    expect(f).toContain("disabled={!changed || !date}");
+    expect(f).toContain("disabled={!changed || needsDay}");
     expect(f).toContain(
       "props.onMove(j, { technician_id: tech || null, scheduled_date: date || null }); props.onClose();",
     );
     // (Nov 30, 2026: it read "say: moveSummary(job.number, name, plan),". The line now also
-    // says the date an unassigned ticket went back to; lib/ticket-board-date.ts.)
+    // says the date an unassigned ticket went back to; lib/ticket-board-date.ts. Later that
+    // day, the audit's fault 10: and that a ticket which had no date has none again.)
     expect(flat(page)).toContain(
-      "say: moveSummary(job.number, name, plan, dateGivenBack(job, plan)),",
+      "say: moveSummary( job.number, name, plan, dateGivenBack(job, plan), noDateGivenBack(job, plan), ),",
     );
   });
   it("Put back undoes the picking without saving anything", () => {

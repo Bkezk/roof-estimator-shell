@@ -74,12 +74,13 @@ import {
   PHONE_BOARD_HINT,
   PHONE_BOARD_HINT_READ,
   PREV_WEEK_KEY,
+  moveGuard,
   moveSummary,
   type MovePlan,
 } from "@/lib/board-phone";
 import { cellTone, rowHeaderTone, shadedRow } from "@/lib/board-rows";
 import { weekLabel } from "@/lib/board-week";
-import { dateGivenBack } from "@/lib/ticket-board-date";
+import { dateGivenBack, noDateGivenBack } from "@/lib/ticket-board-date";
 import {
   assignedStage,
   boardDay,
@@ -198,9 +199,18 @@ function Board({ week }: { week?: string | undefined }) {
   const [over, setOver] = useState<string | null>(null);
 
   const assign = useMutation({
+    // Every move says what this screen showed of the ticket (Nov 30, 2026, the audit's fault 9;
+    // lib/board-phone.ts moveGuard): who had it and on which day, or that nobody had it. A move
+    // from a board that is behind is refused, said in the toast below, and the board reads
+    // itself again (onSettled).
     mutationFn: (a: Assign) =>
       assignFn({
-        data: { id: a.job.id, technician_id: a.technician_id, scheduled_date: a.scheduled_date },
+        data: {
+          id: a.job.id,
+          technician_id: a.technician_id,
+          scheduled_date: a.scheduled_date,
+          ...moveGuard(a.job),
+        },
       }),
     onMutate: async (a) => {
       await qc.cancelQueries({ queryKey: boardKey });
@@ -213,8 +223,11 @@ function Board({ week }: { week?: string | undefined }) {
                 technician_id: a.technician_id,
                 technician_name: a.technician_name,
                 // Taken off its technician, it goes back to the date it had before it was put
-                // on the board (Nov 30, 2026): drawn at once, as the server will write it.
-                scheduled_date: dateGivenBack(j, a) ?? a.scheduled_date,
+                // on the board (Nov 30, 2026): drawn at once, as the server will write it. One
+                // that had no date then goes back to none.
+                scheduled_date: noDateGivenBack(j, a)
+                  ? null
+                  : (dateGivenBack(j, a) ?? a.scheduled_date),
                 stage: stageAfter(j, a.technician_id, a.scheduled_date),
               }
             : j,
@@ -389,8 +402,15 @@ function Board({ week }: { week?: string | undefined }) {
       technician_id: plan.technician_id,
       technician_name: name,
       scheduled_date: plan.scheduled_date,
-      // Unassigned and its day left alone: the line says the date it went back to (Nov 30).
-      say: moveSummary(job.number, name, plan, dateGivenBack(job, plan)),
+      // Unassigned and its day left alone: the line says the date it went back to (Nov 30), or
+      // that it has no date again.
+      say: moveSummary(
+        job.number,
+        name,
+        plan,
+        dateGivenBack(job, plan),
+        noDateGivenBack(job, plan),
+      ),
     });
   };
   const weekDropClass = (key: string) =>

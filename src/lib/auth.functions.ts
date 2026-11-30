@@ -362,7 +362,7 @@ const deleteUserSchema = z.object({ id: z.string().uuid() });
 export const deleteUser = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((data) => deleteUserSchema.parse(data))
-  .handler(async ({ data, context }): Promise<{ id: string }> => {
+  .handler(async ({ data, context }): Promise<{ id: string; tickets_unassigned: number }> => {
     await assertAdmin(context.supabase, context.userId);
     if (data.id === context.userId) {
       throw new Error("You cannot delete your own account");
@@ -379,11 +379,27 @@ export const deleteUser = createServerFn({ method: "POST" })
         .eq("role", "admin");
       if ((count ?? 0) <= 1) throw new Error("Cannot delete the last admin");
     }
+    // Their Open and Scheduled tickets go back to Unassigned first (Nov 30, 2026, the audit's
+    // fault 11): with the board's own take-off, so each gets back the date it had before it was
+    // put on the board and is Open again. Left to the database, the technician was only emptied:
+    // the ticket stayed Scheduled with nobody, on the board's day. As the admin, under the row
+    // rules, so each ticket's History says who did it. A ticket that cannot be taken off stops
+    // the removal, and the reason is said.
+    const { data: by } = await context.supabase
+      .from("profiles")
+      .select("full_name, email")
+      .eq("id", context.userId)
+      .maybeSingle();
+    const { takeTechnicianOff } = await import("@/lib/service.functions");
+    const tickets_unassigned = await takeTechnicianOff(context.supabase, data.id, {
+      id: context.userId,
+      name: (by?.full_name ?? "").trim() || by?.email || null,
+    });
     // FK cascade removes the profile row.
     const supabaseAdmin = await admin();
     const { error } = await supabaseAdmin.auth.admin.deleteUser(data.id);
     if (error) throw new Error(error.message);
-    return { id: data.id };
+    return { id: data.id, tickets_unassigned };
   });
 
 const signOutEverywhereSchema = z.object({ id: z.string().uuid() });

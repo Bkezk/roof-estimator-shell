@@ -22,7 +22,7 @@
  * is now carried to.
  */
 import { boardDay, shiftDays } from "@/lib/service-schedule";
-import { dateGivenBack } from "@/lib/ticket-board-date";
+import { dateGivenBack, noDateGivenBack, takeOffLeavesNoDate } from "@/lib/ticket-board-date";
 
 /**
  * Which screens get the phone board: anything narrower than a tablet, and a touch screen up to a
@@ -74,6 +74,8 @@ export interface MoveJob {
   scheduled_date: string | null;
   /** The date it had before it was put on the board (Nov 30, 2026; ticket-board-date.ts). */
   date_before_board?: string | null | undefined;
+  /** It had no date then, so taken off it goes back to none (the audit of Nov 30, fault 10). */
+  no_date_before_board?: boolean | null | undefined;
 }
 export interface MovePlan {
   technician_id: string | null;
@@ -133,6 +135,34 @@ export function dropOutcome(job: MoveJob, target: DropTarget | null): DropOutcom
   const plan = planDrop(job, target);
   return plan ? { kind: "move", plan } : null;
 }
+
+/**
+ * What the board saw of a ticket, sent with its move (Nov 30, 2026, the audit's fault 9). Until
+ * then the Tech Board said nothing, so a move from a board that was behind was written over
+ * whatever had happened since: a take-off sent that screen's old day, which the server read as
+ * "another day named" and wrote, and the date kept from before the board was lost. Now a ticket
+ * somebody has says who and on which day the screen showed, and a ticket nobody has says so:
+ * the server refuses a move whose ticket has changed (assignServiceJob: TICKET_CHANGED,
+ * CLAIM_TAKEN), and the board reads itself again.
+ */
+export type MoveGuard =
+  | { expect_unassigned: true }
+  | { expect_technician_id: string; expect_scheduled_date: string | null };
+export const moveGuard = (job: Pick<MoveJob, "technician_id" | "scheduled_date">): MoveGuard =>
+  job.technician_id
+    ? {
+        expect_technician_id: job.technician_id,
+        expect_scheduled_date: job.scheduled_date ?? null,
+      }
+    : { expect_unassigned: true };
+
+/**
+ * Does this move still want a day picked before it can be saved? Every move does, but one:
+ * taking the technician off a ticket that has no date leaves it with none (Nov 30, 2026, the
+ * audit's fault 10; until then such a ticket could not be taken off on the board at all).
+ */
+export const moveNeedsDay = (job: MoveJob, plan: MovePlan): boolean =>
+  !plan.scheduled_date && !takeOffLeavesNoDate(job, plan);
 
 /** The move a tap on a technician in the pop-up makes: that technician, the day dropped on. */
 export const askPlan = (job: MoveJob, ymd: string, techId: string): MovePlan | null =>
@@ -283,6 +313,8 @@ export function moveWords(
   // Taken off and its day left alone: it goes back to the date it had before it was put on the
   // board (Nov 30, 2026; ticket-board-date.ts), and the words say so.
   const back = dateGivenBack(job, plan);
+  // A ticket that had no date when it was put on goes back to none (the audit's fault 10).
+  const backToNone = noDateGivenBack(job, plan);
   const tech = job.technician_id ?? null;
   const day = job.scheduled_date ?? null;
   const techChanged = (plan.technician_id ?? null) !== tech;
@@ -298,18 +330,28 @@ export function moveWords(
     return {
       main: `Take it off ${fromName ?? "its technician"}`,
       sub: back
-        ? `Unassigned, back to ${dayShort(back)}`
-        : !to
-          ? "Unassigned, no day"
-          : dayChanged
-            ? `Unassigned, moves to ${to}`
-            : `Unassigned, still ${to}`,
+        ? `Unassigned, ${backWords(back)}`
+        : backToNone
+          ? `Unassigned, ${backWords(null)}`
+          : !to
+            ? "Unassigned, no day"
+            : dayChanged
+              ? `Unassigned, moves to ${to}`
+              : `Unassigned, still ${to}`,
     };
   return {
     main: `Give to ${toName ?? "this technician"}`,
     sub: !to ? "No day yet" : !dayChanged ? `Same day: ${to}` : day ? `Moves to ${to}` : `On ${to}`,
   };
 }
+
+/**
+ * Where a ticket's date goes when its technician is taken off: "back to Mon, Dec 1", or, for a
+ * ticket that had no date when it was put on the board, "back to no date". Said the same on the
+ * board before the move, after it, and on the ticket's own form.
+ */
+export const backWords = (backTo: string | null): string =>
+  backTo ? `back to ${dayShort(backTo)}` : "back to no date";
 
 /** The same in one line, for a screen reader and the dragged ticket: "Give to Garry Peters. Same day: Fri, Nov 20." */
 export const moveWordsLine = (w: MoveWords): string => `${w.main}. ${w.sub}.`;
@@ -338,20 +380,44 @@ export const PHONE_BOARD_HINT_READ = "Who is where this week. Tap a ticket for i
  * What a move did, said once it is saved: "Ticket #6071: Garry Peters, Tue, Nov 17."
  * `backTo` (Nov 30, 2026): the date an unassigned ticket went back to (ticket-board-date.ts
  * dateGivenBack), when it did: "Ticket #6071 is unassigned, back to Mon, Nov 16."
+ * `backToNone` (the audit of Nov 30, fault 10): it had no date when it was put on and has none
+ * again (noDateGivenBack): "Ticket #6071 is unassigned, back to no date."
  */
 export function moveSummary(
   number: number,
   techName: string | null,
   plan: MovePlan,
   backTo?: string | null,
+  backToNone?: boolean,
 ): string {
   const day = plan.scheduled_date ? dayShort(plan.scheduled_date) : null;
   if (!plan.technician_id && backTo)
-    return `Ticket #${number} is unassigned, back to ${dayShort(backTo)}.`;
+    return `Ticket #${number} is unassigned, ${backWords(backTo)}.`;
+  if (!plan.technician_id && backToNone)
+    return `Ticket #${number} is unassigned, ${backWords(null)}.`;
   if (!plan.technician_id)
     return `Ticket #${number} is unassigned${day ? `, still set for ${day}` : ""}.`;
   const who = techName ?? "a technician";
   return day ? `Ticket #${number}: ${who}, ${day}.` : `Ticket #${number}: ${who}, no day yet.`;
+}
+
+/**
+ * The ticket's own form, once a save is back (Nov 30, 2026, the audit's fault 8). `sent` is the
+ * technician and date the form sent, `saved` what the ticket has now. They differ when the save
+ * took the technician off and the ticket got its earlier date back: the form then says so,
+ * where it used to say only "Ticket #6090 saved" and go on showing the date it had sent.
+ *   "Ticket #6090 saved. Unassigned, so its date is back to Tue, Dec 1."
+ *   "Ticket #6090 saved. Unassigned, so it is back to no date."
+ */
+export function savedWords(number: number, sent: MovePlan, saved: MovePlan): string {
+  const plain = `Ticket #${number} saved`;
+  const date = saved.scheduled_date ?? null;
+  if (date === (sent.scheduled_date ?? null)) return plain;
+  if (saved.technician_id)
+    return date ? `${plain}. Its date is ${dayShort(date)}.` : `${plain}. It has no date.`;
+  return date
+    ? `${plain}. Unassigned, so its date is ${backWords(date)}.`
+    : `${plain}. Unassigned, so it is ${backWords(null)}.`;
 }
 
 // ---- The details pop-up ------------------------------------------------------------------------

@@ -97,6 +97,7 @@ import {
   seesInvoices,
 } from "@/lib/access";
 import { TICKET_DATE_REQUIRED } from "@/lib/ticket-date";
+import { savedWords } from "@/lib/board-phone";
 import {
   canCloseOut,
   isInspectionType,
@@ -1812,8 +1813,29 @@ function TicketEditor({ job, seed }: { job: ServiceJobWithTech | null; seed?: Se
         void qc.invalidateQueries({ queryKey: fieldKeys.instructions(row.id) });
         // A save can move the stage (Open → Scheduled): its date on the strip.
         void qc.invalidateQueries({ queryKey: fieldKeys.events(row.id) });
-        setSavedKey(draftKey(draft));
-        toast.success(`Ticket #${row.number} saved`);
+        // The technician and the date are the saved ticket's from here on (Nov 30, 2026, the
+        // audit's fault 8). A save that takes the technician off gives the ticket back the date
+        // it had before it was put on the board (lib/ticket-board-date.ts), and this form went
+        // on showing the date it had sent: the next save, of anything, wrote that date back.
+        // Before the saved key is set, so the form shows what is stored and is not "unsaved".
+        const stored = {
+          technician_id: row.technician_id ?? "",
+          scheduled_date: row.scheduled_date ?? "",
+        };
+        setDraft((d) => ({ ...d, ...stored }));
+        setSavedKey(draftKey({ ...draft, ...stored }));
+        // "Ticket #6090 saved", and when the date is not the one this form sent, where it went:
+        // "Unassigned, so its date is back to Tue, Dec 1."
+        toast.success(
+          savedWords(
+            row.number,
+            {
+              technician_id: draft.technician_id || null,
+              scheduled_date: draft.scheduled_date || null,
+            },
+            row,
+          ),
+        );
         // The customer or the property changed on a ticket with an invoice (Nov 26): what
         // became of each invoice is said, and a draft that did not follow is said loudly.
         for (const note of row.invoice_notes ?? []) toast.success(note, { duration: 15_000 });
