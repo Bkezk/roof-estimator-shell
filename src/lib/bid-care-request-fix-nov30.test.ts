@@ -216,6 +216,7 @@ describe("14a. the server keeps the database's reason and hands the sentence to 
     expect(r["status"]).toBe("lost");
     expect(oppStatus()).toBe("quoted");
     expect(r["opportunity_kept"]).toBe(BID_CARE_NOT_LOST);
+    expect(r["opportunity_kept"]).toContain("The opportunity was not marked Lost");
   });
   it("a Submitted bid still makes an Open one Quoted, and nothing is said", async () => {
     setup({ opp: { status: "open" }, bid: { status: "draft", submitted_at: null } });
@@ -249,6 +250,9 @@ describe("14a. the server keeps the database's reason and hands the sentence to 
     expect(calls()).toBe(before + 1);
     expect(again).not.toHaveProperty("opportunity_kept");
     expect(oppStatus()).toBe("quoted");
+    // A save that changes the status back and forth says it each time it is marked Won.
+    await save("submitted");
+    expect((await save("won"))["opportunity_kept"]).toContain("was not marked Won");
   });
   it("linking a bid that is already Won says it at the link", async () => {
     setup({ opp: { bid_id: null }, bid: { status: "won", opportunity_id: null } });
