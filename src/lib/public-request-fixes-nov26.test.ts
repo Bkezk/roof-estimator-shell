@@ -39,6 +39,7 @@ import {
   REQUEST_HAS_PLAN,
   REQUEST_OTHER_PROPERTY,
   REQUEST_SAY_WHO_FIRST,
+  requestStartBox,
   requestStep,
   requestStepWords,
   sameBuilding,
@@ -667,7 +668,20 @@ describe("17. the plan starts by itself only at the building they typed", () => 
     expect(STRIP).toContain(
       "return finish(m.account_id, m.site_id, m.account_name, m.same_address);",
     );
-    expect(STRIP).toContain("{sameAddress ? CARE_START_BUTTON : CARE_START_HERE_BUTTON}");
+    // Nov 30, 2026 (the audit of that day, number 6): the button's words come from the rule
+    // that draws the start part of the box, because the button now stays, as "Try again",
+    // after a start that did not go. With no reason on the box the two names are as they were.
+    expect(STRIP).toContain("{box.start}");
+    const words = (sameAddress: boolean) =>
+      requestStartBox({
+        auto: { ok: true },
+        startWhy: null,
+        priceAsk: false,
+        sameAddress,
+        again: false,
+      }).start;
+    expect(words(true)).toBe("Start the plan");
+    expect(words(false)).toBe(CARE_START_HERE_BUTTON);
     expect(STRIP).toContain(
       "onClick={() => start.mutate({ siteId: opp.site_id!, addressOk: !sameAddress })}",
     );
@@ -722,7 +736,9 @@ describe("18. a size from the public page is checked only when a map agrees with
       ': await sb.rpc("roof_care_sign_up_await_payment", { ...signing, ...(data.size_ok ? { p_size_ok: true } : {}), });',
     );
     // Nov 30, 2026: the same call, now also told the office's pick of a price when it made one.
-    expect(fns).toContain("? await signFromRequest(sb, { p_request: from.request_id, ...signing,");
+    // Nov 30, 2026, later (the audit of that day, number 1): the sign-up is handed the request
+    // itself, so it asks the price question in one place; it was `from.request_id`.
+    expect(fns).toContain("? await signFromRequest(sb, { p_request: from.request.id, ...signing,");
   });
   it("the plan says the map's own number beside a size it does not agree with", () => {
     const size = (unchecked: boolean, map_sqft: number | null) =>
@@ -773,7 +789,9 @@ describe("28. a plan that was ended, a plan not read back, a refusal that does n
       "{requestStepWords(step, r, { ended_on: q.data?.plan_ended_on, paid: q.data?.plan_paid, })}",
     );
     // The plan's waiting steps are for a plan that waits, not for one that was ended.
-    expect(STRIP).toContain('{step === "signed" && opp.site_id && (');
+    // Nov 30, 2026 (the audit of that day, 14c): drawn from the plan's own property, which is
+    // the opportunity's unless the opportunity was moved after the plan was made.
+    expect(STRIP).toContain('{step === "signed" && planSiteId && (');
   });
 
   it("(d2) a plan that is signed and cannot be read back is said as that, and its request is tied", async () => {

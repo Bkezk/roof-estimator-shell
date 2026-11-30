@@ -198,6 +198,17 @@ export function createReminderHint(input: {
 }
 
 /**
+ * The amount in the form's box when the saved amount changed under it (Nov 30, 2026; the audit
+ * of that day, 14d). The plan a public Roof Care request started is signed at another price
+ * than the page showed, and the database puts the plan's price on the opportunity while its
+ * form is open. An amount nobody typed over follows what is saved, so the box shows it and a
+ * later Save does not put the old amount back. One somebody typed stays theirs.
+ */
+export function amountFollowsSaved(inBox: number, savedWas: number, savedNow: number): number {
+  return inBox === savedWas ? savedNow : inBox;
+}
+
+/**
  * "Referred by" as it is saved (owner, Nov 18: "add a form on an opp shows who referred the
  * customer"): left out = kept as it is (undefined), so a caller that knows nothing of the box
  * never wipes the credit; blank clears it (null); otherwise the name, trimmed.

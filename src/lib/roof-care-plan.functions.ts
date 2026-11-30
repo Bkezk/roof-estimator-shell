@@ -99,15 +99,20 @@ import {
   REQUEST_HAS_PLAN,
   REQUEST_OTHER_PROPERTY,
   REQUEST_SAY_WHO_FIRST,
+  carePickStands,
   carePrefill,
   carePrefillNote,
   carePriceAsk,
+  carePriceAskFromRefusal,
+  carePriceAskWords,
+  carePriceMovedWords,
   careStartsItself,
   requestBuilding,
   sameBuilding,
   siteBuilding,
   type CarePriceAsk,
   type CarePriceChoice,
+  type PublicRequestRow,
 } from "@/lib/public-requests";
 import { NOT_PLACED_LINE, placedRoughly } from "@/lib/roof-care-locate";
 import { PLAN_KEYS } from "@/lib/roof-care-price";
@@ -869,8 +874,19 @@ async function signUpPlan(
    * Nov 26: the public request the plan is started from. The database then signs the plan and
    * points the request at it in one step, refuses a request that already has its plan, and
    * marks a size the map does not agree with "not checked" (roof_care_sign_up_from_request).
+   *
+   * Nov 30, 2026 (the audit of that day, numbers 1 and 16): the request itself is handed over,
+   * as it was read for this press, so the price question is asked here, in one place, for the
+   * Start button and for the sign-up window alike. `price_seen`: the two numbers the screen
+   * showed with the pick. `drive`: the drive the caller already worked out for this press, so
+   * it is worked out once and the price cannot move between two lookups.
    */
-  from?: { request_id: string; price_choice?: CarePriceChoice },
+  from?: {
+    request: PublicRequestRow;
+    price_choice?: CarePriceChoice;
+    price_seen?: CarePriceAsk;
+    drive?: RoofCareDrive;
+  },
 ): Promise<RoofCarePlan> {
   {
     const p = await signedIn(context);
@@ -885,7 +901,7 @@ async function signUpPlan(
       const boss = managesTickets(p);
       if (!boss || !data.size_ok) throw new Error(sizeSmallerLine(mapSqft, data.sqft, boss));
     }
-    const drive = await siteDrive(sb, site);
+    const drive = from?.drive ?? (await siteDrive(sb, site));
     if (!drive) throw new Error(NOT_PLACED_LINE);
     // The price the plan would be saved at, against the one the customer was shown.
     const { data: priced, error: pErr } = await sb.rpc("roof_care_price", {
@@ -898,6 +914,27 @@ async function signUpPlan(
     const now = answer.ready ? answer.plans.find((o) => o.plan === data.plan) : undefined;
     if (now && now.price !== Math.round(data.shown_price))
       throw new Error(priceChangedLine(data.shown_price, now.price));
+    // Nov 30 (owner: "go on 16"): the price the page showed them against today's. When the two
+    // differ the plan does not start by itself: both are answered, and the office picks one.
+    // Only for the plan and the size the request itself names, as the database asks it: another
+    // plan or size typed in the window is a price the office is choosing. The database asks the
+    // same question again and signs nothing without the pick.
+    let priceChoice: CarePriceChoice | undefined;
+    if (from && now) {
+      const q = from.request;
+      const own =
+        q.plan === data.plan && q.sqft != null && Math.round(q.sqft) === Math.round(data.sqft);
+      const priceAsk = own ? carePriceAsk(q.shown_price, now.price) : null;
+      if (priceAsk && !from.price_choice) throw new PlanPriceQuestion(priceAsk);
+      // The pick came with the two numbers that were on the buttons. When the one that was
+      // pressed is no longer the price the plan would start at, nothing is signed.
+      if (
+        from.price_choice &&
+        !carePickStands(from.price_choice, from.price_seen, priceAsk, now.price)
+      )
+        throw new PlanPriceQuestion(priceAsk, carePriceMovedWords(priceAsk, now.price));
+      if (priceAsk) priceChoice = from.price_choice;
+    }
     // Signed, and waiting for its payment (Nov 19): no inspection is made until the plan's
     // invoice is paid. The older roof_care_sign_up is left for a page published before this.
     const signing = {
@@ -921,10 +958,13 @@ async function signUpPlan(
     };
     const { data: planId, error } = from
       ? await signFromRequest(sb, {
-          p_request: from.request_id,
+          p_request: from.request.id,
           ...signing,
           // Nov 30: only when the office picked a price, so a page that did not ask sends none.
-          ...(from.price_choice ? { p_price_choice: from.price_choice } : {}),
+          ...(priceChoice ? { p_price_choice: priceChoice } : {}),
+          // Nov 30, 2026: a manager's "the typed size is right" tick in the sign-up window,
+          // which now signs through this door too. The Start button never sends one.
+          ...(data.size_ok ? { p_size_ok: true } : {}),
         })
       : await sb.rpc("roof_care_sign_up_await_payment", {
           ...signing,
@@ -999,6 +1039,21 @@ export class PlanSignedNotRead extends Error {
   }
 }
 
+/**
+ * Nothing was signed (Nov 30, 2026): the price the page showed is not today's, and the office
+ * has to pick one. `ask`: the two prices as they stand, null when they are now the same.
+ * `moved`: said when a pick came and the number on its button was no longer right.
+ */
+export class PlanPriceQuestion extends Error {
+  constructor(
+    readonly ask: CarePriceAsk | null,
+    readonly moved?: string,
+  ) {
+    super(moved ?? (ask ? carePriceAskWords(ask) : "The price changed. Press again."));
+    this.name = "PlanPriceQuestion";
+  }
+}
+
 /** roof_care_sign_up_from_request (20261125300000): not in the generated types. */
 type SignFromRequest = (
   fn: "roof_care_sign_up_from_request",
@@ -1020,7 +1075,152 @@ export interface StartedFromRequest {
    * property, and the office picks which one the plan starts at.
    */
   price?: CarePriceAsk;
+  /**
+   * Nov 30, 2026: nothing was signed. A pick came, and the number on its button was no longer
+   * the price the plan would start at. Said to the office; `price` then holds the two prices
+   * as they stand now, or is absent when they are the same again.
+   */
+  price_changed?: string;
 }
+
+/** The two numbers the screen showed with a price pick. */
+const priceSeenInput = z.object({
+  shown: z.number().finite().positive(),
+  today: z.number().finite().positive(),
+});
+
+/**
+ * The drive to a property and today's price there for one plan and size, worked out once for
+ * a press (Nov 30, 2026; the audit's number 16). It was worked out by the Start button and then
+ * again by the sign-up: when a map lookup fell back between the two, the prices differed and
+ * the press failed, or the plan was signed at a number that was not the one on the button.
+ * `price`: null when the office's prices have no plain price for that roof.
+ */
+async function driveAndPrice(
+  sb: Sb,
+  site: Site,
+  sqft: number,
+  plan: (typeof PLAN_KEYS)[number],
+): Promise<{ drive: RoofCareDrive; price: number | null }> {
+  const drive = await siteDrive(sb, site);
+  if (!drive) throw new Error(NOT_PLACED_LINE);
+  const { data: priced, error } = await sb.rpc("roof_care_price", {
+    p_sqft: sqft,
+    p_hours: drive.hours,
+    p_miles: drive.miles,
+  });
+  if (error) throw new Error(error.message);
+  const answer = readPriceAnswer(priced);
+  const now = answer.ready ? answer.plans.find((o) => o.plan === plan) : undefined;
+  return { drive, price: now ? now.price : null };
+}
+
+/**
+ * A request as it stands this moment, ready for its plan to be signed at one property, or the
+ * plain reason it is not (Nov 26; the audit's number 15). For the Start button and, since
+ * Nov 30, 2026, for the sign-up window opened from a request: an answer somebody else gave
+ * while the page sat open is seen here, before anything is signed.
+ */
+async function requestAtSite(
+  context: Ctx,
+  r: PublicRequestRow,
+  siteId: string,
+): Promise<PublicRequestRow> {
+  const sb = context.supabase;
+  if (r.roof_care_plan_id) {
+    const { data: has, error: hErr } = await sb
+      .from("roof_care_plans")
+      .select("status")
+      .eq("id", r.roof_care_plan_id)
+      .maybeSingle();
+    if (hErr) throw new Error(hErr.message);
+    if (has?.status === "awaiting_payment" || has?.status === "active")
+      throw new Error(REQUEST_HAS_PLAN);
+  }
+  let q = r;
+  // Nov 30, 2026 (the audit's number 7): its plan was ended before it was ever paid, and its
+  // opportunity was put on this property in the meantime. The request moves here, so the plan
+  // can be started again (public_request_handle allows exactly this).
+  if (q.site_id !== siteId) {
+    const { requestOpenAgainAt, handleRequest } = await import("@/lib/public-requests.functions");
+    const again = await requestOpenAgainAt(context, q);
+    if (again && again.site_id === siteId)
+      q = await handleRequest(context, {
+        id: q.id,
+        status: "matched",
+        account_id: again.account_id,
+        site_id: siteId,
+      });
+  }
+  if (q.status !== "matched" || !q.account_id) throw new Error(REQUEST_SAY_WHO_FIRST);
+  if (q.site_id !== siteId) throw new Error(REQUEST_OTHER_PROPERTY);
+  return q;
+}
+
+/**
+ * Signs the plan a request asks for through the one door (signUpPlan with its request), and
+ * answers what the page needs: the plan, or the price question when nothing was signed.
+ */
+async function signForRequest(
+  context: Ctx,
+  data: z.infer<typeof signUpInput>,
+  from: NonNullable<Parameters<typeof signUpPlan>[2]>,
+): Promise<StartedFromRequest> {
+  try {
+    return { plan: await signUpPlan(context, data, from), tied: true };
+  } catch (e) {
+    // The plan is signed and tied; only the read back failed. Said as that.
+    if (e instanceof PlanSignedNotRead) return { plan: null, tied: true, unread: true };
+    if (e instanceof PlanPriceQuestion)
+      return {
+        plan: null,
+        tied: false,
+        ...(e.ask ? { price: e.ask } : {}),
+        ...(e.moved ? { price_changed: e.moved } : {}),
+      };
+    // The database is the judge of the price: where it found two prices and this page found
+    // one, its refusal is read and the office is asked all the same.
+    const asked = carePriceAskFromRefusal(e instanceof Error ? e.message : "");
+    if (asked) return { plan: null, tied: false, price: asked };
+    throw e;
+  }
+}
+
+/**
+ * The sign-up window opened from a public Roof Care request (Nov 30, 2026; the audit's number
+ * 1). It signed through the office's own door and tied the request in a second step, so the
+ * price the page showed was never compared, the pick was never kept and the agreement never
+ * explained it. Now it signs through the same door as Start the plan: the request is read
+ * fresh, the price question is asked when the plan and the size in the window are the ones
+ * the request names, and the plan is signed and tied in one step of the database. Everything
+ * the window asks (the first inspection, a changed size or plan, a manager's tick) is kept.
+ * The window opened with no request still calls signUpRoofCare, exactly as before.
+ */
+export const signUpRoofCareFromRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) =>
+    signUpInput
+      .extend({
+        request_id: z.string().uuid(),
+        price_choice: z.enum(["shown", "today"]).optional(),
+        price_seen: priceSeenInput.optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<StartedFromRequest> => {
+    await signedIn(context);
+    const { readRequest } = await import("@/lib/public-requests.functions");
+    const read = await readRequest(context, data.request_id);
+    if (!read || read.status === "dismissed" || !carePrefill(read))
+      throw new Error(CARE_START_NOT_A_PLAN);
+    const r = await requestAtSite(context, read, data.site_id);
+    // What the window itself asked, with nothing of the request's in it.
+    return signForRequest(context, signUpInput.parse(data), {
+      request: r,
+      ...(data.price_choice ? { price_choice: data.price_choice } : {}),
+      ...(data.price_seen ? { price_seen: data.price_seen } : {}),
+    });
+  });
 
 /**
  * Start the plan a customer picked on the public Roof Care page, with no sign-up window (owner,
@@ -1046,6 +1246,9 @@ export const startPlanFromRequest = createServerFn({ method: "POST" })
         // Nov 30 (the audit's number 16): the office's pick when the price the page showed is
         // not today's. Without it, and with two different prices, nothing is signed.
         price_choice: z.enum(["shown", "today"]).optional(),
+        // Nov 30, 2026 (the audit of that day, number 16): the two numbers the box showed with
+        // the pick. When the one on the pressed button is no longer right, nothing is signed.
+        price_seen: priceSeenInput.optional(),
       })
       .parse(d),
   )
@@ -1055,23 +1258,12 @@ export const startPlanFromRequest = createServerFn({ method: "POST" })
     const { readRequest, handleRequest } = await import("@/lib/public-requests.functions");
     // The request as it stands this moment (Nov 26; the audit's number 15): an answer somebody
     // else gave while this page sat open is seen here, before anything is signed.
-    const r = await readRequest(context, data.request_id);
-    if (!r || r.status === "dismissed") throw new Error(CARE_START_NOT_A_PLAN);
-    const can = careStartsItself(carePrefill(r), ROOF_CARE_TERMS_VERSION);
+    const read = await readRequest(context, data.request_id);
+    if (!read || read.status === "dismissed") throw new Error(CARE_START_NOT_A_PLAN);
+    const can = careStartsItself(carePrefill(read), ROOF_CARE_TERMS_VERSION);
     if (!can.ok) throw new Error(can.why);
-    const ask = carePrefill(r)!;
-    if (r.roof_care_plan_id) {
-      const { data: has, error: hErr } = await sb
-        .from("roof_care_plans")
-        .select("status")
-        .eq("id", r.roof_care_plan_id)
-        .maybeSingle();
-      if (hErr) throw new Error(hErr.message);
-      if (has?.status === "awaiting_payment" || has?.status === "active")
-        throw new Error(REQUEST_HAS_PLAN);
-    }
-    if (r.status !== "matched" || !r.account_id) throw new Error(REQUEST_SAY_WHO_FIRST);
-    if (r.site_id !== data.site_id) throw new Error(REQUEST_OTHER_PROPERTY);
+    const ask = carePrefill(read)!;
+    const r = await requestAtSite(context, read, data.site_id);
     const site = await siteOf(sb, data.site_id);
     // Number 17: by itself only at the building they wrote. At an address that is only alike,
     // a person looks at both and presses once more.
@@ -1090,53 +1282,37 @@ export const startPlanFromRequest = createServerFn({ method: "POST" })
       const tied = await tieRequest(context, handleRequest, data, mine.id);
       return { ...(await readSignedPlan(sb, p, data.site_id, mine.id)), tied };
     }
-    // The price today, for the size they typed: the plan is saved at it or not at all. This is
-    // where the price they were shown (`ask.shown_price`) and today's (`now.price`) are both
-    // in hand, for the day the two are to be compared.
-    const drive = await siteDrive(sb, site);
-    if (!drive) throw new Error(NOT_PLACED_LINE);
-    const { data: priced, error: pErr } = await sb.rpc("roof_care_price", {
-      p_sqft: ask.sqft!,
-      p_hours: drive.hours,
-      p_miles: drive.miles,
-    });
-    if (pErr) throw new Error(pErr.message);
-    const answer = readPriceAnswer(priced);
-    const now = answer.ready ? answer.plans.find((o) => o.plan === ask.plan) : undefined;
-    if (!now) throw new Error(CARE_START_NO_PRICE);
+    // The price today, for the size they typed: the plan is saved at it or not at all.
+    // Nov 30, 2026 (the audit's number 16): the drive is worked out here, once, and handed to
+    // the sign-up, which worked it out a second time.
+    const { drive, price: today } = await driveAndPrice(sb, site, ask.sqft!, ask.plan);
+    if (today == null) throw new Error(CARE_START_NO_PRICE);
     // Nov 30 (owner: "go on 16"): the price the page showed them against today's. When the two
-    // differ the plan does not start by itself: both are answered, and the office picks one.
-    // The database asks the same question again and signs nothing without the pick.
-    const priceAsk = carePriceAsk(ask.shown_price, now.price);
-    if (priceAsk && !data.price_choice) return { plan: null, tied: false, price: priceAsk };
-    // Signed and pointed at by the request in one step of the database, so the opportunity
-    // turns Won by itself the day the plan is paid (Nov 23) and no second press signs again.
-    try {
-      const plan = await signUpPlan(
-        context,
-        {
-          site_id: data.site_id,
-          plan: ask.plan,
-          sqft: ask.sqft!,
-          first: CARE_START_FIRST_VISIT,
-          pay_method: ask.pay_method,
-          agreed_by: ask.agreed_by,
-          notes: carePrefillNote(ask),
-          email: looksLikeEmail(ask.customer_email) ? ask.customer_email : "",
-          terms_agreed: true,
-          shown_price: now.price,
-        },
-        {
-          request_id: data.request_id,
-          ...(priceAsk && data.price_choice ? { price_choice: data.price_choice } : {}),
-        },
-      );
-      return { plan, tied: true };
-    } catch (e) {
-      // The plan is signed and tied; only the read back failed. Said as that.
-      if (e instanceof PlanSignedNotRead) return { plan: null, tied: true, unread: true };
-      throw e;
-    }
+    // differ the plan does not start by itself: both are answered, and the office picks one
+    // (signUpPlan asks, for this button and for the sign-up window alike). Then it is signed
+    // and pointed at by the request in one step of the database, so the opportunity turns Won
+    // by itself the day the plan is paid (Nov 23) and no second press signs again.
+    return signForRequest(
+      context,
+      {
+        site_id: data.site_id,
+        plan: ask.plan,
+        sqft: ask.sqft!,
+        first: CARE_START_FIRST_VISIT,
+        pay_method: ask.pay_method,
+        agreed_by: ask.agreed_by,
+        notes: carePrefillNote(ask),
+        email: looksLikeEmail(ask.customer_email) ? ask.customer_email : "",
+        terms_agreed: true,
+        shown_price: today,
+      },
+      {
+        request: r,
+        drive,
+        ...(data.price_choice ? { price_choice: data.price_choice } : {}),
+        ...(data.price_seen ? { price_seen: data.price_seen } : {}),
+      },
+    );
   });
 
 /** Points a request at the plan it became. False, never a throw, when that did not go. */
@@ -1509,8 +1685,40 @@ export const correctRoofCareSize = createServerFn({ method: "POST" })
         email_reason = e instanceof Error ? e.message : String(e);
       }
     }
+    // Nov 30, 2026 (the audit's 14d): a plan that waits took a new price. The opportunity of
+    // the request it came from says the plan's price, so it is not Won at the old number.
+    if (!change.paid && change.repriced)
+      await opportunityTakesPlanPrice(sb, data.plan_id, change.to_price);
     return { change, invoice_made, emailed_to, email_reason };
   });
+
+/**
+ * The opportunity a plan's public request made says the plan's price (Nov 30, 2026; the audit's
+ * 14d). It was left at the price the public page showed when the plan was corrected to another
+ * size. The sign-up does the same in the database, in its own step
+ * (roof_care_sign_up_from_request). A plan that came from no request has no such opportunity,
+ * and nothing is written. Never throws: the correction stands.
+ */
+async function opportunityTakesPlanPrice(sb: Sb, planId: string, price: number): Promise<void> {
+  try {
+    if (!(price > 0)) return;
+    const { data: asked, error } = await sb
+      .from("public_requests")
+      .select("opportunity_id")
+      .eq("roof_care_plan_id", planId);
+    if (error) throw new Error(error.message);
+    const ids = [...new Set((asked ?? []).flatMap((q) => q.opportunity_id ?? []))];
+    if (!ids.length) return;
+    const { error: uErr } = await sb
+      .from("crm_opportunities")
+      .update({ est_value: price })
+      .in("id", ids)
+      .is("deleted_at", null);
+    if (uErr) throw new Error(uErr.message);
+  } catch (e) {
+    console.error("Corrected size: plan", planId, "its opportunity kept the old amount —", e);
+  }
+}
 
 /**
  * The refund for a smaller roof was sent (Nov 24). The database works what is owed, keeps the

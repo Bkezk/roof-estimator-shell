@@ -355,9 +355,15 @@ describe("starting the plan from the request", () => {
       ".handler(({ data, context }): Promise<RoofCarePlan> => signUpPlan(context, data));",
     );
     // Nov 26, 2026: the same function still, now told which request it is for.
-    expect(f).toContain("const plan = await signUpPlan( context, {");
     // Nov 30, 2026: and, when the two prices differ, the office's pick of one.
-    expect(f).toContain("{ request_id: data.request_id,");
+    // Nov 30, 2026, later (the audit of that day, numbers 1 and 16): still the one function.
+    // It is reached through one wrapper that answers the page (signForRequest), and it is
+    // handed the request itself and the drive this press already worked out. The sign-up
+    // window opened from a request now comes through the same wrapper.
+    expect(f).toContain("return { plan: await signUpPlan(context, data, from), tied: true };");
+    expect(f).toContain("return signForRequest( context, { site_id: data.site_id, plan: ask.plan,");
+    expect(f).toContain("{ request: r, drive,");
+    expect(f).toContain("return signForRequest(context, signUpInput.parse(data), { request: r,");
   });
 });
 
@@ -389,9 +395,13 @@ describe("the request box on the opportunity", () => {
     );
   });
   it("then shows the plan's own steps there: the roof size, the payment link", () => {
+    // Nov 30, 2026 (the audit of that day, 14c): from the plan's own property. It was the
+    // opportunity's, so an opportunity moved after the plan was made showed another
+    // property's plan under "signed and waits for its payment".
     expect(strip).toContain(
-      '{step === "signed" && opp.site_id && ( <RoofCareCard siteId={opp.site_id} brief className="bg-background" /> )}',
+      '{step === "signed" && planSiteId && ( <RoofCareCard siteId={planSiteId} brief className="bg-background" /> )}',
     );
+    expect(strip).toContain("const planSiteId = planSite?.id ?? opp.site_id;");
   });
   it("says why when a plan cannot start by itself, beside the button that opens the window", () => {
     expect(strip).toContain("data-request-start-why");

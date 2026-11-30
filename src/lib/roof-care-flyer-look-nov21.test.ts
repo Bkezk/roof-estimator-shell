@@ -135,7 +135,10 @@ describe("the sign-up pop-up wears the look, and nothing else about it changed",
       "data-sign-staff",
       "<span>{AGREE_WORDS}</span>",
       'data-action="roof-care-confirm"',
-      "disabled={!ready || sign.isPending}",
+      // Nov 30, 2026: also while the office picks between the price a public request was
+      // shown and today's (request-plan-server-fix-nov30.test.ts). It was
+      // "disabled={!ready || sign.isPending}"; the window with no request never has `asked`.
+      "disabled={!ready || sign.isPending || !!asked}",
       "onClick={() => press(() => sign.mutateAsync())}",
       "{SIGN_UP_BUTTON}",
       'data-sign-line="missing"',

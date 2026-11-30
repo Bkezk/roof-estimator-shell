@@ -38,10 +38,12 @@ import { fakeSupabase } from "@/test/fake-supabase";
 import { attentionList, ATTENTION_DEFAULTS } from "@/lib/owner-attention";
 import { dispatchPublicRequestNotices } from "@/lib/public-forms.server";
 import {
+  CARE_OPEN_SIGN_UP,
   NO_CUSTOMER_YET,
   QR_LEAD_SOURCE,
   publicRequestNotice,
   requestOpportunityPath,
+  requestStartBox,
   requestStep,
   requestStepWords,
   requestStripTitle,
@@ -369,16 +371,42 @@ describe("the strip on the opportunity", () => {
     // Nothing is matched by an effect or on load. Nov 30, 2026: the strip has one effect now,
     // and all it does is forget what a refused start said when the opportunity is moved to
     // another property (request-match-per-property-nov30.test.ts). It answers nothing.
+    // Nov 30, 2026, later (the audit of that day, number 6): a second effect forgets the same
+    // things when the request no longer waits for its plan to be started. It answers nothing
+    // either.
     const effects = strip.split("useEffect(() => {").slice(1);
-    expect(effects).toHaveLength(1);
-    const effect = effects[0]!.slice(0, effects[0]!.indexOf("}, [siteNow]);"));
-    expect(effect).not.toMatch(/mutate|handle\(|claim\(|newAccount|newSite|startFn/);
+    expect(effects).toHaveLength(2);
+    const ends = ["}, [siteNow]);", "}, [step]);"];
+    effects.forEach((body, i) => {
+      const effect = body.slice(0, body.indexOf(ends[i]!));
+      expect(body.indexOf(ends[i]!), ends[i]).toBeGreaterThan(-1);
+      expect(effect).not.toMatch(/mutate|handle\(|claim\(|newAccount|newSite|startFn/);
+    });
     // A Roof Care request opens the normal sign-up, filled in from the request.
     expect(strip).toContain("search={{ [CARE_REQUEST_SEARCH]: r.id } as never}");
     // Nov 24: it is the second choice now, for a request that cannot start by itself.
-    expect(strip).toContain(
-      '{auto.ok && !startWhy ? "Change something first" : CARE_OPEN_SIGN_UP}',
-    );
+    // Nov 30, 2026: the words come from the rule that draws the start part of the box
+    // (requestStartBox, request-box-fix-nov30.test.ts): a refused start no longer takes the
+    // Start button away, so the link stays the second choice beside "Try again".
+    expect(strip).toContain("{box.window.words}");
+    expect(
+      requestStartBox({
+        auto: { ok: true },
+        startWhy: null,
+        priceAsk: false,
+        sameAddress: true,
+        again: false,
+      }).window,
+    ).toEqual({ words: "Change something first", main: false });
+    expect(
+      requestStartBox({
+        auto: { ok: false, why: "x" },
+        startWhy: null,
+        priceAsk: false,
+        sameAddress: true,
+        again: false,
+      }).window,
+    ).toEqual({ words: CARE_OPEN_SIGN_UP, main: true });
     // The office is told plainly that the page took no money.
     expect(strip).toContain("No payment was taken on");
   });
@@ -479,16 +507,28 @@ describe("the opportunity is Won the day the plan is paid, not the day it is sig
     };
     expect(out.plan_status).toBe("awaiting_payment");
     const strip = flat(read("src/components/opportunity-request-strip.tsx"));
-    expect(strip).toContain("const step = requestStep(r, opp, q.data?.plan_status);");
-    // Nov 26, 2026: a plan that was ended has the same way to its property.
+    // Nov 30, 2026 (the audit of that day, number 7): the step is also told whether the plan
+    // was ever paid, so one that was ended before it was paid can be started again.
     expect(strip).toContain(
-      '{(step === "signed" || step === "paid" || step === "ended") && opp.site_id && (',
+      "const step = r ? requestStep(r, opp, q.data?.plan_status, q.data?.plan_paid) : null;",
     );
+    // Nov 26, 2026: a plan that was ended has the same way to its property.
+    // Nov 30, 2026 (14c): to the plan's own property, which is the opportunity's unless the
+    // opportunity was moved after the plan was made.
+    expect(strip).toContain(
+      '{(step === "signed" || step === "paid" || step === "ended") && planSiteId && (',
+    );
+    expect(strip).toContain("const planSiteId = planSite?.id ?? opp.site_id;");
   });
   it("the sign-up tells the office what to do by hand if the request could not be tied", () => {
     const card = flat(read("src/components/roof-care/plan-card.tsx"));
-    expect(card).toContain(
-      "could not be tied to it. When the plan is paid, open that request's opportunity and set it to Won.",
+    // Nov 30, 2026 (the audit of that day, number 1): the window no longer ties the request in
+    // a second call, so there is nothing left that "could not be tied": the database signs the
+    // plan and points the request at it in one step, or does neither. The request's own box
+    // keeps the sentence for the one case left, a plan from before Nov 26 found by its note.
+    expect(card).not.toContain("could not be tied to it");
+    expect(flat(read("src/components/opportunity-request-strip.tsx"))).toContain(
+      "The plan is made, but this request could not be tied to it. When the plan is paid, set this opportunity to Won.",
     );
     expect(card).not.toContain("Dismiss it on Opportunities, Public requests");
     expect(card).not.toContain("answered.opportunity_note");

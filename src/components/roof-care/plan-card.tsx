@@ -53,12 +53,18 @@ import {
   PAY_CARD_NOTE_ONLINE,
 } from "@/lib/roof-care-checkout";
 import {
+  CARE_PRICE_CHOICE_NOTE,
   CARE_SIGNED_NOT_READ,
   carePrefillNote,
   carePrefillWords,
+  carePriceAskWords,
+  carePriceShownButton,
+  carePriceTodayButton,
+  type CarePriceAsk,
+  type CarePriceChoice,
   type CareSignUpPrefill,
 } from "@/lib/public-requests";
-import { handlePublicRequest, publicCarePrefill } from "@/lib/public-requests.functions";
+import { publicCarePrefill } from "@/lib/public-requests.functions";
 import { roofCareCheckoutReady, startPlanCheckout } from "@/lib/roof-care-checkout.functions";
 import { PAY_HELD_SIZE, SIGNED_PAY_BY_LINK, SIGNED_SIZE_FIRST } from "@/lib/roof-care-pay-link";
 import { PlanPayLinkBox } from "@/components/roof-care/pay-link";
@@ -264,6 +270,7 @@ import {
   roofCareStormOffer,
   setRoofCareEmail,
   signUpRoofCare,
+  signUpRoofCareFromRequest,
   skipRoofCareVisit,
   type RoofCareOffer,
   type SizeOffer,
@@ -2928,13 +2935,24 @@ function SignUpDialog({
   );
   // Where the agreement and the receipt are emailed (owner, Nov 19).
   const [email, setEmail] = useState(prefill?.customer_email ?? "");
-  const handleFn = useServerFn(handlePublicRequest);
   const benefits = useBenefits().data ?? null;
   // How they pay for the year (owner, Nov 19: "by check or card either one during sign up").
   const [payMethod, setPayMethod] = useState<PayMethod | null>(prefill?.pay_method ?? null);
   const [payNote, setPayNote] = useState("");
   const offerFn = useServerFn(roofCareOffer);
   const signFn = useServerFn(signUpRoofCare);
+  // Nov 30, 2026 (the audit of that day, number 1): opened from a public request, the window
+  // signs through the same door as Start the plan on the request's box. The price the page
+  // showed them is compared, the request is tied in the same step, and when the two prices
+  // differ the office picks one here, in the box's own words. `priceAsk`: the question, kept
+  // with the plan and the size it was asked for, so a change of either takes it off.
+  const signRequestFn = useServerFn(signUpRoofCareFromRequest);
+  const [priceAsk, setPriceAsk] = useState<{
+    ask: CarePriceAsk;
+    plan: PlanKey;
+    size: number;
+    moved?: string;
+  } | null>(null);
   // Card (owner, Nov 19): once online payment is set up, signing goes on to the card payment
   // page. Until then the office takes the card.
   const checkoutFn = useServerFn(startPlanCheckout);
@@ -2999,40 +3017,51 @@ function SignUpDialog({
     !stale &&
     missing.length === 0;
   const sign = useMutation({
-    mutationFn: async () => {
-      const made = await signFn({
-        data: {
-          site_id: siteId,
-          plan: plan!,
-          sqft: size!,
-          first: first!,
-          days: first === "days" ? dayCount : null,
-          pay_method: payMethod!,
-          pay_note: payMethod === "check" ? payNote.trim() : "",
-          agreed_by: agreedBy.trim(),
-          notes: notes.trim(),
-          email: email.trim(),
-          terms_agreed: true as const,
-          // The price on the screen: the plan is saved at it or not at all (Nov 19).
-          shown_price: plans.find((o) => o.plan === plan)!.price,
-          ...(sizeCheck === "smaller" && manager && sizeOk ? { size_ok: true } : {}),
-        },
-      });
-      // Opened from a public request: the request points at the plan it became, so its
-      // opportunity turns Won by itself the day the plan is paid (Nov 23). The plan is signed
-      // either way; when the pointing fails the office is told what to do by hand.
+    // `pick` (Nov 30, 2026): the office's choice between the price the page showed and
+    // today's, sent with the two numbers that were on the buttons.
+    mutationFn: async (pick: { choice: CarePriceChoice; seen: CarePriceAsk } | void) => {
+      const form = {
+        site_id: siteId,
+        plan: plan!,
+        sqft: size!,
+        first: first!,
+        days: first === "days" ? dayCount : null,
+        pay_method: payMethod!,
+        pay_note: payMethod === "check" ? payNote.trim() : "",
+        agreed_by: agreedBy.trim(),
+        notes: notes.trim(),
+        email: email.trim(),
+        terms_agreed: true as const,
+        // The price on the screen: the plan is saved at it or not at all (Nov 19).
+        shown_price: plans.find((o) => o.plan === plan)!.price,
+        ...(sizeCheck === "smaller" && manager && sizeOk ? { size_ok: true } : {}),
+      };
+      let made: RoofCarePlan;
       if (prefill) {
-        try {
-          await handleFn({
-            data: { id: prefill.request_id, status: "matched", site_id: siteId, plan_id: made.id },
-          });
-        } catch {
-          toast.warning(
-            `The plan is signed, but request ${prefill.reference} could not be tied to it. When the plan is paid, open that request's opportunity and set it to Won.`,
-            { duration: 30_000 },
-          );
-        }
-      }
+        // Opened from a public request (Nov 30, 2026): signed and tied to its request in one
+        // step of the database, so its opportunity turns Won by itself the day the plan is
+        // paid. It was a second call after the sign-up, which could fail and leave a plan the
+        // request did not know of; and the price the page showed was never compared.
+        const out = await signRequestFn({
+          data: {
+            ...form,
+            request_id: prefill.request_id,
+            ...(pick ? { price_choice: pick.choice, price_seen: pick.seen } : {}),
+          },
+        });
+        // Nothing was signed: the two prices differ, and the office picks one.
+        if (!out.plan && !out.unread)
+          return {
+            question: {
+              ask: out.price ?? null,
+              plan: form.plan,
+              size: form.sqft,
+              ...(out.price_changed ? { moved: out.price_changed } : {}),
+            },
+          };
+        if (!out.plan) throw new Error(CARE_SIGNED_NOT_READ);
+        made = out.plan;
+      } else made = await signFn({ data: form });
       // The card payment page, when there is one. The plan is signed either way. Not for a
       // plan signed from a public request (Nov 23): that customer is not at this screen, so
       // they pay from their own link, and the office is told where it is.
@@ -3055,7 +3084,21 @@ function SignUpDialog({
       }
       return { made, pay, sizeFirst };
     },
-    onSuccess: ({ made, pay, sizeFirst }) => {
+    onSuccess: (out) => {
+      // Nov 30, 2026: nothing was signed. The two prices are shown above the button, with the
+      // same two choices as the request's box; or the prices are the same again and the plain
+      // button is pressed once more.
+      if ("question" in out) {
+        const q = out.question;
+        setPriceAsk(
+          q.ask
+            ? { ask: q.ask, plan: q.plan, size: q.size, ...(q.moved ? { moved: q.moved } : {}) }
+            : null,
+        );
+        if (q.moved) toast.warning(q.moved, { duration: 20_000 });
+        return;
+      }
+      const { made, pay, sizeFirst } = out;
       refresh();
       if (sizeFirst) {
         toast.success(`${planName(made.plan)} plan signed. ${SIGNED_SIZE_FIRST}`, {
@@ -3105,6 +3148,9 @@ function SignUpDialog({
   });
   const w = nextWindow(today);
   const offerOf = (k: PlanKey) => plans.find((o) => o.plan === k) ?? null;
+  // Nov 30, 2026: the price question stands only for the plan and the size it was asked for.
+  const asked =
+    priceAsk && ready && priceAsk.plan === plan && priceAsk.size === size ? priceAsk : null;
   // The screen is read by the customer (owner, Nov 19): what each plan is, in their words, and
   // the price for their roof. The steps run top to bottom; nothing here names a cost of ours.
   return (
@@ -3453,6 +3499,45 @@ function SignUpDialog({
         {/* The blue band at the foot of the sheet: the plan picked and its yearly price, already
             shown above, said once more beside the button that signs. */}
         <div className={`${FLYER_FOOT} space-y-3`} data-flyer="foot">
+          {/* Nov 30, 2026: opened from a public request, and the price the page showed them is
+              not today's. For the office, in the words of the request's box: both prices, and
+              the plan is signed at the one that is pressed. */}
+          {asked && (
+            <div
+              className="space-y-2 rounded-lg border border-amber-500/60 bg-background p-3 text-sm text-foreground"
+              data-sign-prices
+            >
+              {asked.moved && <p data-sign-prices-moved>{asked.moved}</p>}
+              <p className="font-medium text-amber-800 dark:text-amber-300">
+                {carePriceAskWords(asked.ask)}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  disabled={sign.isPending}
+                  data-action="sign-up-price-shown"
+                  onClick={() =>
+                    press(() => sign.mutateAsync({ choice: "shown", seen: asked.ask }))
+                  }
+                >
+                  {carePriceShownButton(asked.ask)}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={sign.isPending}
+                  data-action="sign-up-price-today"
+                  onClick={() =>
+                    press(() => sign.mutateAsync({ choice: "today", seen: asked.ask }))
+                  }
+                >
+                  {carePriceTodayButton(asked.ask)}
+                </Button>
+                {sign.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              </div>
+              <p className="text-xs text-muted-foreground">{CARE_PRICE_CHOICE_NOTE}</p>
+            </div>
+          )}
           <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
             <p className="min-w-0" data-sign-line="picked">
               {plan && offerOf(plan) && !stale ? (
@@ -3481,7 +3566,8 @@ function SignUpDialog({
                 type="button"
                 size="lg"
                 className="min-h-[48px] rounded-none bg-[var(--jbk-green)] px-6 text-base font-bold text-[var(--jbk-green-ink)] hover:bg-[#8fc238] disabled:bg-white/25 disabled:text-white disabled:opacity-100"
-                disabled={!ready || sign.isPending}
+                // Nov 30, 2026: while the office picks a price, the two buttons above sign.
+                disabled={!ready || sign.isPending || !!asked}
                 // The second of two presses in the same instant is dropped: one sign-up, one answer.
                 onClick={() => press(() => sign.mutateAsync())}
                 data-action="roof-care-confirm"
