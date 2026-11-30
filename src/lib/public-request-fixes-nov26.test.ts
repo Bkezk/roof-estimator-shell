@@ -693,6 +693,10 @@ describe("17. the plan starts by itself only at the building they typed", () => 
 
 // ── 18. A stranger's size ───────────────────────────────────────────────────────────────────
 
+// Nov 30, 2026: the 20% rule below is what the Nov 26 file says and it stays in that file, but
+// it is no longer in force. The owner: "manager should confirm either way unless they are
+// signed up on a ticket". 20261130100000 replaces the function, and
+// request-size-and-mark-paid-nov30.test.ts holds the rule that stands.
 describe("18. a size from the public page is checked only when a map agrees with it", () => {
   const f = fnBody("roof_care_sign_up_from_request");
   it("checked only within 20% of a map size, smaller or larger; the map is the property's, else the page's own reading", () => {

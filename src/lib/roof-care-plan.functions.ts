@@ -964,7 +964,7 @@ async function signUpPlan(
  * roof-care-checkout.server.ts). With the server's key when there is one; without it the pages
  * are read with the caller's own sign-in and close by themselves within 75 minutes. Never throws.
  */
-async function closeCardPages(sb: Sb, planId: string): Promise<void> {
+export async function closeCardPages(sb: Sb, planId: string): Promise<void> {
   try {
     const { expirePlanCardPages } = await import("@/lib/roof-care-checkout.server");
     const { serverClient } = await import("@/lib/notify.server");

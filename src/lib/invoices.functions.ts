@@ -1740,6 +1740,14 @@ export const markInvoicePaid = createServerFn({ method: "POST" })
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (!inv) throw new Error("Invoice not found, or void");
+    // Nov 30 (owner: "fix 4"): a payment recorded on a Roof Care plan's invoice, or taken off
+    // it, changes what the plan owes. A card payment page still open for the old amount is
+    // closed, so the customer cannot also pay it by card. It never throws; a page it could not
+    // close still closes by itself.
+    if (inv.roof_care_plan_id) {
+      const { closeCardPages } = await import("@/lib/roof-care-plan.functions");
+      await closeCardPages(sb, inv.roof_care_plan_id);
+    }
     // A Roof Care plan year's invoice paid in full (Nov 19): the database has just started the
     // plan and made the tickets that are due (invoices_plan_paid). They are announced as a
     // ticket made by hand is. Best effort: the plan is started either way.
