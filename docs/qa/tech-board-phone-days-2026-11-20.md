@@ -3,6 +3,10 @@
 Later the same day the pop-up on a ticket became the easy way to move it: see
 `tech-board-phone-move-2026-11-20.md`.
 
+Nov 30, 2026: the block of technicians that rose under a held ticket is gone. A ticket is
+dropped on a day and the technician is picked in a pop-up: see
+`price-choice-measure-board-2026-11-30.md`, section 4.
+
 The owner: "on mobile on the tech board can we have the calendar be bigger and remove the list of
 technicians so we can see the days better and since once we drag a job up the technician list
 appears anyway?"

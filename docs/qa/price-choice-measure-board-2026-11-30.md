@@ -106,6 +106,67 @@ still works when the two prices are the same.
   real roof's edge can be seen and followed on the picture is not proven: the owner was offered
   a check against one building whose size he knows.
 
-## 4. The Tech Board drag
+## 4. The Tech Board on a phone: drop on a day, then pick the technician
 
-Being built the same day. Its section is added here when it is merged and proven.
+- **Before:** holding a ticket on a phone raised a block of every technician over the lower two
+  thirds of the screen, and the ticket was dropped on a technician. A drop on a day only changed
+  the date. A ticket taken off the board kept the day it had been on: the date it was due
+  before was written over and gone.
+- **Now, on a phone:** hold an unassigned ticket and the day cards stay on the screen. Over a
+  day the held ticket says "Put on Tue, Dec 1 / Then pick the technician". Let go and a sheet
+  comes up: "Who gets #6079 on Tuesday, Dec 1?" with a large button for every technician and
+  "free" or "2 tickets" under each name. A tap gives them the ticket. Cancel, the X or a tap
+  outside changes nothing: nothing is written until a technician is tapped.
+- A ticket on the board is still dragged to another day (it keeps its technician) or back to
+  Unassigned, and a tap still opens Move or reassign. The block of technicians under a held
+  ticket is gone for every ticket, so a ticket on the board is given to another technician by
+  the tap, not by a drag (`tech-board-phone-days-2026-11-20.md` describes the block as it was).
+- The desk's board is as it was.
+- **The date.** Dropped on a day, the ticket is due that day, as before. The date it had is now
+  kept (`service_jobs.date_before_board`) and given back when its technician is taken off: the
+  board says "Take it off Garry Peters / Unassigned, back to Tue, Dec 1" before the drop, and
+  "Ticket #6090 is unassigned, back to Tue, Dec 1." after. Moving from day to day keeps the
+  first date.
+- **A date somebody states is the date.** Taken off and given another day in the same step, the
+  ticket gets that day. A date typed on the ticket's form while a technician has it, or a Roof
+  Care inspection pushed back, clears the kept date. A ticket that was already on the board
+  before this change has nothing kept and behaves as before. Only an Open or Scheduled ticket.
+- The rule is `src/lib/ticket-board-date.ts`, asked by `assignServiceJob`, `saveServiceJob`,
+  `claimServiceJob` and `moveCarePlanTicketDate` in `src/lib/service.functions.ts`. The column
+  is read and written through loose casts: the generated types are not edited.
+- No notice was added or changed.
+
+Database: `supabase/migrations/20261130300000_ticket_date_before_board.sql`, one empty column.
+Run on the live database before the code was pushed. The published site never names it.
+
+### How it was proven
+
+- **Tests:** `src/lib/ticket-board-date-nov30.test.ts` (40) and
+  `src/lib/board-touch-day-drop-nov30.test.ts` (34). Six older board tests were brought up to
+  date with dated notes.
+- **The live database, through the real server functions,** on one temporary ticket due Dec 10
+  with nobody on it, with every notice switched off for the run so nobody was told anything:
+
+  | Step                                     | Date   | Kept   | Technician | Stage     |
+  | ---------------------------------------- | ------ | ------ | ---------- | --------- |
+  | At the start                             | Dec 10 | none   | nobody     | Open      |
+  | Dropped on Dec 3, a technician picked    | Dec 3  | Dec 10 | test login | Scheduled |
+  | Moved to Dec 4                           | Dec 4  | Dec 10 | test login | Scheduled |
+  | Dragged back to Unassigned               | Dec 10 | none   | nobody     | Open      |
+  | Put on again, taken off with Dec 4 named | Dec 4  | none   | nobody     | Open      |
+
+  The board's own read answered Dec 10 as the date it would go back to. The ticket's History
+  named each change ("date before board — → '2026-12-10'"). The ticket, its follow-ups and its
+  History rows were removed and the ticket counter put back.
+
+- **On a phone's screen** (an emulated iPhone 13 and a 320 px phone, by touch, with every save
+  blocked): a short press lifts nothing; a hold lifts the ticket and the days stay; the day
+  under the finger lights; letting go opens the sheet with eight technicians, each button 56 px
+  tall; Cancel leaves the ticket where it was; a swipe scrolls the page; a tap opens the
+  ticket's details. No sideways scroll and no page error.
+- **Not seen:** the drag on a real phone in a hand, and the "back to …" words on a real ticket
+  (no ticket has a kept date until the code is published and one is put on the board).
+
+## The whole suite
+
+712 files, 11,212 tests, all pass. Lint has no errors, types are clean, the build passes.
