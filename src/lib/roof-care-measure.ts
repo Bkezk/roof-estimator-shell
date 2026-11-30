@@ -44,7 +44,7 @@ export const MEASURE_FINDING = "Finding the building…";
  * "Use N sq ft" left it out and said nothing. Use is off until it is finished or dropped.
  */
 export const MEASURE_FINISH_FIRST =
-  "Finish the area you are drawing before you use the size: tap its first corner, or press Esc to drop it.";
+  "Finish the area you are drawing before you use the size: tap its first corner. To drop it, press Undo until it is gone.";
 /** Asked before Close, the × or Esc throws finished areas away (fault 15b). */
 export const MEASURE_CLOSE_ASK = "Close without using this size? The areas you drew are not kept.";
 /** The state's picture did not come in: nothing to measure on (fault 15d). */

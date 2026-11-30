@@ -85,7 +85,7 @@ const wing1 = [{ mark: mark("a"), n: 1, sqft: 2340 }];
 describe("2: an area still being drawn is not handed over as if it were counted", () => {
   it("the sentence: finish it or drop it", () => {
     expect(MEASURE_FINISH_FIRST).toBe(
-      "Finish the area you are drawing before you use the size: tap its first corner, or press Esc to drop it.",
+      "Finish the area you are drawing before you use the size: tap its first corner. To drop it, press Undo until it is gone.",
     );
   });
   it("wing 1 finished, wing 2 in progress: Use is off and names no size", () => {
