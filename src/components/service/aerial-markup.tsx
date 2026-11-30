@@ -1105,6 +1105,7 @@ export function Stage({
   onPlace,
   flash,
   draft,
+  onPicture,
   children,
 }: {
   view: AerialView;
@@ -1120,6 +1121,13 @@ export function Stage({
   flash: string | null;
   /** A tag being placed (owner, Oct 8): drawn at once, with its label as it is typed. */
   draft: { kind: "pin" | "text"; at: LngLat; label: string } | null;
+  /**
+   * How the picture's tiles in view came in (Nov 30, 2026 audit, fault 15d): how many there
+   * are, how many loaded and how many failed. Told again whenever one answers or the view moves
+   * onto other tiles. The picture said nothing when its tiles failed: a dark box that could
+   * still be drawn on. The ticket's Aerial does not ask; the Roof Care measure window does.
+   */
+  onPicture?: (t: { tiles: number; loaded: number; failed: number }) => void;
   /** Overlays positioned over the picture's box (the tag's menu, the text box). */
   children?: React.ReactNode;
 }) {
@@ -1131,6 +1139,31 @@ export function Stage({
   const [scale, setScale] = useState(1);
   const [touch, setTouch] = useState(false);
   const tiles = sources.flatMap((s) => tilesForView(view, s));
+  // How each tile in view ended: true loaded, false failed, absent still on its way. A tile
+  // that leaves the view is forgotten: it is asked for again when it comes back.
+  const tileEnds = useRef(new Map<string, boolean>());
+  const tellPicture = useRef(() => {});
+  tellPicture.current = () => {
+    if (!onPicture) return;
+    const inView = new Set(tiles.map((t) => t.key));
+    for (const key of [...tileEnds.current.keys()])
+      if (!inView.has(key)) tileEnds.current.delete(key);
+    let loaded = 0;
+    let failed = 0;
+    for (const ok of tileEnds.current.values()) {
+      if (ok) loaded++;
+      else failed++;
+    }
+    onPicture({ tiles: inView.size, loaded, failed });
+  };
+  const tileEnded = (key: string, ok: boolean) => {
+    tileEnds.current.set(key, ok);
+    tellPicture.current();
+  };
+  const tileKeys = tiles.map((t) => t.key).join(" ");
+  useEffect(() => {
+    tellPicture.current();
+  }, [tileKeys]);
   const px = (p: LngLat) => project(view, p);
   const numbers = tagNumbers(annotations);
   // What a new area's corners link to: the saved areas' corners on this view.
@@ -1261,6 +1294,8 @@ export function Stage({
               width={t.size}
               height={t.size}
               preserveAspectRatio="none"
+              onLoad={() => tileEnded(t.key, true)}
+              onError={() => tileEnded(t.key, false)}
             />
           ))}
           {annotations.map((a) => {
