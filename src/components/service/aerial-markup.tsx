@@ -1087,8 +1087,13 @@ function Toolbar(props: {
   );
 }
 
-/** The picture: imagery tiles, the outline and the marks in one SVG that scales to the screen. */
-function Stage({
+/**
+ * The picture: imagery tiles, the outline and the marks in one SVG that scales to the screen.
+ * Exported (Nov 30, 2026) for the Roof Care plan's "Measure on the aerial" window
+ * (components/roof-care/measure-roof.tsx), which draws areas on the same picture with the same
+ * Area tool. Nothing about it changed for the ticket.
+ */
+export function Stage({
   view,
   sources,
   annotations,

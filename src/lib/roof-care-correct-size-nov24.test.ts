@@ -615,7 +615,13 @@ describe("where it is on the screen", () => {
     expect(card).toContain('data-action="roof-care-size-correct"');
   });
   it("the box starts blank, shows the price before Save, and saves at the price shown", () => {
-    expect(card).toContain('const [text, setText] = useState("");');
+    // Nov 30, 2026: the box still starts blank. The one exception is a size measured a moment
+    // ago with Measure on the aerial beside Confirm, which opens in it (`measured`; pressed
+    // from "Correct the roof size" there is none, so the box is blank as before).
+    expect(card).toContain(
+      'const [text, setText] = useState(measured != null ? String(measured) : "");',
+    );
+    expect(card).toContain("measured = null,");
     expect(card).toContain(
       "const shown = offer && sqft != null && offer.to_sqft === sqft ? offer : null;",
     );

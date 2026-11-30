@@ -62,6 +62,13 @@ import { handlePublicRequest, publicCarePrefill } from "@/lib/public-requests.fu
 import { roofCareCheckoutReady, startPlanCheckout } from "@/lib/roof-care-checkout.functions";
 import { PAY_HELD_SIZE, SIGNED_PAY_BY_LINK, SIGNED_SIZE_FIRST } from "@/lib/roof-care-pay-link";
 import { PlanPayLinkBox } from "@/components/roof-care/pay-link";
+import { MeasureRoofDialog } from "@/components/roof-care/measure-roof";
+import {
+  MEASURE_LABEL,
+  measuredBesideConfirm,
+  measuredIntoBox,
+  measuredNote,
+} from "@/lib/roof-care-measure";
 import { cleaningAsked, cleaningSummary, roofCareCleaningKey } from "@/lib/roof-care-cleaning";
 import { markRoofCareForecast, roofCareCleaning } from "@/lib/roof-care-cleaning.functions";
 import {
@@ -1622,6 +1629,11 @@ function PlanSizeLine({
   });
   const { profile } = useAuth();
   const [correcting, setCorrecting] = useState(false);
+  // Measure on the aerial (owner, Nov 30, 2026), beside Confirm: the window that draws the roof
+  // on the aerial picture, and the size it handed back for the correction's box. It saves
+  // nothing; the correction's own Save does.
+  const [measuring, setMeasuring] = useState(false);
+  const [measured, setMeasured] = useState<number | null>(null);
   // A size the map agreed with at the sign-up has no words of its own: the size is still said.
   const words =
     planSizeWords(plan) || `Roof size ${Math.round(plan.roof_sqft).toLocaleString("en-US")} sq ft.`;
@@ -1650,6 +1662,19 @@ function PlanSizeLine({
             {SIZE_CONFIRM_LABEL}
           </Button>
         )}
+        {/* The same people who see Confirm: a manager or an admin, on a size not yet confirmed. */}
+        {manager && unchecked && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs"
+            onClick={() => setMeasuring(true)}
+            data-action="roof-care-size-measure"
+          >
+            {MEASURE_LABEL}
+          </Button>
+        )}
         {canCorrect && (
           <Button
             type="button"
@@ -1676,8 +1701,35 @@ function PlanSizeLine({
       {seesInvoices(profile) && plan.size?.balance && (
         <SizeBalance siteId={siteId} plan={plan} balance={plan.size.balance} manager={manager} />
       )}
+      {measuring && (
+        <MeasureRoofDialog
+          siteId={plan.site_id}
+          planSqft={plan.roof_sqft}
+          planMapSqft={plan.size?.map_sqft ?? null}
+          onClose={() => setMeasuring(false)}
+          onUse={(sqft) => {
+            setMeasuring(false);
+            const next = measuredBesideConfirm(sqft, plan.roof_sqft);
+            // The size the plan already has: nothing to correct, so Confirm is the button.
+            if (next.kind === "same") {
+              toast.info(next.say, { duration: 15_000 });
+              return;
+            }
+            setMeasured(next.sqft);
+            setCorrecting(true);
+          }}
+        />
+      )}
       {correcting && (
-        <CorrectSizeDialog siteId={siteId} plan={plan} onClose={() => setCorrecting(false)} />
+        <CorrectSizeDialog
+          siteId={siteId}
+          plan={plan}
+          measured={measured}
+          onClose={() => {
+            setCorrecting(false);
+            setMeasured(null);
+          }}
+        />
       )}
     </div>
   );
@@ -1818,10 +1870,13 @@ function SizeBalance({
 function CorrectSizeDialog({
   siteId,
   plan,
+  measured = null,
   onClose,
 }: {
   siteId: string;
   plan: RoofCarePlan;
+  /** A size measured on the aerial beside Confirm (Nov 30, 2026): it opens in the size box. */
+  measured?: number | null;
   onClose: () => void;
 }) {
   const refresh = useRefresh(siteId);
@@ -1835,9 +1890,11 @@ function CorrectSizeDialog({
   // not only when Save is refused. The database refuses the same, in the same words.
   const plans = usePlans(siteId);
   const held = sizeCorrectHeld(plan, plans.data ?? []);
-  // Number boxes start blank.
-  const [text, setText] = useState("");
-  const [note, setNote] = useState("");
+  // Number boxes start blank. A size just measured on the aerial is the one exception: it was
+  // drawn a moment ago and is put in the box, with its note. Nothing is saved until Save.
+  const [text, setText] = useState(measured != null ? String(measured) : "");
+  const [note, setNote] = useState(measured != null ? measuredNote(measured) : "");
+  const [measuring, setMeasuring] = useState(false);
   // A plan year already paid is told too: the difference, with no payment link.
   const [emailIt, setEmailIt] = useState(!!to);
   const [offer, setOffer] = useState<SizeOffer | null>(null);
@@ -1927,6 +1984,18 @@ function CorrectSizeDialog({
                 {show.isPending && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
                 {SIZE_CORRECT_SHOW}
               </Button>
+              {/* Measure on the aerial (owner, Nov 30, 2026): the roof is drawn on the aerial
+                  picture and its size comes back into this box. */}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!!held}
+                onClick={() => setMeasuring(true)}
+                data-action="roof-care-size-measure"
+              >
+                {MEASURE_LABEL}
+              </Button>
             </div>
             {sizeBad && <p className="text-xs text-destructive">{SIZE_NEEDED}</p>}
           </div>
@@ -1977,6 +2046,22 @@ function CorrectSizeDialog({
             {SIZE_CORRECT_SAVE}
           </Button>
         </DialogFooter>
+        {/* Inside this window, so the measure window sits on top of it and closing one leaves
+            the other. "Use N sq ft" fills the size box, and the note box when it is empty. */}
+        {measuring && (
+          <MeasureRoofDialog
+            siteId={plan.site_id}
+            planSqft={plan.roof_sqft}
+            planMapSqft={plan.size?.map_sqft ?? null}
+            onClose={() => setMeasuring(false)}
+            onUse={(sqft) => {
+              const box = measuredIntoBox(sqft, note);
+              setText(box.text);
+              setNote(box.note);
+              setMeasuring(false);
+            }}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
