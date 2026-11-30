@@ -69,6 +69,43 @@ still works when the two prices are the same.
   at a phone's width. Neither price button was pressed, so nothing was signed and nobody was
   told anything.
 
-## 3 and 4. The measure button and the Tech Board drag
+## 3. Measure on the aerial
 
-Being built the same day. Their sections are added here when each is merged and proven.
+- **What it is:** a button, "Measure on the aerial", beside Confirm the roof size on a plan
+  whose size is not confirmed, and inside the Correct the roof size window. It opens the
+  property's aerial picture with the ticket Aerial's own Area tool. Each part of the roof is
+  drawn, the parts are added up, and "Use 4,680 sq ft" puts the total in the correction's size
+  box with the note "Measured on the aerial picture: 4,680 sq ft." Nothing is saved by the
+  measuring: the correction's own Save does that, with its price shown first, as before.
+- **Who:** a manager or an admin, the people who confirm and correct a size.
+- **The map's outline** of the building, when our map has one, is drawn as a dashed guide. It is
+  not counted.
+- **Pressed beside Confirm** with a size the plan already has, it says "That is the size the
+  plan already has. Press Confirm the roof size." and opens nothing.
+- **No picture:** Kentucky and Tennessee only. Another state, or an address the map cannot find,
+  says so in one sentence.
+- **A pitched roof** is measured flat, as seen from above, and the window says so.
+- Code: `src/components/roof-care/measure-roof.tsx`, the words and rules in
+  `src/lib/roof-care-measure.ts`, one read-only server function in
+  `src/lib/roof-care-measure.functions.ts`. The drawing and the arithmetic are the ticket
+  Aerial's (`Stage` in `src/components/service/aerial-markup.tsx`, `src/lib/aerial-area.ts`): the
+  window has none of its own, and a test says so. No database change.
+
+### How it was proven
+
+- **Tests:** `src/lib/roof-care-measure-nov30.test.ts` (36) and
+  `src/components/roof-care/measure-roof-nov30.test.tsx` (20).
+- **On a screen, on the merged code,** at the test customer's property with a paid plan, reading
+  only: the picture came in about a second with all its tiles. Two areas were drawn and added
+  up; Remove, Undo, Start over, zoom and a drag kept the sizes right. Use put the total in the
+  size box and the note in the note box; Show the new price answered. Save was never pressed and
+  the plan's size line read the same before and after. The same at a phone's width, by touch,
+  with no sideways scroll.
+- **How close it measures.** A made-up outline of a known size was drawn corner by corner: the
+  tool read 0.17% over the outline's true size. That is the tool's arithmetic only. How well a
+  real roof's edge can be seen and followed on the picture is not proven: the owner was offered
+  a check against one building whose size he knows.
+
+## 4. The Tech Board drag
+
+Being built the same day. Its section is added here when it is merged and proven.
