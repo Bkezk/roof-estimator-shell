@@ -116,10 +116,66 @@ export interface AreaStep {
 export const TOO_FEW_HINT =
   "An area needs at least 3 corners. Keep tapping corners, or press Esc to cancel.";
 
+/**
+ * Why a close did nothing when two sides of the shape cross (Nov 30, 2026 audit, fault 15a).
+ * Corners tapped out of order (1, 2, 4, 3) drew a bow tie: both halves were filled on the
+ * picture, but its size is the difference between the halves, so a roof read far too small (an
+ * even bow tie read 0 and was turned down with the "3 corners" sentence, though 4 were tapped).
+ */
+export const CROSSED_HINT =
+  "The sides of this area cross. Undo the last corner and tap the corners in order round the roof.";
+
 const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 /** A polygon worth keeping: 3+ corners enclosing at least 1 view px². */
 const isArea = (pts: Pt[]) => pts.length >= 3 && polygonArea(pts) >= 1;
+
+/** Which side of the line a → b the point c is on: above 0 one side, below 0 the other, 0 on it. */
+const sideOf = (a: Pt, b: Pt, c: Pt) =>
+  (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+const samePt = (a: Pt, b: Pt) => a[0] === b[0] && a[1] === b[1];
+/** True when c lies on the side a–b between its two ends (and is neither end). */
+const insideSide = (a: Pt, b: Pt, c: Pt) =>
+  sideOf(a, b, c) === 0 &&
+  c[0] >= Math.min(a[0], b[0]) &&
+  c[0] <= Math.max(a[0], b[0]) &&
+  c[1] >= Math.min(a[1], b[1]) &&
+  c[1] <= Math.max(a[1], b[1]) &&
+  !samePt(c, a) &&
+  !samePt(c, b);
+
+/** Do the sides a–b and c–d (not neighbours) cross, lie on each other, or end on each other? */
+function sidesMeet(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
+  const d1 = sideOf(c, d, a);
+  const d2 = sideOf(c, d, b);
+  const d3 = sideOf(a, b, c);
+  const d4 = sideOf(a, b, d);
+  // Each side has its two ends on opposite sides of the other: they cross.
+  if (d1 * d2 < 0 && d3 * d4 < 0) return true;
+  // The same stretch drawn twice.
+  if ((samePt(a, c) && samePt(b, d)) || (samePt(a, d) && samePt(b, c))) return !samePt(a, b);
+  // A corner that lands on another side, away from that side's own corners.
+  return insideSide(c, d, a) || insideSide(c, d, b) || insideSide(a, b, c) || insideSide(a, b, d);
+}
+
+/**
+ * True when two sides of the closed shape cross (the last corner joins the first). Two sides
+ * that are neighbours share a corner and never count; two sides that only meet at a corner of
+ * both do not count either. A crossed shape has no honest size: the shoelace sum takes one part
+ * away from the other.
+ */
+export function sidesCross(pts: readonly Pt[]): boolean {
+  const n = pts.length;
+  if (n < 4) return false;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 2; j < n; j++) {
+      // The last side and the first are neighbours through the first corner.
+      if (i === 0 && j === n - 1) continue;
+      if (sidesMeet(pts[i]!, pts[(i + 1) % n]!, pts[j]!, pts[(j + 1) % n]!)) return true;
+    }
+  }
+  return false;
+}
 
 /** True when `p` is on the first corner (closes the shape) at this on-screen scale. */
 export function nearFirst(d: AreaDraw, p: Pt, scale: number, touch = false): boolean {
@@ -232,6 +288,8 @@ export function liveRect(d: AreaDraw, scale: number, links?: AreaLinks): Pt[] | 
 }
 
 function finish(d: AreaDraw): AreaStep {
+  // Crossed sides first: the shape stays in progress, so Undo takes the wrong corner back.
+  if (sidesCross(d.points)) return { draw: d, done: null, hint: CROSSED_HINT };
   if (!isArea(d.points)) return { draw: d, done: null, hint: TOO_FEW_HINT };
   return { draw: { ...d, points: [], press: null }, done: d.points };
 }

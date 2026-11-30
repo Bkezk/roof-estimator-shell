@@ -31,7 +31,7 @@
  * (lib/customer-folds.ts, components/section-fold.tsx). A property's name opens its own page,
  * /properties/<uuid> (property-page.tsx), with its tickets, sites and warranties.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -67,7 +67,7 @@ import {
 } from "lucide-react";
 
 import { bidLink } from "@/lib/bid-kind";
-import { cardClickOpens } from "@/lib/card-click";
+import { cardClickOpens, cardOffBoxes, typingInCard } from "@/lib/card-click";
 import { useAuth } from "@/lib/auth-store";
 import { plainErrText } from "@/lib/plain-error";
 import { dispatchesTickets, isAdmin, seesEveryone, seesOpportunitiesList } from "@/lib/access";
@@ -1822,6 +1822,8 @@ function SitesSection({
 }) {
   const { can, profile } = useAuth();
   const navigate = useNavigate();
+  // Was a box on the card being typed in when the press began? (lib/card-click.ts)
+  const typingAtPress = useRef(false);
   const fold = useSectionFold("customer", "properties", sites.length);
   const ticketCounts = countBy(jobs, (j) => j.site_id);
   // Only a manager creates tickets (owner, Oct 1).
@@ -1896,8 +1898,19 @@ function SitesSection({
               className={`flex cursor-pointer flex-wrap items-start justify-between gap-2 transition-colors hover:border-foreground/40 rounded-md border px-3 py-2 ${INNER_BOX}`}
               data-site-card={s.id}
               onClick={(e) => {
-                if (cardClickOpens(e, window.getSelection()?.toString() ?? ""))
+                // Nov 30, 2026 (audit, fault 12): not a click on a greyed-out button, which takes
+                // no pointer and lets the click fall on the card, and not while a box on the
+                // card is being typed in.
+                const around = {
+                  offBoxes: cardOffBoxes(e.currentTarget),
+                  typing: typingAtPress.current,
+                };
+                typingAtPress.current = false;
+                if (cardClickOpens(e, window.getSelection()?.toString() ?? "", around))
                   void navigate({ to: "/properties/$id", params: { id: s.id } });
+              }}
+              onPointerDown={(e) => {
+                typingAtPress.current = typingInCard(e.currentTarget, document.activeElement);
               }}
             >
               <div className="min-w-0 flex-1">

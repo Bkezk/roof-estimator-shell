@@ -79,17 +79,23 @@ import { useAuth } from "@/lib/auth-store";
 import {
   MEASURE_AREA_HINT,
   MEASURE_CLOSE,
+  MEASURE_CLOSE_ASK,
   MEASURE_FINDING,
+  MEASURE_FINISH_FIRST,
   MEASURE_FLAT_NOTE,
   MEASURE_GUIDE_NOTE,
   MEASURE_HOW,
   MEASURE_MOVE_HINT,
   MEASURE_NOTHING_DRAWN,
+  MEASURE_PICTURE_OFF,
   MEASURE_START_OVER,
   MEASURE_TITLE,
+  MEASURE_TRY_AGAIN,
   NO_PICTURE_LINES,
   measureLead,
   measuredSqft,
+  pictureDidNotLoad,
+  pictureKey,
   pictureNote,
   measuredUseLabel,
   type MeasureAerial,
@@ -150,11 +156,30 @@ export function MeasureRoofDialog({
     queryKey: ["roof-care-measure", siteId],
     queryFn: () => fn({ data: { site_id: siteId } }),
     enabled: !!session,
-    staleTime: 5 * 60_000,
+    // Asked afresh every time the window opens, and never kept (Nov 30, 2026 audit, fault 13):
+    // a property whose address was corrected must not show the old building for five minutes.
+    staleTime: 0,
+    gcTime: 0,
     retry: false,
+    // And never asked again behind an open window (fault 15b): coming back to the tab asked
+    // again, and when that one failed the picture and every area drawn on it were thrown away.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   // Esc with a shape in progress drops the shape and leaves the window open (the body says).
   const onEsc = useRef<() => boolean>(() => false);
+  // Close, the × and Esc ask first when finished areas would be lost (fault 15b). "Use N sq ft"
+  // does not come this way: whoever opened the window closes it.
+  const hasAreas = useRef<() => boolean>(() => false);
+  const close = () => {
+    if (hasAreas.current() && !window.confirm(MEASURE_CLOSE_ASK)) return;
+    onClose();
+  };
+  // No picture on the screen: nothing is being drawn on it and nothing is drawn.
+  if (!q.data || q.data.none) {
+    onEsc.current = () => false;
+    hasAreas.current = () => false;
+  }
   const closeOnly = (
     <DialogFooter className="shrink-0 gap-2 border-t px-4 py-3 sm:px-6">
       <Button
@@ -169,7 +194,7 @@ export function MeasureRoofDialog({
     </DialogFooter>
   );
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && close()}>
       <DialogContent
         className="flex max-h-[92dvh] max-w-3xl flex-col gap-0 overflow-hidden p-0"
         data-roof-care-measure={q.data ? (q.data.none ?? "picture") : q.error ? "error" : "finding"}
@@ -184,7 +209,9 @@ export function MeasureRoofDialog({
           <DialogTitle>{MEASURE_TITLE}</DialogTitle>
           <DialogDescription>{MEASURE_HOW}</DialogDescription>
         </DialogHeader>
-        {q.error ? (
+        {/* A failed read is said only when there is nothing to show: a picture already on the
+            screen, and what is drawn on it, stay. */}
+        {q.error && !q.data ? (
           <>
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 pb-4 text-sm sm:px-6">
               <p className="font-medium text-destructive" role="alert" data-measure-problem>
@@ -220,12 +247,15 @@ export function MeasureRoofDialog({
           </>
         ) : (
           <MeasureBody
+            // A new answer with another point is another building: the picture is framed again.
+            key={pictureKey(q.data.at)}
             aerial={q.data}
             planSqft={planSqft}
             mapSqft={q.data.map_sqft ?? planMapSqft}
             onUse={onUse}
-            onClose={onClose}
+            onClose={close}
             onEsc={onEsc}
+            hasAreas={hasAreas}
           />
         )}
       </DialogContent>
@@ -259,16 +289,31 @@ export function MeasuredAreas({
   rows,
   total,
   onRemove,
+  drawingNow = false,
 }: {
   rows: { mark: AreaMark; n: number; sqft: number }[];
   total: number;
   onRemove: (id: string) => void;
+  /** A shape is in progress on the picture: it is not in the rows and not in the total. */
+  drawingNow?: boolean;
 }) {
+  // Said while a shape is in progress: it looks counted on the picture and is not (fault 2).
+  const finishFirst = drawingNow ? (
+    <p
+      className="text-sm font-medium text-amber-800 dark:text-amber-300"
+      role="status"
+      data-measure-finish-first
+    >
+      {MEASURE_FINISH_FIRST}
+    </p>
+  ) : null;
   if (rows.length === 0)
     return (
-      <p className="text-sm text-muted-foreground" data-measure-areas="0">
-        {MEASURE_NOTHING_DRAWN}
-      </p>
+      finishFirst ?? (
+        <p className="text-sm text-muted-foreground" data-measure-areas="0">
+          {MEASURE_NOTHING_DRAWN}
+        </p>
+      )
     );
   return (
     <div className="space-y-1 text-sm" data-measure-areas={rows.length}>
@@ -304,21 +349,28 @@ export function MeasuredAreas({
         </span>
       </p>
       <p className="text-xs text-muted-foreground">{MEASURE_FLAT_NOTE}</p>
+      {finishFirst}
     </div>
   );
 }
 
-/** The two buttons at the bottom: Close, and "Use N sq ft" once something is drawn. */
+/**
+ * The two buttons at the bottom: Close, and "Use N sq ft" once something is drawn. `held`: Use
+ * is off and names no size, while a shape is still in progress (the total leaves it out) or the
+ * picture did not load.
+ */
 export function MeasureFoot({
   total,
   onUse,
   onClose,
+  held = false,
 }: {
   total: number;
   onUse: (sqft: number) => void;
   onClose: () => void;
+  held?: boolean;
 }) {
-  const sqft = measuredSqft(total);
+  const sqft = held ? null : measuredSqft(total);
   return (
     <DialogFooter className="shrink-0 gap-2 border-t px-4 py-3 sm:px-6">
       <Button
@@ -339,7 +391,7 @@ export function MeasureFoot({
         }}
         data-action="roof-care-measure-use"
       >
-        {measuredUseLabel(total)}
+        {measuredUseLabel(held ? null : total)}
       </Button>
     </DialogFooter>
   );
@@ -352,6 +404,7 @@ function MeasureBody({
   onUse,
   onClose,
   onEsc,
+  hasAreas,
 }: {
   aerial: MeasureAerial;
   planSqft: number;
@@ -359,6 +412,8 @@ function MeasureBody({
   onUse: (sqft: number) => void;
   onClose: () => void;
   onEsc: React.RefObject<() => boolean>;
+  /** Asked by Close, the × and Esc: are there finished areas to lose? */
+  hasAreas: React.RefObject<() => boolean>;
 }) {
   const polys = useMemo(() => footprintPolygons(aerial.footprint), [aerial.footprint]);
   const at = aerial.at!;
@@ -375,6 +430,10 @@ function MeasureBody({
     ...emptyAreaDraw(),
     snap: false,
   }));
+  // The state's picture did not come in (the picture itself says, fault 15d): said above it with
+  // Try again, which draws the picture afresh. The areas are kept: they live in this window.
+  const [pictureOff, setPictureOff] = useState(false);
+  const [pictureTry, setPictureTry] = useState(0);
   const areaRef = useRef<AreaDraw>(areaDraw);
   const setAreaDraw = (d: AreaDraw) => {
     areaRef.current = d;
@@ -412,6 +471,7 @@ function MeasureBody({
     areaInput({ type: "cancel" });
     return true;
   };
+  hasAreas.current = () => history.annotations.length > 0;
   const enterKey = useRef<(e: KeyboardEvent) => void>(() => {});
   enterKey.current = (e: KeyboardEvent) => {
     if (tool !== "area" || typingIn(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -435,6 +495,8 @@ function MeasureBody({
   const note = pictureNote(aerial);
   const canUndo = history.past.length > 0 || areaDraw.points.length > 0;
   const canStartOver = history.annotations.length > 0 || drawing(areaDraw);
+  // A shape in progress is drawn filled with its sq ft, and is not in the total (fault 2).
+  const drawingNow = drawing(areaDraw);
 
   return (
     <>
@@ -512,6 +574,29 @@ function MeasureBody({
         <p className="text-xs text-muted-foreground">
           {tool === "area" ? MEASURE_AREA_HINT : MEASURE_MOVE_HINT}
         </p>
+        {pictureOff && (
+          <div
+            className="flex flex-wrap items-center gap-2 text-sm font-medium text-destructive"
+            role="alert"
+            data-measure-picture-off
+          >
+            <span>{MEASURE_PICTURE_OFF}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-10"
+              onClick={() => {
+                // The picture is drawn afresh, so every tile is asked for again.
+                setPictureOff(false);
+                setPictureTry((n) => n + 1);
+              }}
+              data-action="roof-care-measure-picture-again"
+            >
+              {MEASURE_TRY_AGAIN}
+            </Button>
+          </div>
+        )}
         {/* The picture, no taller than about half the screen so the total and the buttons stay
             in reach under it. */}
         <div
@@ -530,6 +615,7 @@ function MeasureBody({
             }
           >
             <Stage
+              key={pictureTry}
               view={view}
               sources={imagery.sources}
               annotations={history.annotations}
@@ -542,6 +628,7 @@ function MeasureBody({
               onPlace={() => {}}
               flash={null}
               draft={null}
+              onPicture={(t) => setPictureOff(pictureDidNotLoad(t))}
             >
               {polys.length > 0 && (
                 // The map's own outline of the building: a faint guide over the picture. It is
@@ -624,9 +711,15 @@ function MeasureBody({
           rows={areas.rows}
           total={areas.total}
           onRemove={(id) => dispatch({ type: "remove", id })}
+          drawingNow={drawingNow}
         />
       </div>
-      <MeasureFoot total={areas.total} onUse={onUse} onClose={onClose} />
+      <MeasureFoot
+        total={areas.total}
+        onUse={onUse}
+        onClose={onClose}
+        held={drawingNow || pictureOff}
+      />
     </>
   );
 }

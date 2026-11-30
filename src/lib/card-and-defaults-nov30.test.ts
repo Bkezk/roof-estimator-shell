@@ -56,7 +56,12 @@ describe("a property card opens its page", () => {
     const at = page.indexOf("data-site-card={s.id}");
     expect(at).toBeGreaterThan(-1);
     const card = page.slice(at, at + 900);
-    expect(card).toContain('if (cardClickOpens(e, window.getSelection()?.toString() ?? ""))');
+    // Nov 30, 2026, later the same day (the audit's fault 12): the card now also hands over
+    // where its greyed-out buttons are and whether a box on it was being typed in, so the call
+    // has a third part. The rules it follows are in src/lib/card-click-fix-nov30.test.ts.
+    expect(card).toContain(
+      'if (cardClickOpens(e, window.getSelection()?.toString() ?? "", around))',
+    );
     expect(card).toContain('void navigate({ to: "/properties/$id", params: { id: s.id } });');
     expect(card).toContain('title="Open this property"');
     expect(page.slice(at - 300, at)).toContain("cursor-pointer");

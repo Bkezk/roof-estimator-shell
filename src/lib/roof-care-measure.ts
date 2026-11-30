@@ -38,6 +38,38 @@ export const MEASURE_NOTHING_DRAWN = "Nothing is drawn yet.";
 export const MEASURE_START_OVER = "Start over";
 export const MEASURE_CLOSE = "Close";
 export const MEASURE_FINDING = "Finding the building…";
+/**
+ * Under the list while a shape is still being drawn (Nov 30, 2026 audit, fault 2). A shape in
+ * progress is filled and shows its sq ft on the picture, but only a finished area is counted:
+ * "Use N sq ft" left it out and said nothing. Use is off until it is finished or dropped.
+ */
+export const MEASURE_FINISH_FIRST =
+  "Finish the area you are drawing before you use the size: tap its first corner, or press Esc to drop it.";
+/** Asked before Close, the × or Esc throws finished areas away (fault 15b). */
+export const MEASURE_CLOSE_ASK = "Close without using this size? The areas you drew are not kept.";
+/** The state's picture did not come in: nothing to measure on (fault 15d). */
+export const MEASURE_PICTURE_OFF = "The aerial picture did not load. Try again.";
+export const MEASURE_TRY_AGAIN = "Try again";
+
+/**
+ * Did the picture fail to load? Said when more than half of the tiles in view failed. One tile
+ * missing at an edge does not stop a measurement, and near the Kentucky / Tennessee line two
+ * states' pictures are drawn over each other, where one state's tiles may all be missing while
+ * the other's show the roof: that is half, and it is not a failure. The tally is the picture's
+ * own (Stage's onPicture in components/service/aerial-markup.tsx).
+ */
+export function pictureDidNotLoad(t: { tiles: number; failed: number }): boolean {
+  return t.tiles > 0 && t.failed * 2 > t.tiles;
+}
+
+/**
+ * A new answer about the same property frames the picture again only when its point moved
+ * (fault 13: an address corrected while the window was open). The same point keeps the picture
+ * and the drawing as they are.
+ */
+export const pictureKey = (at: { lat: number; lng: number } | null | undefined): string =>
+  at ? `${at.lat},${at.lng}` : "none";
+
 /** The dashed outline on the picture. */
 export const MEASURE_GUIDE_NOTE =
   "The dashed line is the map's own outline of the building. It is a guide and is not counted.";

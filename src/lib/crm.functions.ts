@@ -912,6 +912,21 @@ export function addressChanged(
   );
 }
 
+/**
+ * What our map found at a property's address: the point (lat, lng), the roof size of the outline
+ * there, and how and when it was looked up. Emptied when the address changes, so each is looked
+ * up again the next time it is needed. Empty means "not looked up yet" to every reader: the drive
+ * is then worked out from the address, the sign-up and the measure window ask the map afresh.
+ * A change of name or of a note leaves them alone.
+ */
+export const SITE_MAP_CLEARED = {
+  lat: null,
+  lng: null,
+  map_roof_sqft: null,
+  map_found_how: null,
+  map_checked_at: null,
+} as const;
+
 export const saveSite = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => parseInput(siteSchema, d))
@@ -931,15 +946,20 @@ export const saveSite = createServerFn({ method: "POST" })
         .eq("id", id)
         .maybeSingle();
       if (bErr) throw new Error(bErr.message);
-      const redoAerial =
-        !!before && before.cover_photo_source === "aerial" && addressChanged(before, fields);
+      const moved = !!before && addressChanged(before, fields);
+      const redoAerial = moved && before.cover_photo_source === "aerial";
       const { data: row, error } = await sb
         .from("crm_sites")
-        .update(
-          redoAerial
-            ? { ...fields, cover_photo_path: null, aerial_tried_at: null, aerial_note: null }
-            : fields,
-        )
+        .update({
+          ...fields,
+          // Nov 30, 2026 (audit, fault 13): the map point and the map's roof size are of the
+          // address too. A changed address kept the old building's: Measure on the aerial
+          // centred on it and said its size, and the Roof Care drive was priced to it.
+          ...(moved ? SITE_MAP_CLEARED : {}),
+          ...(redoAerial
+            ? { cover_photo_path: null, aerial_tried_at: null, aerial_note: null }
+            : {}),
+        })
         .eq("id", id)
         .select("*")
         .single();
