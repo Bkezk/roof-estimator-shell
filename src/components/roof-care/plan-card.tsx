@@ -1899,7 +1899,10 @@ function CorrectSizeDialog({
   const [note, setNote] = useState(measured != null ? measuredNote(measured) : "");
   const [measuring, setMeasuring] = useState(false);
   // A plan year already paid is told too: the difference, with no payment link.
-  const [emailIt, setEmailIt] = useState(!!to);
+  // Nov 30, 2026 (owner, after correcting a size himself: "have the box to send the customer
+  // the new price auto unchecked"): the box starts unticked. The office ticks it when the
+  // customer is to be emailed; a plan that waits can also be sent its payment link afterwards.
+  const [emailIt, setEmailIt] = useState(false);
   const [offer, setOffer] = useState<SizeOffer | null>(null);
   const sqft = wholeNumber(text);
   const sizeBad = text.trim() !== "" && !(sqft != null && sqft > 0);

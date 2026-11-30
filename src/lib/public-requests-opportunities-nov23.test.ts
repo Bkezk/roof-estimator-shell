@@ -366,8 +366,13 @@ describe("the strip on the opportunity", () => {
     expect(strip).toContain(
       'await handle({ data: { id: r.id, status: "matched", account_id: accountId, site_id: siteId } });',
     );
-    // Nothing is matched by an effect or on load.
-    expect(strip).not.toContain("useEffect");
+    // Nothing is matched by an effect or on load. Nov 30, 2026: the strip has one effect now,
+    // and all it does is forget what a refused start said when the opportunity is moved to
+    // another property (request-match-per-property-nov30.test.ts). It answers nothing.
+    const effects = strip.split("useEffect(() => {").slice(1);
+    expect(effects).toHaveLength(1);
+    const effect = effects[0]!.slice(0, effects[0]!.indexOf("}, [siteNow]);"));
+    expect(effect).not.toMatch(/mutate|handle\(|claim\(|newAccount|newSite|startFn/);
     // A Roof Care request opens the normal sign-up, filled in from the request.
     expect(strip).toContain("search={{ [CARE_REQUEST_SEARCH]: r.id } as never}");
     // Nov 24: it is the second choice now, for a request that cannot start by itself.

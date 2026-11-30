@@ -30,6 +30,7 @@ import {
   siteBuilding,
   type CareSignUpPrefill,
   type PublicFormSettings,
+  matchPerProperty,
   type PublicMatch,
   type PublicRequestRow,
   type PublicUsage,
@@ -121,18 +122,34 @@ async function matchesWithAddress(
   }
   const sites = (data ?? []) as SiteRow[];
   const asked = requestBuilding(r);
-  return matches.map((m) => {
+  // Nov 30, 2026: which of those properties already have a plan waiting or in force. A read
+  // that fails says none does: the start itself still refuses a second plan.
+  const withPlan = new Set<string>();
+  if (sites.length) {
+    const { data: plans, error: pErr } = await sb
+      .from("roof_care_plans")
+      .select("site_id")
+      .in(
+        "site_id",
+        sites.map((s) => s.id),
+      )
+      .in("status", ["awaiting_payment", "active"])
+      .limit(1000);
+    if (pErr)
+      console.error(`Request ${r.reference}: the matches' plans were not read —`, pErr.message);
+    for (const p of plans ?? []) if (p.site_id) withPlan.add(p.site_id);
+  }
+  // Every property of the customer that IS the request's building is its own line (it was the
+  // first one found only), the ones with no plan first.
+  return matches.flatMap((m) => {
     const own = sites.filter((s) => s.account_id === m.account_id);
-    const exact = own.find((s) => sameBuilding(asked, siteBuilding(s)));
-    const shown = exact ?? own.find((s) => s.id === m.site_id);
-    if (!shown) return m;
-    return {
-      ...m,
-      site_id: shown.id,
-      site_name: (shown.name ?? "").trim() || null,
-      site_address: siteAddressWords(shown) || m.site_address,
-      same_address: !!exact,
-    };
+    return matchPerProperty(
+      m,
+      own.filter((s) => sameBuilding(asked, siteBuilding(s))),
+      own.find((s) => s.id === m.site_id),
+      (id) => withPlan.has(id),
+      (s) => ({ name: (s.name ?? "").trim() || null, address: siteAddressWords(s) || null }),
+    );
   });
 }
 

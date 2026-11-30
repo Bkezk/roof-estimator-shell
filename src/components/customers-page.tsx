@@ -67,6 +67,7 @@ import {
 } from "lucide-react";
 
 import { bidLink } from "@/lib/bid-kind";
+import { cardClickOpens } from "@/lib/card-click";
 import { useAuth } from "@/lib/auth-store";
 import { plainErrText } from "@/lib/plain-error";
 import { dispatchesTickets, isAdmin, seesEveryone, seesOpportunitiesList } from "@/lib/access";
@@ -1820,6 +1821,7 @@ function SitesSection({
   readOnly: boolean;
 }) {
   const { can, profile } = useAuth();
+  const navigate = useNavigate();
   const fold = useSectionFold("customer", "properties", sites.length);
   const ticketCounts = countBy(jobs, (j) => j.site_id);
   // Only a manager creates tickets (owner, Oct 1).
@@ -1886,9 +1888,17 @@ function SitesSection({
               }}
             />
           ) : (
+            // Nov 30, 2026 (owner: "you should be able to click the card to open that properties
+            // page not just its title"): a click on the card itself opens the property. A click
+            // on one of its buttons, links, pictures or windows is theirs (lib/card-click.ts).
             <div
               key={s.id}
-              className={`flex flex-wrap items-start justify-between gap-2 rounded-md border px-3 py-2 ${INNER_BOX}`}
+              className={`flex cursor-pointer flex-wrap items-start justify-between gap-2 transition-colors hover:border-foreground/40 rounded-md border px-3 py-2 ${INNER_BOX}`}
+              data-site-card={s.id}
+              onClick={(e) => {
+                if (cardClickOpens(e, window.getSelection()?.toString() ?? ""))
+                  void navigate({ to: "/properties/$id", params: { id: s.id } });
+              }}
             >
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-baseline gap-x-2">

@@ -21,7 +21,7 @@
  *    starts by itself only at a property whose address is the one they typed. At an address
  *    that is only alike, both addresses are shown and the plan starts on one more press.
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -37,6 +37,7 @@ import { shortDay } from "@/lib/followup-rules";
 import {
   CARE_ADDRESS_DIFFERS,
   CARE_MATCH_ADDRESS_DIFFERS,
+  CARE_MATCH_HAS_PLAN,
   CARE_OPEN_SIGN_UP,
   CARE_REQUEST_SEARCH,
   CARE_SIGNED_NOT_READ,
@@ -236,6 +237,18 @@ export function OpportunityRequestStrip({
     siteId: string;
     addressOk?: boolean;
   } | null>(null);
+  // Nov 30, 2026 (owner: "i put it on test 5 but no i can only open the sign up"): what a
+  // refused start said belongs to the property it was refused at. When the opportunity is
+  // moved to another property the box starts over, and Start the plan is offered again.
+  const siteNow = opp.site_id ?? null;
+  const siteWas = useRef(siteNow);
+  useEffect(() => {
+    if (siteWas.current === siteNow) return;
+    siteWas.current = siteNow;
+    setStartWhy(null);
+    setAddressAsked(false);
+    setPriceAsk(null);
+  }, [siteNow]);
   const start = useMutation({
     // `addressOk`: the office looked at both addresses and pressed "Start the plan at this
     // property". Without it the server starts a plan only at the building they typed.
@@ -441,10 +454,13 @@ export function OpportunityRequestStrip({
               ? "This may be a customer we already have. Check before making a new one:"
               : "No customer we have shares their name, phone, email or address."}
           </p>
+          {/* Nov 30, 2026: a customer with several properties at this address is a line for each
+              (it was the first property found only), so the key is the pair. */}
           {matches.map((m) => (
             <div
-              key={m.account_id}
+              key={`${m.account_id}:${m.site_id ?? ""}`}
               className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/50 px-3 py-2 text-sm"
+              data-request-match-site={m.site_id ?? ""}
             >
               <div>
                 <p className="font-medium">{m.account_name}</p>
@@ -454,6 +470,15 @@ export function OpportunityRequestStrip({
                     ? `. Property: ${m.site_name}${m.site_address ? `, ${m.site_address}` : ""}`
                     : ". A new property is added for this address"}
                 </p>
+                {/* Nov 30, 2026: a property that already has a plan says so. */}
+                {r.kind === "care" && m.site_has_plan && (
+                  <p
+                    className="text-xs font-medium text-amber-800 dark:text-amber-300"
+                    data-request-match-has-plan
+                  >
+                    {CARE_MATCH_HAS_PLAN}
+                  </p>
+                )}
                 {/* Nov 26: a property that is only alike never starts the plan by itself. */}
                 {auto.ok && m.site_id && !m.same_address && (
                   <p
@@ -471,6 +496,10 @@ export function OpportunityRequestStrip({
                 onClick={() => existing.mutate(m)}
               >
                 This is {m.account_name}
+                {/* Several properties of one customer: the button names the one it picks. */}
+                {m.site_name && matches.filter((x) => x.account_id === m.account_id).length > 1
+                  ? `, ${m.site_name}`
+                  : ""}
               </Button>
             </div>
           ))}

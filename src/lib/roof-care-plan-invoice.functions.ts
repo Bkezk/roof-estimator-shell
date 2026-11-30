@@ -28,6 +28,9 @@ import {
   renewalStartsOn,
   renewalCreditWords,
 } from "@/lib/roof-care-plan";
+import { everythingIncluded, type PlanBenefitNumbers } from "@/lib/roof-care-benefits";
+import { footnotesFor } from "@/lib/roof-care-email";
+import { PLAN_KEYS } from "@/lib/roof-care-price";
 import { accountBillTo } from "@/lib/vendors";
 
 type Sb = SupabaseClient<Database>;
@@ -78,19 +81,48 @@ export function renewalCreditLine(planId: string, credit: number, owed: number) 
   };
 }
 
-/** "Roof Care plan RC-1001 for Main Office, about 22,000 sq ft of roof. …" */
+/**
+ * The words at the foot of a plan year's invoice.
+ *
+ * Nov 30, 2026 (owner, reading his test plan's invoice: "it doesnt say which roof care plan
+ * they chose and the details dont say whats included"). It read "Roof Care plan RC-1005, for
+ * one year, ...": "Roof Care" is the name of one plan and of all three together, so it did not
+ * say which. Now the plan chosen is named as one of the three, and what it includes is listed
+ * under it, in the words the agreement and the public page use (everythingIncluded), with the
+ * plan's own numbers when they are handed in.
+ */
 export function planInvoiceDescription(p: {
   plan: unknown;
   plan_number: number;
   roof_sqft: number;
   /** For a renewal: the first day of the new plan year, the day after the old year's last. */
   renews_from?: string | null;
+  /** The plan's own numbers (its minor repairs, leak calls, storm inspections), when known. */
+  benefits?: PlanBenefitNumbers | null;
 }): string {
   const size = Math.round(Number(p.roof_sqft) || 0).toLocaleString("en-US");
-  const what = `${planName(p.plan)} plan ${planNumberLabel(p.plan_number)}`;
-  if (p.renews_from)
-    return `${what}, renewed for one year, on about ${size} sq ft of roof. The new plan year starts ${longDay(p.renews_from)}, or the day this invoice is paid when that is later.`;
-  return `${what}, for one year, on about ${size} sq ft of roof. The plan year starts the day this invoice is paid.`;
+  const name = planName(p.plan);
+  const what = `Plan ${planNumberLabel(p.plan_number)}: the ${name} plan, one of our three Roof Care plans`;
+  const first = p.renews_from
+    ? `${what}, renewed for one year, on about ${size} sq ft of roof. The new plan year starts ${longDay(p.renews_from)}, or the day this invoice is paid when that is later.`
+    : `${what}, for one year, on about ${size} sq ft of roof. The plan year starts the day this invoice is paid.`;
+  const key = PLAN_KEYS.find((k) => k === p.plan);
+  if (!key) return first;
+  const included = everythingIncluded(key, p.benefits ?? null);
+  const notes = footnotesFor(included);
+  return (
+    [
+      first,
+      "",
+      `What the ${name} plan includes:`,
+      ...included.map((line) => `- ${line}`),
+      ...(notes.length ? ["", ...notes] : []),
+    ]
+      .join("\n")
+      // The printed invoice's letters have no dagger (invoices.server.ts `clean` would print a
+      // question mark): the storm inspection's mark is two stars here.
+      .replaceAll("†", "**")
+  );
 }
 
 /**
@@ -105,7 +137,7 @@ export async function makePlanInvoice(
   const { data: plan, error } = await sb
     .from("roof_care_plans")
     .select(
-      "id, plan, status, pay_first, plan_number, price, roof_sqft, account_id, site_id, renewed_from, renewal_credit, renewal_owed",
+      "id, plan, status, pay_first, plan_number, price, roof_sqft, account_id, site_id, renewed_from, renewal_credit, renewal_owed, repair_allowance, free_travel_calls, storm_included",
     )
     .eq("id", planId)
     .maybeSingle();
@@ -194,6 +226,12 @@ export async function makePlanInvoice(
         plan_number: plan.plan_number,
         roof_sqft: Number(plan.roof_sqft),
         renews_from: renewsFrom,
+        // The plan's own numbers, as it was signed.
+        benefits: {
+          allowance: Math.max(0, Number(plan.repair_allowance) || 0),
+          leak_calls: Math.max(0, Math.round(Number(plan.free_travel_calls) || 0)),
+          storm: Math.max(0, Math.round(Number(plan.storm_included) || 0)),
+        },
       }),
       payment_terms: settings.payment_terms,
       tax_rate: taxRate,

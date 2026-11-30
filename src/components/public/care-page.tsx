@@ -469,8 +469,17 @@ export function PublicCarePage() {
                 {sizeLine}
               </p>
             )}
+            {/* Nov 30, 2026 (owner: "this disclaimer needs to be more noticeable"): a box of its
+                own in the handout's warm colour, at the page's reading size, right under the
+                prices. It was one small bold line among the footnotes. */}
             {priced && (
-              <p className="text-sm font-semibold text-[var(--flyer-ink)]">{PRICE_IS_ESTIMATE}</p>
+              <p
+                className="my-2 rounded-lg border-2 border-[var(--pub-warn)] bg-[color-mix(in_srgb,var(--pub-warn)_12%,transparent)] px-3 py-2.5 text-base font-semibold leading-snug text-[var(--flyer-ink)]"
+                role="note"
+                data-public="price-estimate"
+              >
+                {PRICE_IS_ESTIMATE}
+              </p>
             )}
             <p>{PRICE_PAID_FIRST}.</p>
             {PLAN_FOOTNOTES.map((f) => (

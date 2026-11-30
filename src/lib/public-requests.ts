@@ -102,6 +102,48 @@ export interface PublicMatch {
    * only alike never starts a plan by itself.
    */
   same_address: boolean;
+  /**
+   * Nov 30, 2026: the property already has a Roof Care plan waiting or in force. Said beside
+   * it, and such a property is listed after the customer's others: a new plan cannot start
+   * there.
+   */
+  site_has_plan?: boolean;
+}
+
+/** Beside a possible match whose property already has a plan. */
+export const CARE_MATCH_HAS_PLAN =
+  "This property already has a Roof Care plan. A new plan cannot start here: pick another property if they mean another building.";
+
+/**
+ * One customer, each of its properties that is the request's own building (owner, Nov 30, 2026:
+ * "when i clicked bell county it auto selected the first property which had a care plan and
+ * messed it up"). The customer was offered once, with the first property found at that
+ * address. Now every property at that address is its own line, the ones with no plan first, so
+ * the person picks the building. With one such property, or none, it is one line as before.
+ */
+export function matchPerProperty<S extends { id: string }>(
+  m: PublicMatch,
+  exact: readonly S[],
+  fallback: S | undefined,
+  hasPlan: (siteId: string) => boolean,
+  words: (s: S) => { name: string | null; address: string | null },
+): PublicMatch[] {
+  const line = (s: S, same: boolean): PublicMatch => {
+    const w = words(s);
+    return {
+      ...m,
+      site_id: s.id,
+      site_name: w.name,
+      site_address: w.address || m.site_address,
+      same_address: same,
+      ...(hasPlan(s.id) ? { site_has_plan: true } : {}),
+    };
+  };
+  if (exact.length)
+    return exact
+      .map((s) => line(s, true))
+      .sort((a, b) => Number(!!a.site_has_plan) - Number(!!b.site_has_plan));
+  return fallback ? [line(fallback, false)] : [m];
 }
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");

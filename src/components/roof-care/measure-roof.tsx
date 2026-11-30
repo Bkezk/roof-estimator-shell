@@ -368,7 +368,13 @@ function MeasureBody({
   const [tool, setTool] = useState<Tool>("area");
   // The area in progress (view px). A ref mirrors it so pointer events that arrive before a
   // re-render (a move then a release) step from the latest shape, as on the ticket.
-  const [areaDraw, setAreaDrawState] = useState<AreaDraw>(emptyAreaDraw);
+  // Snap starts off here (owner, Nov 30, 2026: "snapping on the aeral drawing defaulted to
+  // off"): a roof is traced where its edges are. The button turns it on. The ticket's Aerial
+  // keeps its own start.
+  const [areaDraw, setAreaDrawState] = useState<AreaDraw>(() => ({
+    ...emptyAreaDraw(),
+    snap: false,
+  }));
   const areaRef = useRef<AreaDraw>(areaDraw);
   const setAreaDraw = (d: AreaDraw) => {
     areaRef.current = d;

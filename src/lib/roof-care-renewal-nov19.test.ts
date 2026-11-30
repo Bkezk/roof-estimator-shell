@@ -392,15 +392,17 @@ describe("the renewal's invoice", () => {
   });
 
   it("says when the new plan year starts", () => {
+    // Nov 30, 2026: the first paragraph names the plan as one of the three; what it includes
+    // follows it (roof-care-invoice-words-nov30.test.ts).
     expect(
       planInvoiceDescription({
         plan: "care",
         plan_number: 1002,
         roof_sqft: 22_400,
         renews_from: "2028-01-10",
-      }),
+      }).split("\n")[0],
     ).toBe(
-      "Roof Care plan RC-1002, renewed for one year, on about 22,400 sq ft of roof. The new plan year starts Jan 10, 2028, or the day this invoice is paid when that is later.",
+      "Plan RC-1002: the Roof Care plan, one of our three Roof Care plans, renewed for one year, on about 22,400 sq ft of roof. The new plan year starts Jan 10, 2028, or the day this invoice is paid when that is later.",
     );
   });
 

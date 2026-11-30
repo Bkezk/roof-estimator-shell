@@ -161,8 +161,14 @@ describe("the plan year's invoice", () => {
   });
 
   it("says which plan, the roof it is for, and when the year starts", () => {
-    expect(planInvoiceDescription({ plan: "care", plan_number: 1001, roof_sqft: 22_400 })).toBe(
-      "Roof Care plan RC-1001, for one year, on about 22,400 sq ft of roof. The plan year starts the day this invoice is paid.",
+    // Nov 30, 2026: it read "Roof Care plan RC-1001, for one year, ...". The owner: "it doesnt
+    // say which roof care plan they chose and the details dont say whats included". The first
+    // paragraph now names the plan as one of the three, and what it includes follows
+    // (roof-care-invoice-words-nov30.test.ts).
+    expect(
+      planInvoiceDescription({ plan: "care", plan_number: 1001, roof_sqft: 22_400 }).split("\n")[0],
+    ).toBe(
+      "Plan RC-1001: the Roof Care plan, one of our three Roof Care plans, for one year, on about 22,400 sq ft of roof. The plan year starts the day this invoice is paid.",
     );
   });
 

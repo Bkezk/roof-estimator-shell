@@ -259,8 +259,11 @@ describe("under the prices, the page says which size they are for", () => {
   it("the page prints it above the estimate line", () => {
     const page = flat(read("src/components/public/care-page.tsx"));
     expect(page).toContain("const sizeLine = priceSizeLine(quote, answer?.ask ?? null);");
+    // Nov 30, 2026: the estimate line is a box of its own now (owner: "this disclaimer needs
+    // to be more noticeable"; card-and-defaults-nov30.test.ts). The size is still said right
+    // above it, and nothing sits between the two.
     expect(page).toMatch(
-      /data-public="price-size"> \{sizeLine\} <\/p> \)\} \{priced && \( <p className="[^"]*">\{PRICE_IS_ESTIMATE\}<\/p>/,
+      /data-public="price-size"> \{sizeLine\} <\/p> \)\} \{\/\*[^}]*\*\/\} \{priced && \( <p className="[^"]*" role="note" data-public="price-estimate" > \{PRICE_IS_ESTIMATE\} <\/p>/,
     );
   });
 });

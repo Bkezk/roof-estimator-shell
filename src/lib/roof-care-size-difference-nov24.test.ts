@@ -384,7 +384,9 @@ describe("on the screen", () => {
     expect(fn.slice(0, fn.indexOf("onSuccess"))).toContain("shown: -balance.owed,");
   });
   it("the customer of a paid plan can be emailed too, with no payment link in the label", () => {
-    expect(card).toContain("const [emailIt, setEmailIt] = useState(!!to);");
+    // Nov 30, 2026: the box starts unticked (owner: "have the box to send the customer the
+    // new price auto unchecked"). It was ticked whenever the plan had an email address.
+    expect(card).toContain("const [emailIt, setEmailIt] = useState(false);");
     expect(card).toContain("{sizeCorrectEmailLabel(waiting && card)} ({to})");
   });
 });
