@@ -44,6 +44,7 @@ import {
   withInstructions,
 } from "@/lib/ticket-instructions";
 import { assignDateProblem, ticketDateProblem } from "@/lib/ticket-date";
+import { boardDateWrite, DATE_BEFORE_BOARD, type BoardDateWrite } from "@/lib/ticket-board-date";
 import { dateMoveNote, dateMoveProblem } from "@/lib/followup-rules";
 import type { SyncResult } from "@/lib/followups.server";
 import type { OpportunityMove } from "@/lib/opportunities.functions";
@@ -139,6 +140,11 @@ export type ServiceJobWithTech = ServiceJobRow & {
   invoice_notes?: string[];
   /** The ticket is saved but a draft invoice did not follow: why and what to do, said loudly. */
   invoice_problem?: string;
+  /**
+   * The date the ticket had before it was put on the board (Nov 30, 2026; ticket-board-date.ts).
+   * Newer than the generated types: on the row when the database has the column.
+   */
+  date_before_board?: string | null;
 };
 
 /**
@@ -185,6 +191,11 @@ type ListJobColumn =
 /** One ticket as the lists read it (LIST_JOB_COLUMNS), with its technician's name. */
 export type ServiceJobListRow = Pick<ServiceJobRow, ListJobColumn> & {
   technician_name: string | null;
+  /**
+   * The date the ticket goes back to when its technician is taken off (Nov 30, 2026;
+   * ticket-board-date.ts). Only the Tech Board's read fills it (listBoardJobs).
+   */
+  date_before_board?: string | null;
 };
 
 type Ctx = { supabase: SupabaseClient<Database>; userId: string };
@@ -228,6 +239,88 @@ async function withTechNames<T extends { technician_id: string | null }>(
     technician_name: r.technician_id ? (names.get(r.technician_id) ?? null) : null,
   }));
 }
+
+// ---- The date a ticket had before it was put on the board (Nov 30, 2026) ------------------------
+// Owner: "when a ticket is dragged to a day it should become due on that day. then if its
+// unassigned it reclaims it previously assigned due date". The rule is ticket-board-date.ts. The
+// column (service_jobs.date_before_board) is newer than the generated database types, so it is
+// read and written through the three loose helpers here; the generated types are not edited.
+type LooseError = { message: string } | null;
+type KeptDateRow = { id?: string; date_before_board?: string | null };
+
+/** The kept date of one ticket. A read that fails is said: the write that asked for it stops. */
+async function keptDateOf(sb: SupabaseClient<Database>, id: string): Promise<string | null> {
+  const loose = sb as unknown as {
+    from: (t: string) => {
+      select: (c: string) => {
+        eq: (
+          c: string,
+          v: string,
+        ) => { maybeSingle: () => Promise<{ data: KeptDateRow | null; error: LooseError }> };
+      };
+    };
+  };
+  const { data, error } = await loose
+    .from("service_jobs")
+    .select(DATE_BEFORE_BOARD)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data?.date_before_board ?? null;
+}
+
+/**
+ * The kept dates of the tickets that are on the board now (a technician, Open or Scheduled), by
+ * ticket: the board says "back to Mon, Dec 1" before a ticket is taken off. A read that fails
+ * leaves them out and nothing else is held up: the board then says the day stays, and the save
+ * still gives the date back.
+ */
+async function keptDatesOnBoard(sb: SupabaseClient<Database>): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  try {
+    const loose = sb as unknown as {
+      from: (t: string) => {
+        select: (c: string) => {
+          is: (
+            c: string,
+            v: null,
+          ) => {
+            not: (
+              c: string,
+              op: string,
+              v: null,
+            ) => {
+              in: (
+                c: string,
+                v: string[],
+              ) => {
+                limit: (n: number) => Promise<{ data: KeptDateRow[] | null; error: LooseError }>;
+              };
+            };
+          };
+        };
+      };
+    };
+    const { data, error } = await loose
+      .from("service_jobs")
+      .select(`id, ${DATE_BEFORE_BOARD}`)
+      .is("deleted_at", null)
+      .not(DATE_BEFORE_BOARD, "is", null)
+      .in("stage", ["open", "scheduled"])
+      .limit(BOARD_WEEK_LIMIT);
+    if (error) throw new Error(error.message);
+    for (const r of data ?? []) if (r.id && r.date_before_board) out.set(r.id, r.date_before_board);
+  } catch (e) {
+    console.error(
+      `The Tech Board could not read the dates tickets had before they were put on it: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+  return out;
+}
+
+/** A ticket's update with the kept date's key on it, when this write changes it. */
+const withKeptDate = <T extends object>(patch: T, w: BoardDateWrite): T =>
+  ("kept" in w ? { ...patch, [DATE_BEFORE_BOARD]: w.kept ?? null } : patch) as T;
 
 /** Every ticket for the office; a technician's own tickets only (RLS filters the rows). */
 export const listServiceJobs = createServerFn({ method: "GET" })
@@ -274,7 +367,9 @@ export const listBoardJobs = createServerFn({ method: "GET" })
     // so the viewer's calendar day never falls outside the UTC bounds. The fourth read (Nov 3,
     // review item 9): finished tickets with no technician — Done, Authorized or Invoiced without
     // anyone's name on them — which sat in no cell and not in the rail, so the board hid them.
-    const [week, finished, rail, finishedUnassigned] = await Promise.all([
+    // The fifth read (Nov 30, 2026): the date each ticket on the board had before it was put
+    // there, so the board can say where it goes back to when it is taken off.
+    const [week, finished, rail, finishedUnassigned, kept] = await Promise.all([
       sb
         .from("service_jobs")
         .select(LIST_JOB_COLUMNS)
@@ -312,6 +407,7 @@ export const listBoardJobs = createServerFn({ method: "GET" })
         .or(NOT_FINISHED_INSPECTION_OR)
         .order("stage_changed_at", { ascending: true, nullsFirst: false })
         .limit(BOARD_WEEK_LIMIT),
+      keptDatesOnBoard(sb),
     ]);
     if (week.error) throw new Error(week.error.message);
     if (finished.error) throw new Error(finished.error.message);
@@ -324,7 +420,10 @@ export const listBoardJobs = createServerFn({ method: "GET" })
       ...(rail.data ?? []),
       ...(finishedUnassigned.data ?? []),
     ].filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
-    return withTechNames(sb, rows);
+    const named = await withTechNames(sb, rows);
+    return kept.size
+      ? named.map((r) => (kept.has(r.id) ? { ...r, date_before_board: kept.get(r.id)! } : r))
+      : named;
   });
 
 /**
@@ -698,6 +797,18 @@ export const saveServiceJob = createServerFn({ method: "POST" })
         const problem = stageProblem(p, "scheduled", cur.stage);
         if (problem) throw new Error(problem);
       }
+      // The date a ticket had before it was put on the board (Nov 30, 2026;
+      // ticket-board-date.ts): kept when this save gives the ticket to a technician, given back
+      // when it takes the technician off and leaves the date as it was, and cleared when the
+      // date is typed while a technician has it (the person has now said what the date is).
+      const dateAfter =
+        fields.scheduled_date !== undefined ? fields.scheduled_date : cur.scheduled_date;
+      const techOff = !!cur.technician_id && !patch.technician_id;
+      const onBoard = boardDateWrite(
+        { ...cur, date_before_board: techOff ? await keptDateOf(sb, id) : null },
+        { technician_id: patch.technician_id, scheduled_date: dateAfter },
+        "form",
+      );
       // The instructions, by their box: kept from technicians, they go to the office's own
       // table first and only then leave the ticket's row; shown again, the other way round.
       const instructions = instructionsWrite({
@@ -710,11 +821,20 @@ export const saveServiceJob = createServerFn({ method: "POST" })
       await saveOfficeInstructions(sb, id, instructions, "before", by, hadCopy);
       const { data: written, error } = await sb
         .from("service_jobs")
-        .update({
-          ...(keepsCustomer ? withoutCustomer(patch) : patch),
-          ...instructionsPatch(instructions),
-          ...(scheduledNow ? { stage: "scheduled" } : {}),
-        })
+        .update(
+          withKeptDate(
+            {
+              ...(keepsCustomer ? withoutCustomer(patch) : patch),
+              ...instructionsPatch(instructions),
+              ...(scheduledNow ? { stage: "scheduled" } : {}),
+              // Only when the kept date is given back: the date is otherwise the form's, as before.
+              ...(onBoard.scheduled_date !== dateAfter
+                ? { scheduled_date: onBoard.scheduled_date }
+                : {}),
+            },
+            onBoard,
+          ),
+        )
         .eq("id", id)
         .select("*")
         .single();
@@ -1108,15 +1228,29 @@ export const assignServiceJob = createServerFn({ method: "POST" })
       kind: "ticket",
     });
     if (moveProblem) throw new Error(moveProblem);
-    const stage = assignedStage(cur.stage, data.technician_id, data.scheduled_date);
+    // Nov 30, 2026 (owner: "when a ticket is dragged to a day it should become due on that day.
+    // then if its unassigned it reclaims it previously assigned due date"; ticket-board-date.ts).
+    // Given to a technician, the date the ticket had is kept; taken off again, it gets that date
+    // back in this same write. Its day while a technician has it is the day dropped on, as before.
+    const takenOff = !!cur.technician_id && !data.technician_id;
+    const onBoard = boardDateWrite(
+      { ...cur, date_before_board: takenOff ? await keptDateOf(sb, data.id) : null },
+      data,
+    );
+    const stage = assignedStage(cur.stage, data.technician_id, onBoard.scheduled_date);
     let uq = sb
       .from("service_jobs")
-      .update({
-        technician_id: data.technician_id,
-        scheduled_date: data.scheduled_date,
-        stage,
-        updated_by_name: nameOf(p),
-      })
+      .update(
+        withKeptDate(
+          {
+            technician_id: data.technician_id,
+            scheduled_date: onBoard.scheduled_date,
+            stage,
+            updated_by_name: nameOf(p),
+          },
+          onBoard,
+        ),
+      )
       .eq("id", data.id);
     // The guard against the race (Oct 15): the row must still be nobody's at the write.
     if (data.expect_unassigned) uq = uq.is("technician_id", null);
@@ -1199,14 +1333,22 @@ export const claimServiceJob = createServerFn({ method: "POST" })
     if (cur.stage !== "open" && cur.stage !== "scheduled")
       throw new Error("Only an open ticket can be claimed");
     const scheduled_date = data.date ?? cur.scheduled_date;
+    // A claim puts the ticket on the board: the date it had is kept (Nov 30, 2026;
+    // ticket-board-date.ts), so it gets it back if it is taken off again.
+    const onBoard = boardDateWrite(cur, { technician_id: context.userId, scheduled_date });
     const { data: row, error } = await sb
       .from("service_jobs")
-      .update({
-        technician_id: context.userId,
-        scheduled_date,
-        stage: scheduled_date ? "scheduled" : "open",
-        updated_by_name: nameOf(p),
-      })
+      .update(
+        withKeptDate(
+          {
+            technician_id: context.userId,
+            scheduled_date,
+            stage: scheduled_date ? "scheduled" : "open",
+            updated_by_name: nameOf(p),
+          },
+          onBoard,
+        ),
+      )
       .eq("id", data.id)
       .is("technician_id", null)
       .select("*")
@@ -1480,9 +1622,18 @@ export async function moveCarePlanTicketDate(
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!cur || cur.deleted_at || cur.scheduled_date === toYmd) return;
+  // A pushed-back inspection says what the ticket's date is: a date kept from before the ticket
+  // was put on the board is cleared, so taking the technician off later does not undo the push
+  // (Nov 30, 2026; ticket-board-date.ts).
+  const hadKept = !!(cur as { date_before_board?: string | null }).date_before_board;
   const { data: saved, error: uErr } = await sb
     .from("service_jobs")
-    .update({ scheduled_date: toYmd, updated_by_name: actor.name })
+    .update(
+      withKeptDate(
+        { scheduled_date: toYmd, updated_by_name: actor.name },
+        hadKept ? { scheduled_date: toYmd, kept: null } : { scheduled_date: toYmd },
+      ),
+    )
     .eq("id", jobId)
     .select("*")
     .single();

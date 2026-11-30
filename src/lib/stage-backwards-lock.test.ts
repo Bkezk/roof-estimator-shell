@@ -115,8 +115,11 @@ describe("the server", () => {
     // Before the save itself (nothing is written first).
     // (Nov 18: the save's first write is now the instructions' own; the lock is before both.)
     expect(fn.indexOf("TECH_LOCKED_MESSAGE")).toBeLessThan(fn.indexOf("saveOfficeInstructions("));
-    expect(fn.indexOf("TECH_LOCKED_MESSAGE")).toBeLessThan(fn.indexOf(".update({"));
-    expect(fn.indexOf(".update({")).toBeGreaterThan(-1);
+    // (Nov 30, 2026: the save's update read ".update({". Its object now passes through
+    // withKeptDate, for the date a ticket had before it was put on the board, so it reads
+    // ".update(" and a new line. lib/ticket-board-date.ts.)
+    expect(fn.indexOf("TECH_LOCKED_MESSAGE")).toBeLessThan(fn.indexOf(".update("));
+    expect(fn.indexOf(".update(")).toBeGreaterThan(-1);
   });
 });
 

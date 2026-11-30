@@ -327,8 +327,12 @@ describe("S10. cross-week reschedule in one drag", () => {
       svc.indexOf("export const assignServiceJob"),
       svc.indexOf("export const claimServiceJob"),
     );
+    // (Nov 30, 2026: it read "assignedStage(cur.stage, data.technician_id,
+    // data.scheduled_date)". The date written is the day dropped on, as before, except for a
+    // ticket taken off its technician, which gets back the date it had before it was put on
+    // the board: `onBoard.scheduled_date`, lib/ticket-board-date.ts. Still one update.)
     expect(fn).toContain(
-      "const stage = assignedStage(cur.stage, data.technician_id, data.scheduled_date);",
+      "const stage = assignedStage(cur.stage, data.technician_id, onBoard.scheduled_date);",
     );
     expect(fn.match(/\.update\(/g)?.length).toBe(1);
     expect(fn).not.toMatch(/cur\.stage === "open" \|\| cur\.stage === "scheduled"\s*\?/);

@@ -282,8 +282,12 @@ describe("the phone board's screen", () => {
     // (Nov 20: the technician rows and their target are gone from the page at the owner's word.
     // A technician is a target in the dock, which has no reader's version: it shows only to a
     // dispatcher holding a ticket.)
+    // (Nov 30, 2026: the dock is gone too, at the owner's word, and its line "const showDock =
+    // p.dispatch && p.techRows.length > 0 && dockFor(dragged);" with it. The technicians pop up
+    // after a drop on a day, for a dispatcher only: a reader's tickets do not lift at all.)
+    expect(phone).not.toContain("showDock");
     expect(phone).toContain(
-      "const showDock = p.dispatch && p.techRows.length > 0 && dockFor(dragged);",
+      "ask && askJob && p.dispatch && movableOnBoard(askJob) && !askJob.technician_id",
     );
     expect(phone).toContain("data-drop={p.dispatch ? dayKey(d) : undefined}");
     expect(phone).toContain("data-drop={p.dispatch ? RAIL_KEY : undefined}");
@@ -320,8 +324,11 @@ describe("the phone board's screen", () => {
   it("says how in a line", () => {
     // (Nov 20: the technicians are no longer on the page until a ticket is held.)
     // (Nov 20, later: the owner still found moving a ticket hard, so the taps are said first.)
+    // (Nov 30, 2026: it read "Tap a ticket, tap the technician or the day it goes to, then the
+    // button at the bottom. Or hold a ticket and drag it there." A held ticket now goes to a
+    // day, and the technicians pop up there.)
     expect(PHONE_BOARD_HINT).toBe(
-      "Tap a ticket, tap the technician or the day it goes to, then the button at the bottom. Or hold a ticket and drag it there.",
+      "Hold an unassigned ticket, drag it onto a day and pick the technician. Tap a ticket to change it, or drag it back to Unassigned.",
     );
     expect(page).toContain("PHONE_BOARD_HINT");
   });

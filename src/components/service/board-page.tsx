@@ -17,9 +17,16 @@
  * else. Drag and drop on the week grid is native HTML5 (a mouse).
  *
  * On a phone the board is another screen (owner, Nov 17; lib/board-phone.ts,
- * components/service/board-phone.tsx): one day at a time, tickets moved by holding and dragging
- * with a finger, and a tap opens the ticket's details over the board. It draws the same tickets
- * and makes the same single write (`assign` below).
+ * components/service/board-phone.tsx): the week as day cards, tickets moved by holding and
+ * dragging with a finger, and a tap opens the ticket's details over the board. It draws the same
+ * tickets and makes the same single write (`assign` below).
+ *
+ * The date (owner, Nov 30, 2026: "when a ticket is dragged to a day it should become due on that
+ * day. then if its unassigned it reclaims it previously assigned due date"): a drop on a day has
+ * always set the ticket's date to that day. A ticket taken off its technician now gets back the
+ * date it had before it was put on the board. The server does it (assignServiceJob;
+ * lib/ticket-board-date.ts), on the desk and on a phone alike; this page only draws that date
+ * while the save is on its way.
  *
  * Owner, Oct 9: a chip dropped on "Prev" / "Next" moves the ticket a week back or forward for
  * the same technician in one drag (one write, the stage stays Scheduled); a chip opens the
@@ -72,6 +79,7 @@ import {
 } from "@/lib/board-phone";
 import { cellTone, rowHeaderTone, shadedRow } from "@/lib/board-rows";
 import { weekLabel } from "@/lib/board-week";
+import { dateGivenBack } from "@/lib/ticket-board-date";
 import {
   assignedStage,
   boardDay,
@@ -204,7 +212,9 @@ function Board({ week }: { week?: string | undefined }) {
                 ...j,
                 technician_id: a.technician_id,
                 technician_name: a.technician_name,
-                scheduled_date: a.scheduled_date,
+                // Taken off its technician, it goes back to the date it had before it was put
+                // on the board (Nov 30, 2026): drawn at once, as the server will write it.
+                scheduled_date: dateGivenBack(j, a) ?? a.scheduled_date,
                 stage: stageAfter(j, a.technician_id, a.scheduled_date),
               }
             : j,
@@ -341,8 +351,9 @@ function Board({ week }: { week?: string | undefined }) {
     const job = jobs.find((j) => j.id === id);
     if (!job || !movable(job)) return;
     if (job.technician_id === techId && job.scheduled_date === ymd) return;
-    // Onto the rail: unassign (no technician); the ticket keeps its day — every ticket has a
-    // date (owner, Oct 1).
+    // Onto the rail: unassign (no technician). The drop sends the ticket's own day, since
+    // every ticket has a date (owner, Oct 1); the server gives it back the date it had before it
+    // was put on the board, when it has one (owner, Nov 30, 2026; lib/ticket-board-date.ts).
     assign.mutate({
       job,
       technician_id: techId,
@@ -378,7 +389,8 @@ function Board({ week }: { week?: string | undefined }) {
       technician_id: plan.technician_id,
       technician_name: name,
       scheduled_date: plan.scheduled_date,
-      say: moveSummary(job.number, name, plan),
+      // Unassigned and its day left alone: the line says the date it went back to (Nov 30).
+      say: moveSummary(job.number, name, plan, dateGivenBack(job, plan)),
     });
   };
   const weekDropClass = (key: string) =>

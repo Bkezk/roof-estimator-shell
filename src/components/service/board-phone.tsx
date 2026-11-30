@@ -7,14 +7,23 @@
  *     with every ticket on it and the technician's name on the ticket. Before this the days were
  *     seven small buttons, and the page was a row per technician for one day, most of them
  *     reading "Nothing this day".
- *   - Tap a day to choose it: it is the day a ticket dropped on a technician goes to.
+ *   - Tap a day to mark it (since Nov 30 the mark is only a mark: no drop depends on it).
  *   - The Unassigned tickets sit in a tray that stays at the bottom of the screen.
- *   - Hold a ticket and it lifts; the technicians come up in a block right above the tray
- *     (owner, Nov 19 and Nov 20: "once we drag a job up the technician list appears anyway").
- *     Drag it onto a technician there, onto a day card (rest there a moment and that day is
- *     chosen), back onto the tray to unassign it, or onto "A week earlier" / "A week later",
- *     which show at the top of the screen while a ticket is held (hooks/use-hold-drag.ts). A
- *     swipe still scrolls.
+ *   - Hold a ticket and it lifts (hooks/use-hold-drag.ts); the days stay on the screen. Owner,
+ *     Nov 30, 2026: "can we have the setup we have now but you drag the unassigned ticket to the
+ *     day and when you drop it on the day the techs pop up and you select the tech then. then you
+ *     can drag it back off if you want or tap it to change like it is now". So:
+ *       - a ticket nobody has, dropped on a day card: the technicians pop up (WhoGets, below),
+ *         and a tap on one gives it to them on that day. Cancel leaves the ticket as it was.
+ *         Nothing is written until a technician is tapped;
+ *       - a ticket somebody has, dropped on another day card: it moves there and keeps its
+ *         technician, with no pop-up;
+ *       - dropped on the tray: it is taken off its technician, and its date goes back to the
+ *         one it had before it was put on the board (lib/ticket-board-date.ts);
+ *       - "A week earlier" / "A week later" show at the top of the screen while a ticket that
+ *         has a technician and a day is held.
+ *     A swipe still scrolls. Until Nov 30 the technicians came up in a block above the tray as
+ *     soon as a ticket was held (Nov 19, Nov 20), and covered most of the days.
  *   - A tap opens the ticket over the board. For a person who may move tickets, Move or reassign
  *     is at the top, already open (owner, Nov 20): the days and the technicians as buttons, then
  *     one button at the bottom that says what it will do. Open ticket, Call and Directions are
@@ -23,7 +32,7 @@
  * Every move is the same single write the desk grid makes (assignServiceJob, through the board's
  * own mutation in board-page.tsx), so the same rules, the same history and the same notices apply.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
@@ -59,19 +68,17 @@ import {
   NEXT_WEEK_KEY,
   PREV_WEEK_KEY,
   RAIL_KEY,
-  cellKey,
+  ASK_HELP,
+  askPlan,
+  askTitle,
+  askWords,
   dayCountWords,
   dayKey,
   dayNumber,
   dayShort,
   dayTitle,
-  dockColumns,
-  dockFor,
-  dockHeight,
   dockNote,
-  dockRoom,
-  dockScroll,
-  dockTitle,
+  dropOutcome,
   liftDayIndex,
   isDayKey,
   mapsUrl,
@@ -82,7 +89,6 @@ import {
   peekAddressLines,
   peekMapQuery,
   peekPhone,
-  planDrop,
   startDayIndex,
   weekDays,
   weekWords,
@@ -184,27 +190,27 @@ export function PhoneBoard(p: PhoneBoardProps) {
   useEffect(() => keepDay(day), [day]);
   const [trayOpen, setTrayOpen] = useState(false);
   const [peekId, setPeekId] = useState<string | null>(null);
+  // A ticket nobody has was dropped on a day (owner, Nov 30, 2026): the technicians pop up for
+  // that day. Nothing is written until one is tapped.
+  const [ask, setAsk] = useState<{ id: string; ymd: string } | null>(null);
 
   const ghost = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const tray = useRef<HTMLElement>(null);
   const weeks = useRef<HTMLDivElement>(null);
-  const dock = useRef<HTMLDivElement>(null);
   const dragging = !!p.dragId;
   const dragged = p.dragId ? p.jobs.find((j) => j.id === p.dragId) : undefined;
 
   const bind = useHoldDrag({
     ghost,
     topEdge: () => (weeks.current ?? strip.current)?.getBoundingClientRect().bottom ?? 0,
-    // The dock is a target, not part of the list: the page does not scroll under a finger on it.
-    bottomEdge: () =>
-      (dock.current ?? tray.current)?.getBoundingClientRect().top ?? window.innerHeight,
+    // The tray is a target, not part of the list: the page does not scroll under a finger on it.
+    bottomEdge: () => tray.current?.getBoundingClientRect().top ?? window.innerHeight,
     onLift: (id) => {
-      // The open tray folds out of the way of the technicians, and stays folded after the drop
-      // so the result is on the screen.
+      // The open tray folds out of the way of the days, and stays folded after the drop so the
+      // result is on the screen.
       setTrayOpen(false);
-      // A ticket that is on a day of this week is held for that day: dropped on a technician it
-      // keeps its day, unless the finger rests on another day first.
+      // A ticket that is on a day of this week has that day marked while it is held.
       const own = liftDayIndex(
         p.jobs.find((j) => j.id === id),
         p.days,
@@ -215,15 +221,16 @@ export function PhoneBoard(p: PhoneBoardProps) {
     onOver: (key) => p.onOver(key),
     onDrop: (id, key) => {
       const job = p.jobs.find((j) => j.id === id);
-      const plan = job ? planDrop(job, parseDropKey(key)) : null;
-      if (job && plan) p.onMove(job, plan);
+      const out = job ? dropOutcome(job, parseDropKey(key)) : null;
+      // A ticket nobody has, on a day: ask who gets it. Every other drop is one write, now.
+      if (job && out?.kind === "ask") setAsk({ id, ymd: out.ymd });
+      else if (job && out?.kind === "move") p.onMove(job, out.plan);
     },
     onEnd: () => {
       p.onDragId(null);
       p.onOver(null);
     },
-    // A lifted ticket resting on a day button switches the board to that day, so it can go on
-    // to a technician there without letting go.
+    // A lifted ticket resting on a day marks that day.
     dwells: isDayKey,
     onDwell: (key) => {
       const t = parseDropKey(key);
@@ -239,56 +246,39 @@ export function PhoneBoard(p: PhoneBoardProps) {
   const peek = peekId ? p.jobs.find((j) => j.id === peekId) : undefined;
   const expanded = trayOpen;
   // What letting go of the lifted ticket here will do, in the words the pop-up's button uses.
-  const dropPlan = dragged ? planDrop(dragged, parseDropKey(p.over)) : null;
-  const dropWords =
-    dragged && dropPlan
-      ? moveWords(
-          dragged,
-          dropPlan,
-          dropPlan.technician_id
-            ? (people.find((r) => r.id === dropPlan.technician_id)?.name ??
-                (dropPlan.technician_id === dragged.technician_id ? dragged.technician_name : null))
-            : null,
-          dragged.technician_name ?? null,
-        )
-      : null;
+  const dropOut = dragged ? dropOutcome(dragged, parseDropKey(p.over)) : null;
+  const dropWords = !dragged
+    ? null
+    : dropOut?.kind === "ask"
+      ? askWords(dropOut.ymd)
+      : dropOut
+        ? moveWords(
+            dragged,
+            dropOut.plan,
+            dropOut.plan.technician_id
+              ? (people.find((r) => r.id === dropOut.plan.technician_id)?.name ??
+                  (dropOut.plan.technician_id === dragged.technician_id
+                    ? dragged.technician_name
+                    : null))
+              : null,
+            dragged.technician_name ?? null,
+          )
+        : null;
   // Prev and Next scroll off the top of a phone, so a lifted ticket that can move a week (it has
   // a technician and a day) is given two targets under the day buttons for as long as it is held.
   const weekTargets = p.dispatch && !!dragged?.technician_id && !!dragged.scheduled_date;
   const overClass = "ring-2 ring-inset ring-primary bg-primary/10";
-  // The technician dock (lib/board-phone.ts): shown while a dispatcher holds a ticket. It is the
-  // only place the technicians are listed (owner, Nov 20). It hangs
-  // on the tray's top edge by itself (it is drawn inside the tray); only the room above the tray
-  // is measured, before the screen is drawn, to choose two or three technicians across.
-  const showDock = p.dispatch && p.techRows.length > 0 && dockFor(dragged);
-  const [dockSpace, setDockSpace] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    if (!showDock) {
-      setDockSpace(null);
-      return;
-    }
-    const measure = () => {
-      const trayTop = tray.current?.getBoundingClientRect().top ?? window.innerHeight;
-      const listTop = (weeks.current ?? strip.current)?.getBoundingClientRect().bottom ?? 0;
-      return dockRoom(trayTop, listTop);
-    };
-    let room = measure();
-    // Not enough room for two technicians across: the page's own heading is still above the day
-    // buttons. Scroll it away (the day buttons then sit at the top of the screen, the tray stays
-    // at the bottom) and measure again.
-    const bar = strip.current;
-    if (bar) {
-      const slack = bar.getBoundingClientRect().top - (parseFloat(getComputedStyle(bar).top) || 0);
-      const left = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
-      const by = dockScroll(dockHeight(p.techRows.length, 2), room, slack, left);
-      if (by > 0) {
-        window.scrollBy(0, by);
-        room = measure();
-      }
-    }
-    setDockSpace(room);
-    // Measured when the ticket lifts, and again if the tray or the week targets change height.
-  }, [showDock, trayOpen, weekTargets, p.techRows.length]);
+  // The ticket the technicians are up for: still here, still movable, still nobody's. If somebody
+  // gave it out while the pop-up was open, the pop-up goes away and nothing is written.
+  const askJob = ask ? p.jobs.find((j) => j.id === ask.id) : undefined;
+  const asking =
+    ask && askJob && p.dispatch && movableOnBoard(askJob) && !askJob.technician_id
+      ? { job: askJob, ymd: ask.ymd }
+      : null;
+  const askGone = !!ask && !asking;
+  useEffect(() => {
+    if (askGone) setAsk(null);
+  }, [askGone]);
 
   const dayCard = (d: string, i: number) => {
     const on = i === dayIdx;
@@ -415,70 +405,6 @@ export function PhoneBoard(p: PhoneBoardProps) {
           p.over === RAIL_KEY ? "bg-card ring-2 ring-inset ring-primary" : "bg-card"
         }`}
       >
-        {/* The technician dock: every technician within an inch or two of the finger. It hangs
-              on the tray's top edge. Its own key is empty, so a finger let go between two
-              technicians drops on nothing (not on the tray under it, which would unassign). */}
-        {showDock && dockSpace !== null && (
-          <div
-            ref={dock}
-            data-board-dock
-            data-drop=""
-            aria-label={dockTitle(day)}
-            style={{ maxHeight: dockSpace }}
-            className="absolute inset-x-0 bottom-full mb-0 overflow-hidden border-t bg-card px-4 pb-2 pt-1 shadow-[0_-8px_20px_rgba(0,0,0,0.3)] sm:px-6"
-          >
-            {/* The days, under the finger: rest on one and it is the day the technicians below
-                are for; let go on one and only the day changes. */}
-            <div className="mb-[6px] grid h-[44px] grid-cols-7 gap-1" data-dock-days>
-              {p.days.map((d, i) => (
-                <div
-                  key={d}
-                  data-drop={dayKey(d)}
-                  data-dock-day={d}
-                  className={`flex flex-col items-center justify-center rounded-md border text-[11px] leading-none transition-colors ${
-                    p.over === dayKey(d)
-                      ? overClass
-                      : i === dayIdx
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "bg-background"
-                  }`}
-                >
-                  <span>{DAY_NAMES[i]}</span>
-                  <span className="mt-0.5 text-sm font-semibold">{dayNumber(d)}</span>
-                </div>
-              ))}
-            </div>
-            <p className="flex h-[30px] items-center text-xs font-semibold">{dockTitle(day)}</p>
-            <div
-              className={`grid gap-[6px] ${
-                dockColumns(p.techRows.length, dockSpace) === 3 ? "grid-cols-3" : "grid-cols-2"
-              }`}
-            >
-              {p.techRows.map((r) => {
-                const key = cellKey(r.id, day);
-                const hasIt = dragged?.technician_id === r.id && dragged.scheduled_date === day;
-                return (
-                  <div
-                    key={r.id}
-                    data-drop={key}
-                    data-dock-tech={r.id}
-                    className={`flex h-[48px] items-center gap-2 rounded-md border px-2 transition-colors ${
-                      p.over === key ? overClass : hasIt ? "bg-muted/60" : "bg-background"
-                    }`}
-                  >
-                    <UserRound className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                    <span className="min-w-0 flex-1 leading-tight">
-                      <span className="block truncate text-sm font-semibold">{r.name}</span>
-                      <span className="block truncate text-[11px] text-muted-foreground">
-                        {dockNote(p.cellJobs(r.id, day).length, hasIt)}
-                      </span>
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
         <button
           type="button"
           className="flex min-h-[44px] w-full items-center gap-2 text-left text-sm font-semibold"
@@ -491,7 +417,7 @@ export function PhoneBoard(p: PhoneBoardProps) {
             {p.unassignedTotal}
           </span>
           <span className="ml-auto flex items-center gap-1 text-xs font-normal text-muted-foreground">
-            {dragging
+            {dragging && dragged?.technician_id
               ? "Drop here to unassign"
               : expanded
                 ? "Hide"
@@ -529,7 +455,7 @@ export function PhoneBoard(p: PhoneBoardProps) {
         )}
 
         {/* One list in both states, so a ticket lifted out of the open tray stays on the page
-            while the tray folds out of the way of the technicians. */}
+            while the tray folds out of the way of the days. */}
         <div
           data-tray-list
           className={
@@ -617,6 +543,21 @@ export function PhoneBoard(p: PhoneBoardProps) {
           </span>
         </div>
       </div>
+
+      {asking && (
+        <WhoGets
+          job={asking.job}
+          ymd={asking.ymd}
+          techRows={p.techRows}
+          countOn={(id, d) => p.cellJobs(id, d).length}
+          onPick={(techId) => {
+            const plan = askPlan(asking.job, asking.ymd, techId);
+            setAsk(null);
+            if (plan) p.onMove(asking.job, plan);
+          }}
+          onClose={() => setAsk(null)}
+        />
+      )}
 
       {peek && (
         <TicketPeek
@@ -721,6 +662,98 @@ function PhoneChip(props: {
       </span>
       {canDrag && <GripVertical className="h-5 w-5 shrink-0 self-center opacity-50" aria-hidden />}
     </button>
+  );
+}
+
+/**
+ * Who gets it (owner, Nov 30, 2026: "when you drop it on the day the techs pop up and you select
+ * the tech then"). A ticket nobody has was dropped on a day: every technician is a button, in
+ * the board's own order, with how busy that day is under the name. A tap gives the ticket to
+ * that technician on that day, through the board's own single write. Cancel, the X, or a tap
+ * outside leaves the ticket unassigned and unchanged: nothing is written until a technician is
+ * tapped.
+ */
+function WhoGets(props: {
+  job: Job;
+  /** The day the ticket was dropped on. */
+  ymd: string;
+  techRows: Row[];
+  /** How many tickets a technician has on a day of the board's week. */
+  countOn: (techId: string, ymd: string) => number;
+  onPick: (techId: string) => void;
+  onClose: () => void;
+}) {
+  const j = props.job;
+  const place = chipPlace(j);
+  // Where the date goes back to if this ticket is taken off again: the date it has now.
+  const due = j.scheduled_date && j.scheduled_date !== props.ymd ? j.scheduled_date : null;
+  return (
+    <Sheet open onOpenChange={(open) => !open && props.onClose()}>
+      <SheetContent
+        side="bottom"
+        data-board-ask={j.id}
+        data-ask-day={props.ymd}
+        className="flex max-h-[88dvh] flex-col gap-0 rounded-t-xl p-0 [&>button:first-child]:right-2 [&>button:first-child]:top-2 [&>button:first-child]:z-10 [&>button:first-child]:flex [&>button:first-child]:h-[44px] [&>button:first-child]:w-[44px] [&>button:first-child]:items-center [&>button:first-child]:justify-center [&>button:first-child>svg]:h-5 [&>button:first-child>svg]:w-5"
+      >
+        <div
+          data-ask="body"
+          className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 pb-3 pt-3"
+        >
+          <SheetTitle className="pr-10 text-left text-lg leading-snug" data-ask="title">
+            {askTitle(j.number, props.ymd)}
+          </SheetTitle>
+          <SheetDescription className="sr-only">{ASK_HELP}</SheetDescription>
+          <p className="pr-10 text-sm" data-ask="ticket">
+            <span className="font-medium">{j.customer_name}</span>
+            {place ? ` · ${place}` : ""}
+            {due ? ` · due ${dayShort(due)}` : ""}
+          </p>
+          {props.techRows.length === 0 ? (
+            <p className="rounded-lg border p-3 text-sm text-muted-foreground" data-ask="nobody">
+              No technicians yet. An admin marks people as technicians on Admin › Settings › Users
+              &amp; access.
+            </p>
+          ) : (
+            <div className="grid grid-cols-2 gap-[6px]" role="group" aria-label="Technicians">
+              {props.techRows.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  data-ask-tech={t.id}
+                  onClick={() => props.onPick(t.id)}
+                  className="flex min-h-[56px] min-w-0 items-center gap-2 rounded-md border bg-card px-2 text-left active:bg-primary/10"
+                >
+                  {/* A small phone has no room for the picture beside a whole name. */}
+                  <UserRound
+                    className="h-5 w-5 shrink-0 text-muted-foreground max-[359px]:hidden"
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1 leading-tight">
+                    <span className="block truncate text-[15px] font-semibold">{t.name}</span>
+                    <span className="block truncate text-[11px] opacity-80">
+                      {dockNote(props.countOn(t.id, props.ymd), false)}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div
+          data-ask="bar"
+          className="shrink-0 border-t bg-card px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        >
+          <Button
+            variant="outline"
+            className={`${PEEK_BUTTON} w-full`}
+            data-ask="cancel"
+            onClick={props.onClose}
+          >
+            Cancel
+          </Button>
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }
 
