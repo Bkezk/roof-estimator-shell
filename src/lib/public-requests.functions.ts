@@ -22,6 +22,7 @@ import {
   carePrefill,
   cleanQrAddress,
   cleanServices,
+  endedNeverPaid,
   readMatches,
   readUsage,
   requestBuilding,
@@ -80,6 +81,11 @@ export interface OpportunityRequest {
   plan_paid?: boolean;
   /** Nov 26: the property the request is on, once somebody said whose it is. */
   site?: RequestSite | null;
+  /**
+   * Nov 30, 2026 (the audit's 14c): the property the request's PLAN is at. The box draws the
+   * plan from here, not from the opportunity, which may have been moved since.
+   */
+  plan_site?: { id: string; name: string; address: string } | null;
 }
 
 type SiteRow = {
@@ -179,20 +185,38 @@ export const getOpportunityRequest = createServerFn({ method: "GET" })
       let plan_status: string | null = null;
       let plan_ended_on: string | null = null;
       let plan_paid = false;
+      let plan_site: OpportunityRequest["plan_site"] = null;
       if (r.roof_care_plan_id) {
         const plan = await sb
           .from("roof_care_plans")
-          .select("status, ended_on, paid_on")
+          .select("status, ended_on, paid_on, site_id")
           .eq("id", r.roof_care_plan_id)
           .maybeSingle();
         plan_status = plan.data?.status ?? null;
         plan_ended_on = plan.data?.ended_on ?? null;
         plan_paid = !!plan.data?.paid_on;
+        // Nov 30, 2026 (14c): the plan's own property, by name. The opportunity may have been
+        // moved to another customer or property after the plan was made.
+        if (plan.data?.site_id) {
+          const at = await sb
+            .from("crm_sites")
+            .select(SITE_COLUMNS)
+            .eq("id", plan.data.site_id)
+            .maybeSingle();
+          const row = (at.data ?? null) as SiteRow | null;
+          plan_site = {
+            id: plan.data.site_id,
+            name: (row?.name ?? "").trim(),
+            address: row ? siteAddressWords(row) : "",
+          };
+        }
       }
       // Nov 26: the property it was put on, beside the address they typed. A plan starts by
       // itself only at the same building; anywhere else the office looks at both first.
+      // Nov 30, 2026 (the audit's number 7): also for a request whose plan was ended before it
+      // was ever paid, which can be started again.
       let site: RequestSite | null = null;
-      if (r.site_id && !r.roof_care_plan_id) {
+      if (r.site_id && (!r.roof_care_plan_id || endedNeverPaid(plan_status, plan_paid))) {
         const s = await sb.from("crm_sites").select(SITE_COLUMNS).eq("id", r.site_id).maybeSingle();
         const row = (s.data ?? null) as SiteRow | null;
         if (row)
@@ -203,7 +227,7 @@ export const getOpportunityRequest = createServerFn({ method: "GET" })
             same_address: sameBuilding(requestBuilding(r), siteBuilding(row)),
           };
       }
-      return { request: r, matches: [], plan_status, plan_ended_on, plan_paid, site };
+      return { request: r, matches: [], plan_status, plan_ended_on, plan_paid, site, plan_site };
     }
     const found = await sb.rpc("public_request_matches", { p_id: r.id });
     if (found.error) throw new Error(`The possible matches: ${found.error.message}`);
@@ -297,8 +321,43 @@ export async function readCarePrefill(
 ): Promise<CareSignUpPrefill | null> {
   const r = await readRequest(context, id);
   if (!r || r.status === "dismissed") return null;
-  if (siteId && r.site_id && r.site_id !== siteId) return null;
+  if (siteId && r.site_id && r.site_id !== siteId) {
+    // Nov 30, 2026: unless its plan was ended before it was paid and its opportunity is on
+    // this property now. The sign-up then moves the request here (requestOpenAgainAt).
+    const again = await requestOpenAgainAt(context, r);
+    if (again?.site_id !== siteId) return null;
+  }
   return carePrefill(r);
+}
+
+/**
+ * Nov 30, 2026 (the audit's number 7). A request whose plan was ended before it was ever paid
+ * is open again: at the customer and the property its own opportunity is on now. Answers
+ * those, or null when the request has no plan, its plan was paid or still stands, or its
+ * opportunity has no customer.
+ */
+export async function requestOpenAgainAt(
+  context: Ctx,
+  r: Pick<PublicRequestRow, "roof_care_plan_id" | "opportunity_id">,
+): Promise<{ account_id: string; site_id: string | null } | null> {
+  if (!r.roof_care_plan_id || !r.opportunity_id) return null;
+  const plan = await context.supabase
+    .from("roof_care_plans")
+    .select("status, paid_on")
+    .eq("id", r.roof_care_plan_id)
+    .maybeSingle();
+  if (plan.error) throw new Error(plan.error.message);
+  if (!plan.data || !endedNeverPaid(plan.data.status, !!plan.data.paid_on)) return null;
+  const opp = await context.supabase
+    .from("crm_opportunities")
+    .select("account_id, site_id")
+    .eq("id", r.opportunity_id)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (opp.error) throw new Error(opp.error.message);
+  return opp.data?.account_id
+    ? { account_id: opp.data.account_id, site_id: opp.data.site_id ?? null }
+    : null;
 }
 
 /**

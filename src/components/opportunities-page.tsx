@@ -38,7 +38,7 @@
  * opportunity that is not theirs opens read-only with a line saying who may change it, instead
  * of a refusal after the form is filled.
  */
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
@@ -77,6 +77,7 @@ import { OPPORTUNITY_DATE_REQUIRED } from "@/lib/ticket-date";
 import {
   ASSIGNEE_ONLY_SELF,
   assigneeChoices,
+  amountFollowsSaved,
   assigneeProblem,
   autoSiteId,
   mayWriteOpportunity,
@@ -959,6 +960,26 @@ function OppEditor({ opp }: { opp: OpportunityWithNames | null }) {
     setChangingCustomer(false);
     if (opp) invalidate(opp.id);
   };
+  // Nov 30, 2026 (the audit of that day, 14d): the saved amount can change under this form. The
+  // plan a public request started is signed at another price than the page showed, and the
+  // database puts the plan's price on the opportunity. An amount nobody typed over follows it
+  // (amountFollowsSaved), and that is not an unsaved change: it is already saved.
+  const savedValue = opp?.est_value ?? 0;
+  const valueWas = useRef(savedValue);
+  const followValue = useRef<(now: number, was: number) => void>(() => undefined);
+  followValue.current = (now, was) => {
+    const est_value = amountFollowsSaved(draft.est_value, was, now);
+    if (est_value === draft.est_value) return;
+    const next = { ...draft, est_value };
+    if (!dirty) setSavedKey(draftKey(next, !!opp));
+    setDraft(next);
+  };
+  useEffect(() => {
+    if (valueWas.current === savedValue) return;
+    const was = valueWas.current;
+    valueWas.current = savedValue;
+    followValue.current(savedValue, was);
+  }, [savedValue]);
 
   const save = useMutation({
     mutationFn: () => {

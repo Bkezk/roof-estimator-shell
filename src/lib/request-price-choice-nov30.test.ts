@@ -24,6 +24,7 @@ import {
   carePriceAskWords,
   carePriceShownButton,
   carePriceTodayButton,
+  requestStartBox,
 } from "@/lib/public-requests";
 import {
   agreementEmail,
@@ -83,34 +84,51 @@ describe("16. does the office have to pick a price?", () => {
 
 describe("16. the server signs nothing until the pick is made", () => {
   const fns = read("src/lib/roof-care-plan.functions.ts");
+  // Nov 30, 2026, later (the audit of that day, numbers 1 and 16). The question was asked by
+  // the Start button's own function, so the sign-up window opened from a request went around
+  // it. It is now asked inside the sign-up both of them run (signUpPlan), which is handed the
+  // request, and answered to the page by one wrapper. What is asked, and when, is as it was;
+  // request-plan-server-fix-nov30.test.ts and public-request-fixes-nov26.test.ts run it.
   it("two different prices and no pick: both are answered and nothing is signed", () => {
-    const at = fns.indexOf("const priceAsk = carePriceAsk(ask.shown_price, now.price);");
+    const at = fns.indexOf("const priceAsk = own ? carePriceAsk(q.shown_price, now.price) : null;");
     const answer = fns.indexOf(
-      "if (priceAsk && !data.price_choice) return { plan: null, tied: false, price: priceAsk };",
+      "if (priceAsk && !from.price_choice) throw new PlanPriceQuestion(priceAsk);",
     );
-    const sign = fns.indexOf("const plan = await signUpPlan(", at);
+    const sign = fns.indexOf("? await signFromRequest(sb, {", at);
     expect(at).toBeGreaterThan(-1);
     expect(answer).toBeGreaterThan(at);
     expect(sign).toBeGreaterThan(answer);
+    // The page is answered both prices, and that nothing was signed.
+    expect(fns).toContain(
+      "if (e instanceof PlanPriceQuestion) return { plan: null, tied: false, ...(e.ask ? { price: e.ask } : {}),",
+    );
   });
   it("the pick is one of two words, and goes to the database only when the prices differ", () => {
     expect(fns).toContain('price_choice: z.enum(["shown", "today"]).optional(),');
-    expect(fns).toContain(
-      "...(priceAsk && data.price_choice ? { price_choice: data.price_choice } : {}),",
-    );
-    expect(fns).toContain("...(from.price_choice ? { p_price_choice: from.price_choice } : {}),");
+    expect(fns).toContain("if (priceAsk) priceChoice = from.price_choice;");
+    expect(fns).toContain("...(priceChoice ? { p_price_choice: priceChoice } : {}),");
   });
   it("the request box shows the two buttons and sends the pick with the press", () => {
     const strip = read("src/components/opportunity-request-strip.tsx");
     expect(strip).toContain("if (made.price) {");
-    expect(strip).toContain("{auto.ok && !startWhy && priceAsk && (");
+    // Nov 30, 2026, later (the audit's number 6): what the box draws is one rule now
+    // (requestStartBox), so a reason from a try that did not go no longer hides the question.
+    expect(strip).toContain("{box.prices && priceAsk && (");
     expect(strip).toContain('data-action="request-start-price-shown"');
     expect(strip).toContain('data-action="request-start-price-today"');
     expect(strip).toContain('priceChoice: "shown",');
     expect(strip).toContain('priceChoice: "today",');
     expect(strip).toContain("...(at.priceChoice ? { price_choice: at.priceChoice } : {}),");
     // The plain Start button is not offered beside the two.
-    expect(strip).toContain("{auto.ok && !startWhy && !priceAsk && (");
+    expect(strip).toContain("{box.start && (");
+    const asked = requestStartBox({
+      auto: { ok: true },
+      startWhy: null,
+      priceAsk: true,
+      sameAddress: true,
+      again: false,
+    });
+    expect(asked).toMatchObject({ prices: true, start: null });
   });
 });
 

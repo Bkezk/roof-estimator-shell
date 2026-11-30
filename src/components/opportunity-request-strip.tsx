@@ -20,6 +20,15 @@
  *  - The same building. A possible match is offered as generously as before, but the plan
  *    starts by itself only at a property whose address is the one they typed. At an address
  *    that is only alike, both addresses are shown and the plan starts on one more press.
+ *
+ * Nov 30, 2026 (the audit of that day, numbers 6, 7, 14c and 16):
+ *  - A start that did not go leaves its reason on the box and the Start button beside it, as
+ *    "Try again". What the start part draws is one rule: requestStartBox.
+ *  - A plan that was ended before it was ever paid does not close the box: the request can be
+ *    started again, where its opportunity is now.
+ *  - The plan's steps and the link to it are drawn from the plan's own property. When the
+ *    opportunity was moved since, one sentence says where the plan is.
+ *  - A pick of a price is sent with the two numbers that were on the buttons.
  */
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -38,15 +47,13 @@ import {
   CARE_ADDRESS_DIFFERS,
   CARE_MATCH_ADDRESS_DIFFERS,
   CARE_MATCH_HAS_PLAN,
-  CARE_OPEN_SIGN_UP,
   CARE_REQUEST_SEARCH,
   CARE_SIGNED_NOT_READ,
   CARE_PRICE_CHOICE_NOTE,
   CARE_START_AT_MATCH,
-  CARE_START_BUTTON,
-  CARE_START_HERE_BUTTON,
   CARE_START_OTHER_ADDRESS,
   CARE_STARTED_WORDS,
+  careEndedBeforeWords,
   carePrefill,
   carePriceAskWords,
   carePriceShownButton,
@@ -55,11 +62,14 @@ import {
   careStartsItself,
   customQuoteWhy,
   emailLink,
+  endedNeverPaid,
   isCustomQuoteAsk,
   matchWhyWords,
   phoneLink,
+  planElsewhereWords,
   publicPlanName,
   requestAddress,
+  requestStartBox,
   requestStep,
   requestStepWords,
   requestStripTitle,
@@ -225,7 +235,7 @@ export function OpportunityRequestStrip({
   // Nov 24 (owner: the sign-up window "pops up ... again, it should just ask us to confirm the
   // roof size, then send the payment link"). When the customer typed a roof size and ticked
   // the terms in use, the plan is started from what they sent, with no window. `startWhy`: why
-  // a try did not go, said beside the button that opens the window.
+  // a try did not go, said on the box beside the Start button (Nov 30, 2026: the button stays).
   const auto = careStartsItself(r ? carePrefill(r) : null, ROOF_CARE_TERMS_VERSION);
   const startFn = useServerFn(startPlanFromRequest);
   const [startWhy, setStartWhy] = useState<string | null>(null);
@@ -249,11 +259,27 @@ export function OpportunityRequestStrip({
     setAddressAsked(false);
     setPriceAsk(null);
   }, [siteNow]);
+  // Nov 30, 2026 (the audit's number 6): what a try said is for the request as it stood. When
+  // the request is read again and no longer waits for its plan to be started (somebody else
+  // started it), the reason and the two questions are dropped, so a later start begins clean.
+  const step = r ? requestStep(r, opp, q.data?.plan_status, q.data?.plan_paid) : null;
+  useEffect(() => {
+    if (step === "sign_up") return;
+    setStartWhy(null);
+    setAddressAsked(false);
+    setPriceAsk(null);
+  }, [step]);
   const start = useMutation({
     // `addressOk`: the office looked at both addresses and pressed "Start the plan at this
     // property". Without it the server starts a plan only at the building they typed.
     // `priceChoice`: the office's pick between the price they were shown and today's.
-    mutationFn: (at: { siteId: string; addressOk?: boolean; priceChoice?: CarePriceChoice }) => {
+    // `priceSeen` (Nov 30, 2026): the two numbers that were on the buttons when one was pressed.
+    mutationFn: (at: {
+      siteId: string;
+      addressOk?: boolean;
+      priceChoice?: CarePriceChoice;
+      priceSeen?: CarePriceAsk;
+    }) => {
       if (!r) throw new Error("The request was not read. Reload the page and try again.");
       return startFn({
         data: {
@@ -261,11 +287,26 @@ export function OpportunityRequestStrip({
           site_id: at.siteId,
           ...(at.addressOk ? { address_ok: true } : {}),
           ...(at.priceChoice ? { price_choice: at.priceChoice } : {}),
+          ...(at.priceChoice && at.priceSeen ? { price_seen: at.priceSeen } : {}),
         },
       });
     },
+    // Nov 30, 2026: what the last try said is taken off at the next press.
+    onMutate: () => setStartWhy(null),
     onSuccess: (made, at) => {
       setStartWhy(null);
+      // Nov 30, 2026: a pick came, and the number on its button was no longer right. Nothing
+      // was signed: the box says so and asks again with the prices as they stand now.
+      if (made.price_changed) {
+        setStartWhy(made.price_changed);
+        setPriceAsk(
+          made.price
+            ? { ask: made.price, siteId: at.siteId, ...(at.addressOk ? { addressOk: true } : {}) }
+            : null,
+        );
+        toast.warning(made.price_changed, { duration: 20_000 });
+        return;
+      }
       // The two prices differ and no pick came with the press: nothing was signed. Asked here.
       if (made.price) {
         setPriceAsk({
@@ -279,6 +320,10 @@ export function OpportunityRequestStrip({
       void qc.invalidateQueries({ queryKey: opportunityRequestKey(opp.id) });
       void qc.invalidateQueries({ queryKey: ["roof-care-plans"] });
       void qc.invalidateQueries({ queryKey: ["owner-attention"] });
+      // Nov 30, 2026 (14d): the sign-up put the plan's price on this opportunity. It is read
+      // again, so the amount on the form under this box is the plan's and not the page's.
+      void qc.invalidateQueries({ queryKey: ["opportunity", opp.id] });
+      void qc.invalidateQueries({ queryKey: ["opportunities"] });
       // Nov 26: signed, and the page could not read it back. Said as that, never as a failure.
       if (made.unread) toast.warning(CARE_SIGNED_NOT_READ, { duration: 30_000 });
       else if (made.tied) toast.success(CARE_STARTED_WORDS, { duration: 20_000 });
@@ -290,7 +335,8 @@ export function OpportunityRequestStrip({
     },
     onError: (e) => {
       // The server found another address than the one they typed: the box shows both, and its
-      // button starts the plan there. Any other reason is said beside the sign-up button.
+      // button starts the plan there. Any other reason is said on the box, and the Start
+      // button stays beside it as "Try again" (Nov 30, 2026: it was gone until a reload).
       if (errText(e).includes(CARE_START_OTHER_ADDRESS)) setAddressAsked(true);
       else setStartWhy(errText(e));
       // What somebody else did in the meantime is read, so the box shows where it stands.
@@ -413,12 +459,28 @@ export function OpportunityRequestStrip({
     ) : null;
   }
   const busy = existing.isPending || fresh.isPending;
-  const step = requestStep(r, opp, q.data?.plan_status);
+  if (!step) return null;
   // Nov 26: the property this opportunity is on, beside the address they typed. Until the
   // server has said the two are the same building, the plan does not start on one press.
   const site = q.data?.site && q.data.site.id === opp.site_id ? q.data.site : null;
   // Known to be another address (the read says so), or the server just refused for it.
   const sameAddress = !((site && !site.same_address) || addressAsked);
+  // Nov 30, 2026 (the audit's number 7): an earlier plan from this request was ended before it
+  // was ever paid. The box says so, and the plan can be started again.
+  const endedBefore =
+    !!r.roof_care_plan_id && endedNeverPaid(q.data?.plan_status, q.data?.plan_paid);
+  const box = requestStartBox({
+    auto,
+    startWhy,
+    priceAsk: !!priceAsk,
+    sameAddress,
+    again: endedBefore,
+  });
+  // Nov 30, 2026 (the audit's 14c): the plan is drawn from its own property. The opportunity
+  // may have been moved to another customer or property after the plan was made.
+  const planSite = q.data?.plan_site ?? null;
+  const planSiteId = planSite?.id ?? opp.site_id;
+  const planElsewhere = planSite && planSite.id !== opp.site_id ? planSite : null;
   return (
     <section
       className="space-y-3 rounded-lg border border-amber-500/50 bg-amber-50 p-4 dark:bg-amber-950/20"
@@ -436,6 +498,11 @@ export function OpportunityRequestStrip({
         </span>
       </p>
       <RequestFacts r={r} />
+      {endedBefore && step !== "ended" && (
+        <p className="text-sm font-medium" data-request-ended-before>
+          {careEndedBeforeWords(q.data?.plan_ended_on)}
+        </p>
+      )}
       <p className="text-sm font-medium" data-request-next>
         {requestStepWords(step, r, {
           ended_on: q.data?.plan_ended_on,
@@ -521,15 +588,16 @@ export function OpportunityRequestStrip({
         </div>
       )}
       {step === "sign_up" && !readOnly && opp.site_id && (
-        <div className="space-y-2" data-request-start={auto.ok && !startWhy ? "itself" : "window"}>
-          {!auto.ok || startWhy ? (
+        <div className="space-y-2" data-request-start={auto.ok ? "itself" : "window"}>
+          {/* Nov 30, 2026: the reason stays on the box, with the Start button beside it. */}
+          {box.reason ? (
             <p className="text-sm text-muted-foreground" data-request-start-why>
-              {startWhy ?? (auto.ok ? "" : auto.why)}
+              {box.reason}
             </p>
           ) : null}
           {/* Nov 26: the property is not the address they typed. Both are shown, and the plan
               starts here only on this press. */}
-          {auto.ok && !startWhy && !sameAddress && (
+          {box.addresses && (
             <div
               className="space-y-2 rounded-lg border border-amber-500/60 bg-background p-3 text-sm"
               data-request-addresses
@@ -555,7 +623,7 @@ export function OpportunityRequestStrip({
           )}
           {/* Nov 30: the price they were shown is not today's. Both are said, and the plan
               starts at the one that is pressed. */}
-          {auto.ok && !startWhy && priceAsk && (
+          {box.prices && priceAsk && (
             <div
               className="space-y-2 rounded-lg border border-amber-500/60 bg-background p-3 text-sm"
               data-request-prices
@@ -572,6 +640,7 @@ export function OpportunityRequestStrip({
                       siteId: priceAsk.siteId,
                       ...(priceAsk.addressOk ? { addressOk: true } : {}),
                       priceChoice: "shown",
+                      priceSeen: priceAsk.ask,
                     })
                   }
                 >
@@ -586,6 +655,7 @@ export function OpportunityRequestStrip({
                       siteId: priceAsk.siteId,
                       ...(priceAsk.addressOk ? { addressOk: true } : {}),
                       priceChoice: "today",
+                      priceSeen: priceAsk.ask,
                     })
                   }
                 >
@@ -597,22 +667,25 @@ export function OpportunityRequestStrip({
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            {auto.ok && !startWhy && !priceAsk && (
+            {/* Nov 30, 2026: after a try that did not go it is still here, as "Try again": the
+                same press, the same checks. The two price buttons stand in its place while
+                the office picks a price. */}
+            {box.start && (
               <Button
                 disabled={start.isPending}
                 onClick={() => start.mutate({ siteId: opp.site_id!, addressOk: !sameAddress })}
                 data-action={sameAddress ? "request-start-plan" : "request-start-plan-here"}
               >
                 {start.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
-                {sameAddress ? CARE_START_BUTTON : CARE_START_HERE_BUTTON}
+                {box.start}
               </Button>
             )}
             {/* The window is still there: to change what they picked, or when the plan cannot
                 be started by itself. */}
             <Button
               asChild
-              variant={auto.ok && !startWhy ? "ghost" : "default"}
-              size={auto.ok && !startWhy ? "sm" : "default"}
+              variant={box.window.main ? "default" : startWhy ? "outline" : "ghost"}
+              size={box.window.main || startWhy ? "default" : "sm"}
               data-action="request-open-sign-up"
             >
               <Link
@@ -620,7 +693,7 @@ export function OpportunityRequestStrip({
                 params={{ id: opp.site_id }}
                 search={{ [CARE_REQUEST_SEARCH]: r.id } as never}
               >
-                {auto.ok && !startWhy ? "Change something first" : CARE_OPEN_SIGN_UP}
+                {box.window.words}
               </Link>
             </Button>
           </div>
@@ -628,12 +701,22 @@ export function OpportunityRequestStrip({
       )}
       {/* The plan's own steps, here (Nov 24): confirm the roof size, send the payment link.
           The page looks for the payment by itself and this opportunity then shows Won. */}
-      {step === "signed" && opp.site_id && (
-        <RoofCareCard siteId={opp.site_id} brief className="bg-background" />
+      {/* Nov 30, 2026 (the audit's 14c): from the plan's own property, and said when that is
+          not the property on this opportunity any more. */}
+      {(step === "signed" || step === "paid" || step === "ended") && planElsewhere && (
+        <p
+          className="text-sm font-medium text-amber-800 dark:text-amber-300"
+          data-request-plan-elsewhere
+        >
+          {planElsewhereWords(planElsewhere)}
+        </p>
       )}
-      {(step === "signed" || step === "paid" || step === "ended") && opp.site_id && (
+      {step === "signed" && planSiteId && (
+        <RoofCareCard siteId={planSiteId} brief className="bg-background" />
+      )}
+      {(step === "signed" || step === "paid" || step === "ended") && planSiteId && (
         <Button asChild variant="outline" size="sm" data-action="request-open-plan">
-          <Link to="/properties/$id" params={{ id: opp.site_id }}>
+          <Link to="/properties/$id" params={{ id: planSiteId }}>
             Open the property and its plan
           </Link>
         </Button>

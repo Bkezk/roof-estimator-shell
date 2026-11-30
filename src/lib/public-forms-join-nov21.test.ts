@@ -110,13 +110,14 @@ describe("the sign-up opened from a request", () => {
     expect(card).toContain("!!prefill && prefill.terms_version === ROOF_CARE_TERMS_VERSION,");
   });
   it("after the plan is signed the request is marked done, pointing at the plan", () => {
-    expect(card).toContain(
-      'data: { id: prefill.request_id, status: "matched", site_id: siteId, plan_id: made.id },',
-    );
-    // A request that could not be marked never undoes the sign-up: the office is told.
-    // Nov 23: the words say what is left to do by hand now that the opportunity turns Won
-    // when the plan is paid.
-    expect(card).toContain("could not be tied to it. When the plan is paid, open that request");
+    // Nov 30, 2026 (the audit of that day, number 1): the request is pointed at the plan by the
+    // database in the step that signs it (request-plan-server-fix-nov30.test.ts). It was a
+    // second call from this window after the sign-up, which went around the price the page
+    // had shown them; that call, and the warning for when it failed, are gone.
+    expect(card).toContain("request_id: prefill.request_id,");
+    expect(card).toContain("const out = await signRequestFn({");
+    expect(card).not.toContain('status: "matched", site_id: siteId, plan_id: made.id');
+    expect(card).not.toContain("could not be tied to it");
   });
 });
 

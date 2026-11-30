@@ -465,6 +465,41 @@ export const carePriceTodayButton = (a: CarePriceAsk): string =>
 export const CARE_PRICE_CHOICE_NOTE =
   "At the price they were shown, they are told nothing more. At today's price, their agreement email says the price is not the one on our page.";
 
+/**
+ * Nov 30, 2026 (the audit of that day, number 16): the screen sends the two numbers it showed
+ * with the pick. Is the number on the button that was pressed still the price the plan would
+ * start at? `now`: the question as it stands this moment, null when the two prices are the
+ * same; `today`: today's price. A press that sends no numbers (an older page) is taken.
+ */
+export function carePickStands(
+  choice: CarePriceChoice,
+  seen: CarePriceAsk | null | undefined,
+  now: CarePriceAsk | null,
+  today: number,
+): boolean {
+  if (!seen) return true;
+  const would = choice === "shown" ? (now?.shown ?? Math.round(today)) : Math.round(today);
+  return Math.round(seen[choice]) === would;
+}
+/** Said when the number on the button is no longer right. Nothing was signed. */
+export const carePriceMovedWords = (now: CarePriceAsk | null, today: number): string =>
+  now
+    ? `The prices changed while you were choosing, so nothing was started. The page showed them ${dollars(now.shown)} a year and today's price is now ${dollars(now.today)} a year. Choose again.`
+    : `The prices changed while you were choosing, so nothing was started. Today's price is now ${dollars(today)} a year, the price the page showed them. Press again to start at it.`;
+/**
+ * The database's own refusal when the two prices differ and no pick came with the press
+ * (roof_care_sign_up_from_request): both prices are read out of it, so the screen can ask.
+ * Null for any other sentence.
+ */
+export function carePriceAskFromRefusal(message: string | null | undefined): CarePriceAsk | null {
+  const m =
+    /The page showed them \$([\d,]+) a year, and today's price at this property is \$([\d,]+) a year\./.exec(
+      message ?? "",
+    );
+  if (!m) return null;
+  return carePriceAsk(Number(m[1]!.replace(/,/g, "")), Number(m[2]!.replace(/,/g, "")));
+}
+
 /** The first inspection of a plan started from a request: the usual choice. */
 export const CARE_START_FIRST_VISIT = "window" as const;
 
@@ -950,10 +985,18 @@ export function requestStep(
   opp: { account_id: string | null; site_id: string | null },
   /** The status of the plan the request became, when it became one. */
   planStatus?: string | null,
+  /** Whether that plan was ever paid. Not said (an older answer): an ended plan stays ended. */
+  planPaid?: boolean | null,
 ): RequestStep {
   // Nov 26: a plan that was ended is said so. It read "signed and waits for its payment".
-  if (r.roof_care_plan_id)
-    return planStatus === "active" ? "paid" : planStatus === "ended" ? "ended" : "signed";
+  if (r.roof_care_plan_id) {
+    if (planStatus === "active") return "paid";
+    if (planStatus !== "ended") return "signed";
+    // Nov 30, 2026 (the audit's number 7): a plan that was ended before it was ever paid closed
+    // the box for good. It is a start that was taken back, not a finished sale: the request is
+    // open again, and the plan can be started again. A plan that was paid stays "ended".
+    if (!endedNeverPaid(planStatus, planPaid) || !opp.account_id) return "ended";
+  }
   if (!opp.account_id) return "who";
   if (r.kind !== "care") return "done";
   if (isCustomQuoteAsk(r)) return "quote";
@@ -967,6 +1010,91 @@ function dayWords(ymd: string | null | undefined): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd ?? "");
   const month = m ? MONTHS[Number(m[2]) - 1] : undefined;
   return m && month ? `${month} ${Number(m[3])}, ${m[1]}` : "";
+}
+
+/**
+ * Was the plan a request became ended before it was ever paid (Nov 30, 2026)? Only when both
+ * are known: an answer that does not say whether it was paid is never read as "not paid".
+ */
+export const endedNeverPaid = (
+  planStatus: string | null | undefined,
+  planPaid: boolean | null | undefined,
+): boolean => planStatus === "ended" && planPaid === false;
+
+/** Above the Start button of a request whose earlier plan was ended before it was paid. */
+export function careEndedBeforeWords(endedOn?: string | null): string {
+  const on = dayWords(endedOn);
+  return `The plan made from this request was ended${on ? ` on ${on}` : ""}, before it was paid. It can be started again.`;
+}
+/** The Start button of such a request. */
+export const CARE_START_AGAIN_BUTTON = "Start the plan again";
+/** The Start button after a try that did not go: the same press, the same checks. */
+export const CARE_TRY_AGAIN = "Try again";
+/** The quiet link beside the Start button that opens the sign-up window. */
+export const CARE_CHANGE_FIRST = "Change something first";
+
+/**
+ * What the start part of the request box draws (Nov 30, 2026; the audit's number 6). After any
+ * refused or failed start the reason took the Start button away until the page was reloaded,
+ * and with it the two addresses and the two prices. Now the reason is said and the button
+ * stays beside it as "Try again"; the address and the price questions stay as they were.
+ */
+export interface RequestStartBox {
+  /** Why the plan cannot start by itself, or why the last try did not go. */
+  reason: string | null;
+  /** The two addresses, side by side. */
+  addresses: boolean;
+  /** The two prices and their two buttons, which stand in the Start button's place. */
+  prices: boolean;
+  /** The words on the Start button; null when it is not offered. */
+  start: string | null;
+  /** The link that opens the sign-up window: its words, and whether it is the main button. */
+  window: { words: string; main: boolean };
+}
+export function requestStartBox(s: {
+  auto: { ok: true } | { ok: false; why: string };
+  /** What the last try said, when it did not go. */
+  startWhy: string | null;
+  /** The two prices differ and the office has not picked yet. */
+  priceAsk: boolean;
+  sameAddress: boolean;
+  /** An earlier plan from this request was ended before it was paid. */
+  again: boolean;
+}): RequestStartBox {
+  if (!s.auto.ok)
+    return {
+      reason: s.startWhy ?? s.auto.why,
+      addresses: false,
+      prices: false,
+      start: null,
+      window: { words: CARE_OPEN_SIGN_UP, main: true },
+    };
+  return {
+    reason: s.startWhy,
+    addresses: !s.sameAddress,
+    prices: s.priceAsk,
+    start: s.priceAsk
+      ? null
+      : s.startWhy
+        ? CARE_TRY_AGAIN
+        : !s.sameAddress
+          ? CARE_START_HERE_BUTTON
+          : s.again
+            ? CARE_START_AGAIN_BUTTON
+            : CARE_START_BUTTON,
+    window: { words: s.startWhy ? CARE_OPEN_SIGN_UP : CARE_CHANGE_FIRST, main: false },
+  };
+}
+
+/**
+ * Nov 30, 2026 (the audit's 14c): the opportunity was moved to another customer or property
+ * after its plan was made. The box shows the plan's own property, and says so.
+ */
+export function planElsewhereWords(s: { name: string; address: string }): string {
+  const where = [s.name.trim(), s.address.trim()].filter(Boolean).join(", ");
+  return where
+    ? `The plan is at ${where}, not at the property on this opportunity.`
+    : "The plan is at another property, not the one on this opportunity.";
 }
 
 /** What is known of a plan that was ended: the day, and whether it was ever paid. */
