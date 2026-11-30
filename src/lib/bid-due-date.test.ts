@@ -259,8 +259,10 @@ describe("1. saveBid (the server)", () => {
     expect(fn.match(/bidDueDateProblem\(\{/g)).toHaveLength(3);
     // The status sync to the opportunity (owner, Oct 12, A: on a change, and on every save of a
     // submitted / won / lost bid that names its opportunity) is untouched by the due-date rule.
+    // Nov 30, 2026: the call's answer is now kept (`synced =`), for the sentence the page says
+    // when a Roof Care request's opportunity was left where it is. When it runs is unchanged.
     expect(fn.replace(/\s+/g, " ")).toContain(
-      'if (asBidStatus(bid.status) !== "draft" && (statusChanged || bid.opportunity_id)) await syncOpportunityFromBid(context, bid.id);',
+      'if (asBidStatus(bid.status) !== "draft" && (statusChanged || bid.opportunity_id)) synced = await syncOpportunityFromBid(context, bid.id);',
     );
   });
 });

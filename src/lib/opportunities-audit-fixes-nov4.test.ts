@@ -73,8 +73,10 @@ describe("4. From opportunity shows after the first save", () => {
   it("the estimator keeps the id it linked until the row carries it", () => {
     const est = read("src/routes/estimate.tsx");
     expect(est).toContain("const fromOpportunityId = loadedBid?.opportunity_id ?? linkedOppId;");
+    // Nov 30, 2026: the link's answer is read now (`r`), for the sentence said when a Roof
+    // Care request's opportunity was left where it is by a bid already Won or Lost.
     expect(est).toMatch(
-      /linkBidFn\(\{ data: \{ opportunityId, bidId: newBidId \} \}\)\s*\.then\(\(\) => \{[\s\S]*?setLinkedOppId\(opportunityId\);/,
+      /linkBidFn\(\{ data: \{ opportunityId, bidId: newBidId \} \}\)\s*\.then\(\(r\) => \{[\s\S]*?setLinkedOppId\(opportunityId\);/,
     );
   });
 });

@@ -286,8 +286,10 @@ describe("18d. the link is the office's; a technician keeps the card page on a t
     );
   });
   it("the box is drawn for the office only", () => {
+    // Nov 30, 2026: the box is also told when a corrected size changed the price and the
+    // customer has not been emailed it. Who it is drawn for is unchanged.
     expect(flat(read("src/components/roof-care/plan-card.tsx"))).toContain(
-      "{readsPlanTables(profile) && <PlanPayLinkBox planId={plan.id} />}",
+      "{readsPlanTables(profile) && ( <PlanPayLinkBox planId={plan.id} priceChangedOn={plan.size?.untold?.on ?? null} /> )}",
     );
   });
 });

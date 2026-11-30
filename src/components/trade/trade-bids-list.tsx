@@ -53,6 +53,7 @@ import {
 } from "@/lib/bids.functions";
 import { duplicateBidName } from "@/lib/duplicate-bid";
 import { localYmd } from "@/lib/my-work";
+import { sayOpportunityKept } from "@/lib/opportunity-move-toast";
 import { fmtMoney } from "@/lib/trade-bid";
 import {
   binDaysLeft,
@@ -194,6 +195,7 @@ export function TradeBidsList() {
     }) => setStatusFn({ data: v }),
     onSuccess: (b, v) => {
       toast.success(`Status: ${STATUS_LABELS[asBidStatus(b.status)]}`);
+      sayOpportunityKept(b);
       patchRow(b.id, {
         status: b.status,
         lost_reason: v.status === "lost" ? (v.lostReason ?? null) : null,

@@ -180,8 +180,11 @@ describe("the words before and after saving", () => {
   });
   it("after saving: what changed, and plainly what did not happen", () => {
     const base = { change: change(), invoice_made: true, emailed_to: null, email_reason: null };
+    // Nov 30, 2026 (the audit's 3): a plan that waits got a new price and nobody was emailed.
+    // Until then this read as if nothing was left to do; the email box now starts unticked,
+    // so it is the usual Save. It says the customer has not been told, and what to press.
     expect(sizeSavedWords(base)).toBe(
-      "Roof size corrected to 26,000 sq ft. The plan is now $470 a year.",
+      "Roof size corrected to 26,000 sq ft. The plan is now $470 a year. The customer has not been told the new price: press Email the new price on the plan.",
     );
     expect(sizeSavedWords({ ...base, emailed_to: "pat@example.com" })).toBe(
       "Roof size corrected to 26,000 sq ft. The plan is now $470 a year. pat@example.com was emailed the new price.",

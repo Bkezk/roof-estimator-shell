@@ -49,6 +49,7 @@ import {
 import { FOLDER_MAX, normalizeFolder, suggestFolder, UNFILED } from "@/lib/bids-folders";
 import { bidFigures } from "@/lib/bid-figures";
 import { getOpportunity, linkBid } from "@/lib/opportunities.functions";
+import { sayOpportunityKept } from "@/lib/opportunity-move-toast";
 import { UNTITLED_BID } from "@/lib/bid-name";
 import { getSourceInspection, linkBidToInspection } from "@/lib/service-inspection.functions";
 import { WorkChainLine } from "@/components/work-chain-line";
@@ -2261,6 +2262,7 @@ function EstimatePage() {
         row.updated_at,
       );
       toast.success(`Status saved: ${STATUS_LABELS[status]}`);
+      sayOpportunityKept(row);
       // The chain line shows this bid's status, and the opportunity's the bid has just moved
       // (owner, Nov 13).
       void qc.invalidateQueries({ queryKey: ["work-chain"] });
@@ -3260,6 +3262,8 @@ function EstimatePage() {
           ? `${savedToastText(kept)} — named "${row.name}" after the customer`
           : savedToastText(kept),
       );
+      // Nov 30, 2026: a status saved with the bid left a Roof Care request's opportunity alone.
+      sayOpportunityKept(row);
       setDueDateMissing(false);
       if (row?.updated_at) loadedUpdatedAt.current = row.updated_at;
       // The saved row into the bid's own cache (reopening it in this tab shows this save).
@@ -3314,7 +3318,8 @@ function EstimatePage() {
   // linkBid). Best effort: the bid is saved either way; a failure is said, not swallowed.
   const linkOpportunity = (opportunityId: string, newBidId: string) => {
     linkBidFn({ data: { opportunityId, bidId: newBidId } })
-      .then(() => {
+      .then((r) => {
+        sayOpportunityKept(r);
         // "From opportunity: …" shows at once (audit, Nov 4: the saved row was read before the
         // link was written, so the line waited for the bid to be reopened).
         setLinkedOppId(opportunityId);
@@ -3346,6 +3351,7 @@ function EstimatePage() {
           void qc.invalidateQueries({ queryKey: ["opportunity-events", r.opportunity_id] });
           void qc.invalidateQueries({ queryKey: ["opportunities"] });
         }
+        sayOpportunityKept(r);
         if (r.opportunity_error)
           toast.error(
             `The bid is saved and linked, but its opportunity's status did not change: ${r.opportunity_error}`,

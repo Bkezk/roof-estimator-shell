@@ -29,7 +29,12 @@ import { type BidListRow, bidRoofSystems } from "@/lib/bids-list";
 import { DOCUMENTS_BUCKET, documentImageFolder } from "@/lib/documents/server-pure";
 import { bidDeletedMessage, bidSaveIsStale, bidStaleMessage } from "@/lib/bid-stale-save";
 import { duplicateBidRow } from "@/lib/duplicate-bid";
-import { syncOpportunityFromBid, undoOpportunityFromBid } from "@/lib/opportunities.functions";
+import {
+  keptByBid,
+  syncOpportunityFromBid,
+  undoOpportunityFromBid,
+  type BidSync,
+} from "@/lib/opportunities.functions";
 import { bidHref } from "@/lib/bid-kind";
 import { BID_WATCH_KIND, bidStepNotice } from "@/lib/work-steps";
 import type { Client as StepClient } from "@/lib/notify.server";
@@ -428,8 +433,9 @@ export const saveBid = createServerFn({ method: "POST" })
       // it was saved as Won, or a sync that failed once, catches up on the next save. A draft
       // moves nothing; a bid with no opportunity is left silent (no warning: a bid does not have
       // to be linked to one).
+      let synced: BidSync | null = null;
       if (asBidStatus(bid.status) !== "draft" && (statusChanged || bid.opportunity_id))
-        await syncOpportunityFromBid(context, bid.id);
+        synced = await syncOpportunityFromBid(context, bid.id);
       if (statusChanged) {
         await tellBidStep(
           context,
@@ -439,7 +445,11 @@ export const saveBid = createServerFn({ method: "POST" })
         );
         await bidLeftDraft(context, bid.id, cur?.status ?? null, payload.updated_by_name ?? null);
       }
-      return bid;
+      // Nov 30, 2026 (the audit's 14a): a bid marked Won or Lost leaves a Roof Care request's
+      // opportunity where it is, and the page says why. Said on the save that changed the
+      // status only: every later save of the same bid asks the database again and would
+      // repeat it.
+      return { ...bid, ...(statusChanged ? await keptByBid(synced) : {}) };
     }
     const status = data.status ?? "draft";
     // A new bid needs its customer (owner, Oct 26) and its due date (owner, Oct 12: "at the
@@ -465,9 +475,11 @@ export const saveBid = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     // A new bid is linked to its opportunity only after this (linkBid), so there is nothing to
     // sync yet unless the row already names one.
-    if (status !== "draft" && bid.opportunity_id) await syncOpportunityFromBid(context, bid.id);
+    let synced: BidSync | null = null;
+    if (status !== "draft" && bid.opportunity_id)
+      synced = await syncOpportunityFromBid(context, bid.id);
     await tellBidStep(context, bid, { created: true }, payload.updated_by_name);
-    return bid;
+    return { ...bid, ...(await keptByBid(synced)) };
   });
 
 /**
@@ -810,15 +822,22 @@ export const setBidStatus = createServerFn({ method: "POST" })
       .select("id, name, kind, status, updated_at, updated_by_name, submitted_at, won_on")
       .single();
     if (error) throw new Error(error.message);
+    let synced: BidSync | null = null;
     if (asBidStatus(cur.status) !== data.status) {
-      await syncOpportunityFromBid(context, bid.id);
+      synced = await syncOpportunityFromBid(context, bid.id);
       await tellBidStep(context, bid, { prevStatus: cur.status }, bid.updated_by_name);
       await bidLeftDraft(context, bid.id, cur.status, bid.updated_by_name);
     }
     const back =
       data.undo && data.status === "draft" ? await undoOpportunityFromBid(context, bid.id) : null;
     // The status the opportunity went back to on an Undo; null when nothing moved.
-    return { ...bid, opportunity_back_to: back?.action === "updated" ? (back.to ?? null) : null };
+    // `opportunity_kept` (Nov 30, 2026): a Roof Care request's opportunity was left where it
+    // is by a bid marked Won or Lost, and the page says why.
+    return {
+      ...bid,
+      opportunity_back_to: back?.action === "updated" ? (back.to ?? null) : null,
+      ...(await keptByBid(synced)),
+    };
   });
 
 /**

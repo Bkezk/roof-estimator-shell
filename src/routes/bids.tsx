@@ -55,6 +55,7 @@ import {
   type BidStatus,
 } from "@/lib/bid-status";
 import { localYmd } from "@/lib/my-work";
+import { sayOpportunityKept } from "@/lib/opportunity-move-toast";
 import { bidOverdueDays } from "@/lib/work-counts";
 import {
   bidsInFolder,
@@ -346,6 +347,7 @@ function BidsPage() {
     }) => setStatusFn({ data: v }),
     onSuccess: (b, v) => {
       toast.success(`Status: ${STATUS_LABELS[asBidStatus(b.status)]}`);
+      sayOpportunityKept(b);
       patchRows((rows) =>
         patchBidRow(rows, b.id, {
           status: b.status,

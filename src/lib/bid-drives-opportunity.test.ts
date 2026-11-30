@@ -469,12 +469,15 @@ describe("A. the sync on the first save and on link (owner, Oct 12)", () => {
     expect(bidSide).toBeGreaterThan(-1);
     expect(sync).toBeGreaterThan(bidSide);
     const bids = src("src/lib/bids.functions.ts");
+    // Nov 30, 2026: the same two calls, at the same moments. Their answer is now kept
+    // (`synced =`), because a bid marked Won or Lost leaves a Roof Care request's opportunity
+    // where it is and the page says why (bid-care-request-fix-nov30.test.ts).
     expect(bids).toContain(
-      'if (asBidStatus(bid.status) !== "draft" && (statusChanged || bid.opportunity_id)) await syncOpportunityFromBid(context, bid.id);',
+      'if (asBidStatus(bid.status) !== "draft" && (statusChanged || bid.opportunity_id)) synced = await syncOpportunityFromBid(context, bid.id);',
     );
     // The insert path is as it was.
     expect(bids).toContain(
-      'if (status !== "draft" && bid.opportunity_id) await syncOpportunityFromBid(context, bid.id);',
+      'if (status !== "draft" && bid.opportunity_id) synced = await syncOpportunityFromBid(context, bid.id);',
     );
   });
 });
@@ -806,12 +809,14 @@ describe("the migration, 20261012100000_bid_drives_opportunity.sql", () => {
   });
   it("the server calls it after the bid write, in both paths, then syncs the follow-up", () => {
     const bids = src("src/lib/bids.functions.ts");
+    // Nov 30, 2026: the answer of each call is kept (`synced =`), for the sentence the page
+    // says when a Roof Care request's opportunity was left where it is. Nothing else moved.
     expect(bids).toContain(
-      'if (asBidStatus(bid.status) !== "draft" && (statusChanged || bid.opportunity_id)) await syncOpportunityFromBid(context, bid.id);',
+      'if (asBidStatus(bid.status) !== "draft" && (statusChanged || bid.opportunity_id)) synced = await syncOpportunityFromBid(context, bid.id);',
     );
     // Nov 18: the same branch also sends the bid's "Each step" notice (work-steps.ts).
     expect(bids).toContain(
-      "if (asBidStatus(cur.status) !== data.status) { await syncOpportunityFromBid(context, bid.id);",
+      "if (asBidStatus(cur.status) !== data.status) { synced = await syncOpportunityFromBid(context, bid.id);",
     );
     const opps = src("src/lib/opportunities.functions.ts");
     expect(opps).toContain(

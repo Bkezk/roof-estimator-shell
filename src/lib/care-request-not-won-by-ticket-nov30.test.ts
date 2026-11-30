@@ -68,8 +68,11 @@ describe("the server: the reason is kept and handed to the page", () => {
       ticket: 6100,
     }));
     expect(await movedByTicket(c, JOB)).toEqual({ opportunity_kept: LINK_CARE_NOT_WON });
+    // Nov 30, 2026 (the audit's 14b): the sentence promised "turns Won when its plan is paid"
+    // even when no plan was coming (the customer only wanted the repair), and said nothing of
+    // what to do then. It now does.
     expect(LINK_CARE_NOT_WON).toBe(
-      "The opportunity was not marked Won: it came from a Roof Care request and turns Won when its plan is paid.",
+      "The opportunity was not marked Won: it came from a Roof Care request and turns Won when its plan is paid. If they are not taking a plan, mark the opportunity Won by hand.",
     );
   });
   it("unchanged for any other reason says nothing, as before", async () => {

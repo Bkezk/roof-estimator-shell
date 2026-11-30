@@ -512,7 +512,11 @@ describe("the office's Card payment link box", () => {
     const card = flat(read("src/components/roof-care/plan-card.tsx"));
     // Nov 24: held while the roof size is not confirmed, except on a ticket.
     expect(card).toContain("{card && !held && (");
-    expect(card).toContain("<PlanPayLinkBox planId={plan.id} />");
+    // Nov 30, 2026: the box is also told when the price changed and the customer has not
+    // been emailed it (roof-care-price-told-fix-nov30.test.ts).
+    expect(card).toContain(
+      "<PlanPayLinkBox planId={plan.id} priceChangedOn={plan.size?.untold?.on ?? null} />",
+    );
     const box = flat(read("src/components/roof-care/pay-link.tsx"));
     // Nov 26, 2026: the box is read as soon as it is on the screen, so a bank payment that is
     // on its way is said without a press. It still sends nothing without one.

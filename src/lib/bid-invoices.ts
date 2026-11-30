@@ -107,7 +107,14 @@ export interface InvoiceBidRef {
    * is "Roof Guard plan" and `name` is the property's. The page links to the property and
    * offers none of the bid's own buttons.
    */
-  plan?: { site_id: string };
+  plan?: {
+    site_id: string;
+    /**
+     * Set while a payment from the customer's bank account is on its way for the plan (Nov 30,
+     * 2026): the invoice page says so, and Mark paid asks before a second payment is recorded.
+     */
+    bank_pending_at?: string | null;
+  };
 }
 
 /** createBidInvoice's refusals, in plain words. */

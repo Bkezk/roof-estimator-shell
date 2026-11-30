@@ -188,14 +188,23 @@ export interface PlanPayLink {
  */
 export const PAY_LINK_OFFICE_ONLY = "The card payment link is not yours to read or send.";
 
-/** "Emailed to pat@example.com on Monday, November 23, 2026." or "". */
+/**
+ * "Emailed to pat@example.com on Nov 23, 2026." or "". `changedOn` (Nov 30, 2026): the day a
+ * corrected roof size changed the plan's price after that email. The box then no longer reads
+ * as if the customer holds the price: it says the price changed since.
+ */
 export function payLinkSentWords(
   l: Pick<PlanPayLink, "to" | "sent_at">,
   day: (ymd: string) => string,
+  changedOn?: string | null,
 ): string {
   if (!l.sent_at) return "";
-  return `Emailed${l.to ? ` to ${l.to}` : ""} on ${day(l.sent_at.slice(0, 10))}.`;
+  const sent = `Emailed${l.to ? ` to ${l.to}` : ""} on ${day(l.sent_at.slice(0, 10))}.`;
+  return changedOn ? `${sent} The price changed on ${day(changedOn)}, after that email.` : sent;
 }
+/** In the box when the link was never emailed and the price has changed since the sign-up. */
+export const payLinkPriceChangedWords = (changedOn: string, day: (ymd: string) => string) =>
+  `Not emailed to the customer yet. The price changed with the roof size on ${day(changedOn)}.`;
 
 /**
  * What the sign-up says when a plan signed from a public request pays by card: the customer is

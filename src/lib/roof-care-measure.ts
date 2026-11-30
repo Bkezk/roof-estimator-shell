@@ -273,3 +273,18 @@ export function pictureNote(a: Pick<MeasureAerial, "footprint" | "sure">): strin
     return "This building was found by the property's name. Check it is the right building before you measure.";
   return null;
 }
+
+// ── The note that goes to Save (Nov 30, 2026, the audit's 15c) ──────────────────────────────
+
+/**
+ * The note saved with a corrected size. "Use N sq ft" writes the window's own sentence, which
+ * names N. When the person then types another size over it and saves, the record read
+ * "corrected to 30,000" with a note naming 24,310. So at Save the window's own sentence goes
+ * only with the size it names: when the box no longer holds that size, the sentence is dropped.
+ * A note the person typed or edited is theirs, and is saved as it is.
+ */
+export function noteForSave(note: string, sqft: number | null | undefined): string {
+  const typed = note.trim();
+  if (!OWN_NOTE.test(typed)) return typed;
+  return sqft != null && Number.isFinite(sqft) && typed === measuredNote(sqft) ? typed : "";
+}

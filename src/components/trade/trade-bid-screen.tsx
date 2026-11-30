@@ -100,6 +100,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/lib/auth-store";
 import { BID_STATUSES, STATUS_LABELS, asBidStatus, type BidStatus } from "@/lib/bid-status";
 import { setBidStatus } from "@/lib/bids.functions";
+import { sayOpportunityKept } from "@/lib/opportunity-move-toast";
 import { getAccount, type AccountHit } from "@/lib/crm.functions";
 import { plainErrText } from "@/lib/plain-error";
 import {
@@ -688,11 +689,12 @@ function BidForm(props: { bid: TradeBid | null; start: Draft }) {
           ...(v.status === "lost" ? { lostReason: v.reason } : {}),
         },
       }),
-    onSuccess: (_row, v) => {
+    onSuccess: (row, v) => {
       const reason = v.status === "lost" ? v.reason : null;
       setStatus(v.status);
       setLostReason(reason);
       toast.success(`Status saved: ${STATUS_LABELS[v.status]}`);
+      sayOpportunityKept(row);
       if (bid)
         qc.setQueryData<TradeBid>(["trade-bid", bid.id], (old) =>
           old ? { ...old, status: v.status, lost_reason: reason } : old,

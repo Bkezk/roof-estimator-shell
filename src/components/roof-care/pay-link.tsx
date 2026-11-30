@@ -23,13 +23,27 @@ import {
   PAY_LINK_COPY,
   PAY_LINK_NOT_SENT,
   PAY_LINK_NOTE,
+  payLinkPriceChangedWords,
   payLinkSentWords,
 } from "@/lib/roof-care-pay-link";
 import { emailPlanPayLink, planPayLink } from "@/lib/roof-care-pay-link.functions";
+import { PAY_LINK_PRICE_CHANGED } from "@/lib/roof-care-price-told";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export function PlanPayLinkBox({ planId }: { planId: string }) {
+export function PlanPayLinkBox({
+  planId,
+  priceChangedOn = null,
+}: {
+  planId: string;
+  /**
+   * Nov 30, 2026: the day a corrected roof size changed the plan's price, while the customer
+   * has not been emailed the new price since (the plan's `size.untold`). The box then does not
+   * read as if the customer holds this price, and its own Email button gives way to "Email the
+   * new price" on the plan, whose email explains the change and holds the link.
+   */
+  priceChangedOn?: string | null;
+}) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const read = useServerFn(planPayLink);
@@ -118,7 +132,11 @@ export function PlanPayLinkBox({ planId }: { planId: string }) {
                   <Copy className="mr-1 h-3.5 w-3.5" /> {PAY_LINK_COPY}
                 </Button>
               </div>
-              {l.email_reason ? (
+              {priceChangedOn ? (
+                <p className="text-muted-foreground" data-pay-link-price-changed>
+                  {PAY_LINK_PRICE_CHANGED}
+                </p>
+              ) : l.email_reason ? (
                 <p className="text-muted-foreground" data-pay-link-no-email>
                   Emailing it from here: {l.email_reason}
                 </p>
@@ -140,7 +158,17 @@ export function PlanPayLinkBox({ planId }: { planId: string }) {
                   Email it to {l.to}
                 </Button>
               )}
-              {payLinkSentWords(l, longDay) ? (
+              {priceChangedOn ? (
+                // The link was emailed at a price the plan no longer has, or never emailed
+                // and the price has changed since the sign-up: said, and never in grey.
+                <p
+                  className="font-medium text-amber-800 dark:text-amber-300"
+                  data-pay-link-sent="price-changed"
+                >
+                  {payLinkSentWords(l, longDay, priceChangedOn) ||
+                    payLinkPriceChangedWords(priceChangedOn, longDay)}
+                </p>
+              ) : payLinkSentWords(l, longDay) ? (
                 <p className="text-muted-foreground" data-pay-link-sent>
                   {payLinkSentWords(l, longDay)}
                 </p>

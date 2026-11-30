@@ -91,6 +91,7 @@ import {
   type VisitKind,
   type VisitTicket,
 } from "@/lib/roof-care-plan";
+import { priceNotTold, readTimedChanges, type TimedChange } from "@/lib/roof-care-price-told";
 import {
   CARE_SIGNED_NOT_READ,
   CARE_START_FIRST_VISIT,
@@ -293,8 +294,42 @@ export const roofCareMapSize = createServerFn({ method: "GET" })
     return siteMapSize(sb, await siteOf(sb, data.site_id));
   });
 
+/**
+ * When the "Your roof measurement" email last went for each of these plans, by plan
+ * (roof_care_plans.size_told_at; Nov 30, 2026). The column is newer than the generated types,
+ * so it is read loose. Null when it could not be read at all: the caller then calls no price
+ * "not told", so a database from before the column never shows a button that cannot clear.
+ */
+export async function sizeToldTimes(
+  sb: unknown,
+  planIds: readonly string[],
+): Promise<Map<string, string> | null> {
+  try {
+    const loose = sb as unknown as {
+      from: (t: string) => {
+        select: (c: string) => {
+          in: (
+            c: string,
+            v: string[],
+          ) => Promise<{ data: { id: string; size_told_at?: unknown }[] | null; error: unknown }>;
+        };
+      };
+    };
+    const { data, error } = await loose
+      .from("roof_care_plans")
+      .select("id, size_told_at")
+      .in("id", [...planIds]);
+    if (error || !data) return null;
+    const out = new Map<string, string>();
+    for (const r of data) if (typeof r.size_told_at === "string") out.set(r.id, r.size_told_at);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 const PLAN_SELECT =
-  "id, account_id, site_id, plan, status, pay_first, plan_number, first_visit, first_days, starts_on, signed_on, renews_on, roof_sqft, price, price_estimated, repair_allowance, free_travel_calls, storm_included, pay_method, pay_note, refund_due, refund_sent_on, refund_ref, refund_changes, closed_out_on, closed_out_reason, renewed_from, renewal_choice, renewal_credit, agreed_by, sold_by_name, notes, ended_on, ended_reason, customer_email, agreement_sent_at, agreement_error, receipt_sent_at, receipt_error, forecast_sent_on, card_paid_on, card_paid_amount, card_paid_ref, size_map_sqft, size_unchecked, size_confirmed_on, size_confirmed_by_name" as const;
+  "id, account_id, site_id, plan, status, pay_first, plan_number, first_visit, first_days, starts_on, signed_on, renews_on, roof_sqft, price, price_estimated, repair_allowance, free_travel_calls, storm_included, pay_method, pay_note, refund_due, refund_sent_on, refund_ref, refund_changes, closed_out_on, closed_out_reason, renewed_from, renewal_choice, renewal_credit, agreed_by, sold_by_name, notes, ended_on, ended_reason, customer_email, agreement_sent_at, agreement_error, receipt_sent_at, receipt_error, forecast_sent_on, card_paid_on, card_paid_amount, card_paid_ref, size_map_sqft, size_unchecked, size_confirmed_on, size_confirmed_by_name, pay_link_sent_at" as const;
 const VISIT_SELECT =
   "id, plan_id, kind, due_from, due_by, first_due_by, amount, push_reason, pushed_by_name, customer_asked, lost_on, skipped_on, skip_reason, skipped_by_name, drains_cleaned, gutters_cleaned, cleaning_note, cleaning_by_name, cleaning_at" as const;
 const TICKET_SELECT =
@@ -540,6 +575,9 @@ export async function plansOfSites(
   const byBank = new Set<string>();
   // Nov 30: the price the public page showed, when it was not the plan's (page_price).
   const pagePrices = new Map<string, PlanPagePrice>();
+  // Nov 30 (the audit's 3): each correction with its time, and when the customer was last
+  // emailed a price, for "the price changed and the customer has not been told".
+  const timed = new Map<string, TimedChange[]>();
   {
     const loose = sb as unknown as {
       from: (t: string) => {
@@ -572,6 +610,7 @@ export async function plansOfSites(
       );
     for (const r of rows ?? []) {
       changes.set(r.id, readSizeChanges(r.size_changes));
+      timed.set(r.id, readTimedChanges(r.size_changes));
       if (r.paid_by_bank === true) byBank.add(r.id);
       const page = readPagePrice(r.page_price);
       if (page) pagePrices.set(r.id, page);
@@ -582,6 +621,15 @@ export async function plansOfSites(
       });
     }
   }
+  // When the "Your roof measurement" email last went (roof_care_plans.size_told_at, Nov 30).
+  // Asked only for a plan that waits and has a correction on record, and on its own: a read
+  // that fails leaves the mark out and nothing else, and no price is then called "not told".
+  const waitingCorrected = plans
+    .filter((p) => p.status === "awaiting_payment" && (timed.get(p.id)?.length ?? 0) > 0)
+    .map((p) => p.id);
+  const told = waitingCorrected.length
+    ? await sizeToldTimes(sb, waitingCorrected)
+    : new Map<string, string>();
   const { data: visits, error: vErr } = await sb
     .from("roof_care_visits")
     .select(VISIT_SELECT)
@@ -784,6 +832,14 @@ export async function plansOfSites(
           : null,
         changes: changes.get(p.id) ?? [],
         ...sizeBalanceOf(Number(p.price) || 0, settled.get(p.id), money?.sizes.get(p.id)),
+        // Nov 30: a price a correction changed that the customer has not been emailed.
+        untold: told
+          ? priceNotTold({
+              status: p.status,
+              changes: timed.get(p.id) ?? [],
+              told: [p.pay_link_sent_at, told.get(p.id)],
+            })
+          : null,
       },
     });
   }

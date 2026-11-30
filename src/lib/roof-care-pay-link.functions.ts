@@ -50,8 +50,16 @@ import {
   type PlanPayLink,
   type PublicPayFacts,
 } from "@/lib/roof-care-pay-link";
+import { managesTickets } from "@/lib/access";
 import { asPlanKey, planNumberLabel, readsPlanTables } from "@/lib/roof-care-plan";
 import { PLAN_NAMES } from "@/lib/roof-care-price";
+import {
+  PRICE_ALREADY_TOLD,
+  PRICE_TOLD_MANAGERS,
+  PRICE_TOLD_NOT_READ,
+  priceNotTold,
+  readTimedChanges,
+} from "@/lib/roof-care-price-told";
 
 /** What the two public functions need from the server, so a test can stand in for each. */
 export interface PayDeps {
@@ -449,12 +457,113 @@ export async function emailSizeCorrected(
     kind: "customer",
   });
   if (!r.ok) throw new Error(`The email did not go: ${r.error}`);
+  const sentAt = new Date().toISOString();
   if (link)
-    await admin
-      .from("roof_care_plans")
-      .update({ pay_link_sent_at: new Date().toISOString() })
-      .eq("id", plan.id);
+    await admin.from("roof_care_plans").update({ pay_link_sent_at: sentAt }).eq("id", plan.id);
+  // Nov 30, 2026 (the audit's 3): the customer of a plan that waits has now been told its
+  // price. A card plan's link stamp said so already; a check plan's email, and a card plan's
+  // email that went without the link, left no mark at all. Its column is newer than the
+  // generated types, so it is written loose and on its own: the link's stamp above never
+  // depends on it.
+  if (!settled) await markSizeTold(admin, plan.id, sentAt);
   return { to, with_link: !!link };
+}
+
+/** roof_care_plans.size_told_at. Never throws: the email has gone either way. */
+async function markSizeTold(admin: Client, planId: string, at: string): Promise<void> {
+  try {
+    const loose = admin as unknown as {
+      from: (t: string) => {
+        update: (v: Record<string, unknown>) => {
+          eq: (c: string, v: string) => Promise<{ error: { message: string } | null }>;
+        };
+      };
+    };
+    const { error } = await loose
+      .from("roof_care_plans")
+      .update({ size_told_at: at })
+      .eq("id", planId);
+    if (error)
+      console.error("Roof size email: plan", planId, "was not marked told —", error.message);
+  } catch (e) {
+    console.error("Roof size email: plan", planId, "was not marked told —", e);
+  }
+}
+
+/**
+ * "Email the new price" on a plan that waits for its payment (Nov 30, 2026, the audit's 3).
+ *
+ * The box that emails the customer at the size correction starts unticked, so a price is often
+ * changed with nobody told. This sends the same "Your roof measurement" email afterwards: the
+ * size and price they last heard, the size and price now, that they have not been charged and
+ * can cancel at no cost, and for a card plan the Pay by card button. What to say is worked out
+ * here, from the plan's own record, never taken from the screen: every correction since the
+ * customer was last emailed a price, as one change.
+ *
+ * The same gates as the other sends: a manager or an admin (as the correction itself), a plan
+ * that waits, its size confirmed, no bank payment on its way, an address on the plan, email
+ * set up, and the day's email count (a customer's email). A second press finds nothing left
+ * to tell and sends nothing.
+ */
+export const emailPlanNewPrice = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => z.object({ plan_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }): Promise<{ to: string; with_link: boolean }> => {
+    const { readProfile } = await import("@/lib/profile-cache.server");
+    if (!managesTickets(await readProfile(context.supabase, context.userId)))
+      throw new Error(PRICE_TOLD_MANAGERS);
+    const { admin, plan } = await seenPlan(context, data.plan_id);
+    if (plan.status !== "awaiting_payment") throw new Error(CHECKOUT_NOT_WAITING);
+    if (plan.size_unchecked === true) throw new Error(PAY_HELD_SIZE);
+    if (await planBankPending(admin, plan)) throw new Error(BANK_PENDING_OFFICE);
+    const untold = priceNotTold({
+      status: plan.status,
+      changes: await timedChangesOf(admin, plan.id),
+      told: [plan.pay_link_sent_at, await sizeToldAt(admin, plan.id)],
+    });
+    if (!untold) throw new Error(PRICE_ALREADY_TOLD);
+    return emailSizeCorrected(context, plan.id, {
+      from_sqft: untold.from_sqft,
+      to_sqft: untold.to_sqft,
+      from_price: untold.from_price,
+      to_price: untold.to_price,
+      nth: untold.nth,
+    });
+  });
+
+type LooseRows = {
+  from: (t: string) => {
+    select: (c: string) => {
+      eq: (
+        c: string,
+        v: string,
+      ) => Promise<{ data: Record<string, unknown>[] | null; error: { message: string } | null }>;
+    };
+  };
+};
+
+/** The plan's corrections with their times (size_changes is newer than the generated types). */
+async function timedChangesOf(admin: Client, planId: string) {
+  const { data, error } = await (admin as unknown as LooseRows)
+    .from("roof_care_plans")
+    .select("size_changes")
+    .eq("id", planId);
+  if (error) throw new Error(error.message);
+  return readTimedChanges(data?.[0]?.["size_changes"]);
+}
+
+/**
+ * When the "Your roof measurement" email last went; null when it never did. A read that fails
+ * is a refusal, never "not told": an email is not sent twice because a mark could not be read.
+ */
+async function sizeToldAt(admin: Client, planId: string): Promise<string | null> {
+  const { data, error } = await (admin as unknown as LooseRows)
+    .from("roof_care_plans")
+    .select("size_told_at")
+    .eq("id", planId);
+  if (error) throw new Error(PRICE_TOLD_NOT_READ);
+  const at = data?.[0]?.["size_told_at"];
+  return typeof at === "string" ? at : null;
 }
 
 /** Email the plan's card payment link to the customer on the plan. Refused in plain words. */

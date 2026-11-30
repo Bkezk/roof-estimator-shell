@@ -38,6 +38,7 @@ import { isOfficeStage } from "@/lib/ticket-stages";
 import {
   moveOpportunityFromTicket,
   movedByTicket,
+  keptByBid,
   syncOpportunityFromBid,
   type OpportunityMove,
   type OpportunityMoved,
@@ -856,7 +857,13 @@ export const linkBidToInspection = createServerFn({ method: "POST" })
     async ({
       data,
       context,
-    }): Promise<{ linked: boolean; opportunity_id?: string; opportunity_error?: string }> => {
+    }): Promise<{
+      linked: boolean;
+      opportunity_id?: string;
+      opportunity_error?: string;
+      /** Nov 30, 2026: a Roof Care request's opportunity left where it is, and why. */
+      opportunity_kept?: string;
+    }> => {
       const p = await me(context);
       // The same people the Create bid button shows to (owner, Nov 10: the server said less than
       // the screen) — the office or a manager, as for "No action needed".
@@ -910,8 +917,9 @@ export const linkBidToInspection = createServerFn({ method: "POST" })
       const opportunityId = rows[0]?.opportunity_id ?? null;
       if (!opportunityId) return { linked: true };
       try {
-        await syncOpportunityFromBid(context, bid.id);
-        return { linked: true, opportunity_id: opportunityId };
+        // Nov 30, 2026: a Roof Care request's opportunity is not closed by a bid; said if so.
+        const synced = await syncOpportunityFromBid(context, bid.id);
+        return { linked: true, opportunity_id: opportunityId, ...(await keptByBid(synced)) };
       } catch (e) {
         return {
           linked: true,

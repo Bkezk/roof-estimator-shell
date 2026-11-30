@@ -8,6 +8,7 @@
 import { canAccess, isFieldOnly, type AccessLike } from "@/lib/access";
 import { daysBetween, longDay } from "@/lib/followup-rules";
 import { PLAN_KEYS, PLAN_NAMES, type PlanKey } from "@/lib/roof-care-price";
+import type { PriceNotTold } from "@/lib/roof-care-price-told";
 import { plusDays } from "@/lib/working-days";
 
 // "carried": an inspection owed from last plan year, brought into the renewal for 60 days.
@@ -301,6 +302,12 @@ export interface PlanSize {
   changes?: PlanSizeChange[];
   /** What a correction after the plan was paid left to settle. Absent when none ever was. */
   balance?: PlanSizeBalance;
+  /**
+   * A plan that waits for its payment whose price a correction changed, and whose customer
+   * has not been emailed the new price since (Nov 30, 2026; roof-care-price-told.ts). Null or
+   * absent when there is nothing to tell.
+   */
+  untold?: PriceNotTold | null;
 }
 
 /** A refund sent for a smaller roof (roof_care_size_refund_sent). */
@@ -1932,13 +1939,44 @@ export function sizeOfferWords(o: {
     : `From ${sizes}. This plan year stays at the ${dollars0(o.from_price)} it was paid at. At the corrected size a year is ${dollars0(o.to_price)}: ${priceDifferenceWords(o.from_price, o.to_price)}.`;
 }
 
-/** What is said once a corrected size is saved: what changed, and what did not happen. */
-export function sizeSavedWords(r: {
+/**
+ * A plan that waits for its payment got a new price, and nobody was emailed (Nov 30, 2026, the
+ * audit's 3). The email box in the window starts unticked, so this is the usual Save: until now
+ * it read as if nothing was left to do, and the customer's payment link then showed a price
+ * they had never been told. An email that was asked for and did not go has its own words.
+ */
+export function sizeSavedNotTold(r: {
   change: PlanSizeChange;
-  invoice_made: boolean;
   emailed_to: string | null;
   email_reason: string | null;
-}): string {
+}): boolean {
+  const c = r.change;
+  return (
+    !c.paid &&
+    c.repriced &&
+    Math.round(c.from_price) !== Math.round(c.to_price) &&
+    !r.emailed_to &&
+    !r.email_reason
+  );
+}
+export const SIZE_SAVED_NOT_TOLD =
+  " The customer has not been told the new price: press Email the new price on the plan.";
+export const SIZE_SAVED_NOT_TOLD_NO_EMAIL =
+  " The customer has not been told the new price, and the plan has no email address to send it to.";
+
+/**
+ * What is said once a corrected size is saved: what changed, and what did not happen.
+ * `hasEmail`: whether the plan holds an email address for the customer; left out, it does.
+ */
+export function sizeSavedWords(
+  r: {
+    change: PlanSizeChange;
+    invoice_made: boolean;
+    emailed_to: string | null;
+    email_reason: string | null;
+  },
+  hasEmail = true,
+): string {
   const c = r.change;
   const price = c.repriced
     ? ` The plan is now ${dollars0(c.to_price)} a year.`
@@ -1959,7 +1997,11 @@ export function sizeSavedWords(r: {
     ? ` ${r.emailed_to} was emailed the new price.`
     : r.email_reason
       ? ` The customer was not emailed: ${r.email_reason}`
-      : "";
+      : sizeSavedNotTold(r)
+        ? hasEmail
+          ? SIZE_SAVED_NOT_TOLD
+          : SIZE_SAVED_NOT_TOLD_NO_EMAIL
+        : "";
   return `Roof size corrected to ${sqftWords(c.to_sqft)} sq ft.${price}${invoice}${email}`;
 }
 
