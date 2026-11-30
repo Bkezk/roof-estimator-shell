@@ -336,9 +336,15 @@ function UsersPage() {
 
   const deleteMut = useMutation({
     mutationFn: (id: string) => deleteUserFn({ data: { id } }),
-    onSuccess: () => {
-      toast.success("User removed");
+    onSuccess: (r) => {
+      // Their Open and Scheduled tickets were taken off them first (Nov 30, 2026): said here, so
+      // the admin knows there are tickets to hand out.
+      const n = r.tickets_unassigned;
+      toast.success(
+        n ? `User removed. ${n} of their tickets went back to Unassigned.` : "User removed",
+      );
       invalidate();
+      if (n) void queryClient.invalidateQueries({ queryKey: ["service-jobs"] });
     },
     onError: (e: Error) => toast.error(e.message || "Could not remove user"),
   });

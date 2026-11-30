@@ -26,13 +26,25 @@
  *   - Only an Open or Scheduled ticket: those are the ones that move on the board. A finished
  *     ticket's date is left alone, whoever is put on it or taken off.
  *
+ * Nov 30, 2026, later (the audit of that day, faults 10 and 11): "had no date" is not "nothing
+ * kept". A Roof Care inspection is made with no date when its window is longer than a day, and
+ * such a ticket, taken off the board, kept the board day as if it had been due then. So a
+ * ticket that had NO date when it was put on is remembered too
+ * (`service_jobs.no_date_before_board`, 20261130600000_ticket_board_date_fixes.sql), and taken
+ * off it goes back to no date. Both kept values are written together and emptied together.
+ * They are also emptied when the ticket leaves Open and Scheduled (a trigger in that file):
+ * the kept date belonged to that visit, not to the ticket reopened months later.
+ *
  * Pure: the server functions that write a ticket's technician or date ask it
- * (service.functions.ts: assignServiceJob, saveServiceJob, claimServiceJob), and the board asks
- * `dateGivenBack` to say in words what taking a ticket off will do before it is done.
+ * (service.functions.ts: assignServiceJob, saveServiceJob, claimServiceJob, takeTechnicianOff),
+ * and the board asks `dateGivenBack` and `noDateGivenBack` to say in words what taking a ticket
+ * off will do before it is done.
  */
 
 /** The column, newer than the generated database types: read and written through loose casts. */
 export const DATE_BEFORE_BOARD = "date_before_board";
+/** Beside it: true when the ticket had no date when it was put on the board. Loose casts too. */
+export const NO_DATE_BEFORE_BOARD = "no_date_before_board";
 
 export interface BoardDateBefore {
   stage: string;
@@ -40,6 +52,8 @@ export interface BoardDateBefore {
   scheduled_date: string | null;
   /** The kept date. Only read when the technician is taken off. */
   date_before_board?: string | null | undefined;
+  /** It had no date when it was put on. Only read when the technician is taken off. */
+  no_date_before_board?: boolean | null | undefined;
 }
 export interface BoardDateAfter {
   technician_id: string | null;
@@ -48,8 +62,13 @@ export interface BoardDateAfter {
 export interface BoardDateWrite {
   /** The date to write: the one asked for, or the kept one given back. */
   scheduled_date: string | null;
-  /** The kept date to write. Left out: the column is not touched by this write. */
+  /** The kept date to write. Left out: neither kept column is touched by this write. */
   kept?: string | null;
+  /**
+   * Written with `kept`, never without it: true when the ticket is put on with no date of its
+   * own. Left out, the "had no date" mark is emptied with the kept date.
+   */
+  keptNoDate?: true;
 }
 
 const onBoardStage = (stage: string): boolean => stage === "open" || stage === "scheduled";
@@ -70,11 +89,20 @@ export function boardDateWrite(
   const is = !!after.technician_id;
   const dayChanged = date !== (before.scheduled_date ?? null);
   // Put on: the date it had is kept, whatever was kept before (nobody had it, so that is stale).
-  if (!was && is) return { scheduled_date: date, kept: before.scheduled_date ?? null };
+  // A ticket with no date keeps that it had none.
+  if (!was && is) {
+    const had = before.scheduled_date ?? null;
+    return had
+      ? { scheduled_date: date, kept: had }
+      : { scheduled_date: date, kept: null, keptNoDate: true };
+  }
   if (was && !is) {
     const kept = before.date_before_board ?? null;
-    if (!kept) return { scheduled_date: date };
-    // Another day named in the same step is the day: the kept date is done with either way.
+    // A kept date wins over the mark: the two are written together, so both set is a leftover.
+    const hadNone = !kept && before.no_date_before_board === true;
+    if (!kept && !hadNone) return { scheduled_date: date };
+    // Another day named in the same step is the day: what was kept is done with either way.
+    // Else it goes back: to the kept date, or to no date when it had none.
     return { scheduled_date: dayChanged ? date : kept, kept: null };
   }
   // Somebody had it and somebody has it: a date typed on the form is now its date.
@@ -92,4 +120,25 @@ export function dateGivenBack(before: BoardDateBefore, after: BoardDateAfter): s
   return w.scheduled_date && w.scheduled_date !== (after.scheduled_date ?? null)
     ? w.scheduled_date
     : null;
+}
+
+/**
+ * Does this move take the technician off a ticket that had no date when it was put on, so that
+ * it goes back to no date? The board then says "back to no date" where it would say a day.
+ * False when the move names no day itself: nothing is given back, it simply has none.
+ */
+export function noDateGivenBack(before: BoardDateBefore, after: BoardDateAfter): boolean {
+  if (!(after.scheduled_date ?? null)) return false;
+  return boardDateWrite(before, after).scheduled_date === null;
+}
+
+/**
+ * May this write leave the ticket with no date? Every ticket needs a date (ticket-date.ts), with
+ * one way round it: taking the technician off a ticket that has no date, or that had none when
+ * it was put on, writes no date, because none is taken away. Until this fix such a ticket
+ * could not be taken off on the board at all ("Pick a date").
+ */
+export function takeOffLeavesNoDate(before: BoardDateBefore, after: BoardDateAfter): boolean {
+  if (!onBoardStage(before.stage) || !before.technician_id || after.technician_id) return false;
+  return !(after.scheduled_date ?? null) && !(before.scheduled_date ?? null);
 }

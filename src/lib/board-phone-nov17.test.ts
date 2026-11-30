@@ -458,7 +458,9 @@ describe("the details pop-up", () => {
     expect(phone).toMatch(/\{mapQuery && \(\s*<Button[\s\S]*?href=\{mapsUrl\(mapQuery\)\}/);
   });
   it("Move saves only a real change with a day, through the same write as a drag", () => {
-    expect(phone).toContain("disabled={!changed || !date}");
+    // (Nov 30, 2026, the audit's fault 10: it read "disabled={!changed || !date}". A move still
+    // needs a day, but one: Nobody on a ticket that has no date: ticket-no-date-fix-nov30.test.ts.)
+    expect(phone).toContain("disabled={!changed || needsDay}");
     expect(phone).toContain(
       "props.onMove(j, { technician_id: tech || null, scheduled_date: date || null });",
     );

@@ -178,9 +178,20 @@ describe("5 and 6. the words say where the date goes", () => {
     );
   });
   it("the board draws the date given back at once, and says it once the save is done", () => {
-    expect(page).toContain("scheduled_date: dateGivenBack(j, a) ?? a.scheduled_date,");
-    expect(page).toContain("say: moveSummary(job.number, name, plan, dateGivenBack(job, plan)),");
-    expect(page).toContain('import { dateGivenBack } from "@/lib/ticket-board-date";');
+    // (Nov 30, 2026, later, the audit's fault 10: these three read "scheduled_date:
+    // dateGivenBack(j, a) ?? a.scheduled_date,", "say: moveSummary(job.number, name, plan,
+    // dateGivenBack(job, plan))," and an import of dateGivenBack alone. A ticket that had no
+    // date when it was put on now goes back to none, drawn and said the same way:
+    // ticket-no-date-fix-nov30.test.ts.)
+    expect(page).toContain(
+      "scheduled_date: noDateGivenBack(j, a) ? null : (dateGivenBack(j, a) ?? a.scheduled_date),",
+    );
+    expect(page).toContain(
+      "say: moveSummary( job.number, name, plan, dateGivenBack(job, plan), noDateGivenBack(job, plan), ),",
+    );
+    expect(page).toContain(
+      'import { dateGivenBack, noDateGivenBack } from "@/lib/ticket-board-date";',
+    );
   });
 });
 

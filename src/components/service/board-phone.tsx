@@ -83,6 +83,7 @@ import {
   isDayKey,
   mapsUrl,
   movableOnBoard,
+  moveNeedsDay,
   moveWords,
   moveWordsLine,
   parseDropKey,
@@ -821,6 +822,9 @@ function TicketPeek(props: {
         j.technician_name ?? (j.technician_id ? nameOf(j.technician_id) : null),
       )
     : null;
+  // A move needs a day, but one: Nobody on a ticket that has no date (Nov 30, 2026, the audit's
+  // fault 10; lib/board-phone.ts moveNeedsDay). It could not be taken off here at all.
+  const needsDay = moveNeedsDay(j, { technician_id: tech || null, scheduled_date: date || null });
   const putBack = () => {
     setTech(j.technician_id ?? "");
     setDate(j.scheduled_date ?? "");
@@ -944,7 +948,7 @@ function TicketPeek(props: {
                     );
                   })}
                 </div>
-                {!date && <p className="text-xs text-muted-foreground">Pick a day to save.</p>}
+                {needsDay && <p className="text-xs text-muted-foreground">Pick a day to save.</p>}
               </div>
               <div className="space-y-1">
                 <p className="text-sm font-medium leading-none" id="peek-tech-label">
@@ -1057,16 +1061,16 @@ function TicketPeek(props: {
                 className="h-auto min-h-[56px] min-w-0 flex-1 flex-col items-start justify-center gap-0 whitespace-normal px-3 py-1.5 text-left"
                 data-peek="save-move"
                 aria-label={words ? moveWordsLine(words) : "Pick a day to save"}
-                disabled={!changed || !date}
+                disabled={!changed || needsDay}
                 onClick={() => {
                   props.onMove(j, { technician_id: tech || null, scheduled_date: date || null });
                   props.onClose();
                 }}
               >
                 <span className="line-clamp-2 block w-full break-words text-[16px] font-semibold leading-tight">
-                  {!date ? "Pick a day to save" : (words?.main ?? "Save")}
+                  {needsDay ? "Pick a day to save" : (words?.main ?? "Save")}
                 </span>
-                {date && words && (
+                {!needsDay && words && (
                   <span className="line-clamp-2 block w-full break-words text-[13px] font-normal leading-tight opacity-90">
                     {words.sub}
                   </span>
