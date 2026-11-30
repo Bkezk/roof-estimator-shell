@@ -386,6 +386,43 @@ export const CARE_STARTED_WORDS =
 /** Said before the office says whose it is, so the press holds no surprise. */
 export const CARE_START_AT_MATCH =
   "The plan they picked is started as soon as you say whose this is, and their agreement is emailed to them.";
+
+// ── The price the page showed against today's (Nov 30; the audit of Nov 25, number 16) ──────
+//
+// Owner, Nov 30: "go on 16". A plan started from a request was saved at today's price for the
+// property, and nobody was told when that was not the price the page had shown the customer.
+// When the two differ the plan does not start by itself: the office sees both and picks one.
+
+/** Which price a plan from a request starts at, when the two differ. */
+export type CarePriceChoice = "shown" | "today";
+/** The two prices, in whole dollars a year. */
+export interface CarePriceAsk {
+  shown: number;
+  today: number;
+}
+/** Does the office have to pick? Only when the page showed a price and it is not today's. */
+export function carePriceAsk(
+  shown: number | null | undefined,
+  today: number | null | undefined,
+): CarePriceAsk | null {
+  if (shown == null || today == null) return null;
+  if (!Number.isFinite(shown) || !Number.isFinite(today) || !(shown > 0) || !(today > 0))
+    return null;
+  const s = Math.round(shown);
+  const t = Math.round(today);
+  return s === t ? null : { shown: s, today: t };
+}
+/** Over the two buttons. */
+export const carePriceAskWords = (a: CarePriceAsk): string =>
+  `The page showed them ${dollars(a.shown)} a year. Today's price at this property is ${dollars(a.today)} a year. Choose which price the plan starts at.`;
+export const carePriceShownButton = (a: CarePriceAsk): string =>
+  `Start at ${dollars(a.shown)}, the price they were shown`;
+export const carePriceTodayButton = (a: CarePriceAsk): string =>
+  `Start at ${dollars(a.today)}, today's price`;
+/** Under the two buttons: what the customer is told at each. */
+export const CARE_PRICE_CHOICE_NOTE =
+  "At the price they were shown, they are told nothing more. At today's price, their agreement email says the price is not the one on our page.";
+
 /** The first inspection of a plan started from a request: the usual choice. */
 export const CARE_START_FIRST_VISIT = "window" as const;
 

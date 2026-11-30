@@ -140,7 +140,10 @@ const request = (over: Record<string, unknown> = {}) => ({
   sqft: 26000,
   size_range: null,
   sqft_source: "typed",
-  shown_price: 205,
+  // Nov 30, 2026: the price the page showed is today's (it was 205 against 210). Since that
+  // day a request whose two prices differ asks the office which one the plan starts at
+  // (public-request-fixes-nov26.test.ts, at its foot).
+  shown_price: 210,
   quote: null,
   pay_method: "card",
   terms_version: ROOF_CARE_TERMS_VERSION,
@@ -283,7 +286,8 @@ describe("starting the plan from the request", () => {
       p_pay_method: "card",
       p_agreed_by: "Pat Smith",
       p_terms: ROOF_CARE_TERMS_VERSION,
-      // Today's price for that size, not the one the page showed that day.
+      // Today's price for that size. Nov 30, 2026: also the price the page showed; when the two
+      // differ nothing is signed until the office picks one.
       p_shown_price: 210,
       p_notes: "From the public Roof Care page, request R-4077.",
     });
@@ -352,7 +356,8 @@ describe("starting the plan from the request", () => {
     );
     // Nov 26, 2026: the same function still, now told which request it is for.
     expect(f).toContain("const plan = await signUpPlan( context, {");
-    expect(f).toContain("{ request_id: data.request_id }, );");
+    // Nov 30, 2026: and, when the two prices differ, the office's pick of one.
+    expect(f).toContain("{ request_id: data.request_id,");
   });
 });
 

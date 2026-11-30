@@ -264,6 +264,12 @@ export interface RoofCarePlan {
    * A card payment taken online (Nov 19, night): the day, the amount for those who see invoices
    * (null otherwise), and its reference. Null when there was none.
    */
+  /**
+   * Nov 30: a plan started from a public request whose price was not the one the page showed.
+   * Which price was picked, by whom. Null when the two were the same, and for a reader who does
+   * not see invoices.
+   */
+  page_price?: PlanPagePrice | null;
   card_paid?: {
     on: string;
     amount: number | null;
@@ -1738,6 +1744,38 @@ export function mapRoofSizeLine(m: MapRoofSize): string {
 
 /** A typed size this much smaller than the map's is not signed without a manager. */
 export const SIZE_SMALLER_LIMIT = 0.2;
+/** roof_care_plans.page_price (20261130200000): the price the public page showed, and the pick. */
+export interface PlanPagePrice {
+  shown: number;
+  today: number;
+  choice: "shown" | "today";
+  by_name: string;
+}
+/** Read the stored value; null for anything that is not a full record. */
+export function readPagePrice(v: unknown): PlanPagePrice | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const shown = Number(o["shown"]);
+  const today = Number(o["today"]);
+  const choice = o["choice"];
+  if (!(shown > 0) || !(today > 0) || (choice !== "shown" && choice !== "today")) return null;
+  return {
+    shown,
+    today,
+    choice,
+    by_name: typeof o["by_name"] === "string" ? o["by_name"].trim() : "",
+  };
+}
+/** One sentence for the plan's record; "" when the page's price was the plan's own. */
+export function pagePriceWords(p: { page_price?: PlanPagePrice | null }): string {
+  const x = p.page_price;
+  if (!x) return "";
+  const who = x.by_name ? ` by ${x.by_name}` : "";
+  return x.choice === "shown"
+    ? `The public page showed them ${wholeDollars(x.shown)} a year and the price that day was ${wholeDollars(x.today)}: started at the price they were shown${who}.`
+    : `The public page showed them ${wholeDollars(x.shown)} a year: started at that day's price, ${wholeDollars(x.today)}${who}, and their agreement email said so.`;
+}
+
 export type SizeCheck = "ok" | "smaller" | "unchecked";
 
 /** `mapSqft`: the size kept on the property (crm_sites.map_roof_sqft); null when none. */

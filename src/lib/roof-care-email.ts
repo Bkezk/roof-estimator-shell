@@ -59,6 +59,12 @@ export interface PlanEmailFacts {
    * payment link comes in an email of its own. It never holds the link: see AWAITS_CARD_WORDS.
    */
   awaits_card?: boolean;
+  /**
+   * Nov 30: the plan was started from a public request at that day's price, which was not the
+   * price our page had shown them (roof_care_plans.page_price, choice "today"). The agreement
+   * then says so in its second paragraph. Absent when the plan stands at the price they saw.
+   */
+  page_price?: { shown: number } | null;
 }
 
 /** In the agreement's plan card and its plain-text list. */
@@ -344,6 +350,22 @@ function planBlocks(f: PlanEmailFacts, terms: readonly string[] | undefined): Bl
  * The agreement: the plan, the price, what it includes, and the terms that were agreed to, word
  * for word. Null when the plan agreed to a set of terms that is not on file here.
  */
+/**
+ * The price is not the one our page showed them (Nov 30, owner: "go on 16"). Said plainly, with
+ * the softening he picked on Nov 25 for a price that went up: nothing has been charged, and
+ * they can cancel at no cost. A price that came out lower is said in one sentence.
+ */
+export function pagePriceLine(price: number, shown: number): string {
+  return Math.round(price) > Math.round(shown)
+    ? `The price of your plan is ${money0(price)} for the year, not the ${money0(shown)} our page showed when you signed up: we worked the price out again for your building when we set the plan up. ${SIZE_EMAIL_NOT_CHARGED}`
+    : `The price of your plan is ${money0(price)} for the year, less than the ${money0(shown)} our page showed when you signed up.`;
+}
+function pagePriceBlocks(f: PlanEmailFacts): Block[] {
+  const shown = f.page_price?.shown;
+  if (shown == null || !(shown > 0) || Math.round(shown) === Math.round(f.price)) return [];
+  return [{ kind: "p", text: pagePriceLine(f.price, shown) }];
+}
+
 export function agreementEmail(f: PlanEmailFacts): Email | null {
   const terms = TERMS_BY_VERSION[f.terms_version];
   if (!terms) return null;
@@ -355,6 +377,7 @@ export function agreementEmail(f: PlanEmailFacts): Email | null {
       kind: "p",
       text: `Thank you for choosing the ${name} plan for ${place(f)}. This is your copy of the agreement you signed on ${longDay(f.signed_on)}.`,
     },
+    ...pagePriceBlocks(f),
     { kind: "h", text: "Your plan" },
     {
       kind: "ul",

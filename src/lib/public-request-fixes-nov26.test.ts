@@ -113,7 +113,10 @@ const request = (over: Record<string, unknown> = {}) => ({
   sqft: 26000,
   size_range: null,
   sqft_source: "typed",
-  shown_price: 205,
+  // Nov 30, 2026: the price the page showed is today's (it was 205 against 210). Since that
+  // day a request whose two prices differ does not start by itself; the tests at the foot of
+  // this file are for that.
+  shown_price: 210,
   quote: null,
   pay_method: "card",
   terms_version: ROOF_CARE_TERMS_VERSION,
@@ -718,9 +721,8 @@ describe("18. a size from the public page is checked only when a map agrees with
     expect(fns).toContain(
       ': await sb.rpc("roof_care_sign_up_await_payment", { ...signing, ...(data.size_ok ? { p_size_ok: true } : {}), });',
     );
-    expect(fns).toContain(
-      "? await signFromRequest(sb, { p_request: from.request_id, ...signing })",
-    );
+    // Nov 30, 2026: the same call, now also told the office's pick of a price when it made one.
+    expect(fns).toContain("? await signFromRequest(sb, { p_request: from.request_id, ...signing,");
   });
   it("the plan says the map's own number beside a size it does not agree with", () => {
     const size = (unchecked: boolean, map_sqft: number | null) =>
@@ -958,5 +960,44 @@ describe("the migration", () => {
       run(handlePublicRequest, env, { id: REQUEST, status: "matched", site_id: SITE }, TECH),
     ).rejects.toThrow();
     expect(env.rpcCalls).toEqual([]);
+  });
+});
+
+// ── Nov 30, 2026: 16. The price the page showed is not today's ──────────────────────────────
+//
+// Owner: "go on 16". The request's own fixture now holds today's price; here it holds another.
+
+describe("16 (Nov 30). the price they were shown against today's", () => {
+  it("two different prices and no pick: both are answered, and nothing is signed", async () => {
+    const env = world({ req: request({ shown_price: 205 }) });
+    const out = await start(env, ASK);
+    expect(out).toEqual({ plan: null, tied: false, price: { shown: 205, today: 210 } });
+    expect(signUps(env)).toEqual([]);
+  });
+  it("with the pick the plan is signed, and the pick goes to the database with today's price", async () => {
+    for (const pick of ["shown", "today"] as const) {
+      const env = world({ req: request({ shown_price: 205 }) });
+      const out = await start(env, { ...ASK, price_choice: pick });
+      expect(out.tied, pick).toBe(true);
+      const [call] = signUps(env);
+      expect(call!.fn, pick).toBe("roof_care_sign_up_from_request");
+      expect(call!.args, pick).toMatchObject({ p_price_choice: pick, p_shown_price: 210 });
+    }
+  });
+  it("the same price: nothing is asked, and no pick is sent even when one came with the press", async () => {
+    const env = world();
+    const out = await start(env, { ...ASK, price_choice: "shown" });
+    expect(out.tied).toBe(true);
+    expect(signUps(env)[0]!.args).not.toHaveProperty("p_price_choice");
+  });
+  it("a pick that is neither word never reaches the plan: the server takes the two words only", () => {
+    // The tests here call past the server's own check of what it is sent, so this reads it.
+    // The database refuses any other word too (the live trial in the day's record).
+    const fns = flat(read("src/lib/roof-care-plan.functions.ts"));
+    const at = fns.indexOf("export const startPlanFromRequest = createServerFn");
+    expect(at).toBeGreaterThan(-1);
+    expect(fns.slice(at, at + 900)).toContain(
+      'price_choice: z.enum(["shown", "today"]).optional()',
+    );
   });
 });

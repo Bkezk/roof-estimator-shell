@@ -28,7 +28,12 @@ import {
   type Email,
   type PlanEmailFacts,
 } from "@/lib/roof-care-email";
-import { asPayMethod, FIRST_VISIT_CHOICES, type FirstVisit } from "@/lib/roof-care-plan";
+import {
+  asPayMethod,
+  FIRST_VISIT_CHOICES,
+  readPagePrice,
+  type FirstVisit,
+} from "@/lib/roof-care-plan";
 import { asPlanKey } from "@/lib/roof-care-plan";
 import { localYmd, TASK_TZ } from "@/lib/tasks";
 import { plusDays } from "@/lib/working-days";
@@ -139,6 +144,36 @@ export async function dispatchPlanEmails(
   const { stripeConfigured } = await import("@/lib/roof-care-checkout.server");
   const cardOnline = stripeConfigured();
 
+  // Nov 30: plans started from a public request at that day's price, which was not the price
+  // the page had shown (page_price, newer than the generated types, so read loose). A read
+  // that fails leaves the sentence out and nothing else.
+  const pageShown = new Map<string, number>();
+  try {
+    const loose = admin as unknown as {
+      from: (t: string) => {
+        select: (c: string) => {
+          in: (
+            c: string,
+            v: string[],
+          ) => Promise<{ data: { id: string; page_price: unknown }[] | null; error: unknown }>;
+        };
+      };
+    };
+    const { data: rows } = await loose
+      .from("roof_care_plans")
+      .select("id, page_price")
+      .in(
+        "id",
+        due.map((p) => p.id),
+      );
+    for (const r of rows ?? []) {
+      const page = readPagePrice(r.page_price);
+      if (page?.choice === "today") pageShown.set(r.id, page.shown);
+    }
+  } catch (e) {
+    console.error("Roof Care plan email: the page's price was not read —", e);
+  }
+
   for (const p of due) {
     const plan = asPlanKey(p.plan);
     const to = (p.customer_email ?? "").trim();
@@ -165,6 +200,7 @@ export async function dispatchPlanEmails(
       company: companyName,
       contact,
       awaits_card: cardOnline && p.pay_method === "card" && p.status === "awaiting_payment",
+      ...(pageShown.has(p.id) ? { page_price: { shown: pageShown.get(p.id)! } } : {}),
     };
 
     if (!p.agreement_sent_at && p.status !== "ended" && p.signed_on >= since) {

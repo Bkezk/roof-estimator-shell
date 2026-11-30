@@ -40,12 +40,16 @@ import {
   CARE_OPEN_SIGN_UP,
   CARE_REQUEST_SEARCH,
   CARE_SIGNED_NOT_READ,
+  CARE_PRICE_CHOICE_NOTE,
   CARE_START_AT_MATCH,
   CARE_START_BUTTON,
   CARE_START_HERE_BUTTON,
   CARE_START_OTHER_ADDRESS,
   CARE_STARTED_WORDS,
   carePrefill,
+  carePriceAskWords,
+  carePriceShownButton,
+  carePriceTodayButton,
   careShownWords,
   careStartsItself,
   customQuoteWhy,
@@ -58,6 +62,8 @@ import {
   requestStep,
   requestStepWords,
   requestStripTitle,
+  type CarePriceAsk,
+  type CarePriceChoice,
   type PublicMatch,
   type PublicRequestRow,
 } from "@/lib/public-requests";
@@ -223,21 +229,40 @@ export function OpportunityRequestStrip({
   const startFn = useServerFn(startPlanFromRequest);
   const [startWhy, setStartWhy] = useState<string | null>(null);
   const [addressAsked, setAddressAsked] = useState(false);
+  // Nov 30 (the audit's number 16): the price the page showed them is not today's price for
+  // this property. Nothing is signed: the box shows both, and a press picks one.
+  const [priceAsk, setPriceAsk] = useState<{
+    ask: CarePriceAsk;
+    siteId: string;
+    addressOk?: boolean;
+  } | null>(null);
   const start = useMutation({
     // `addressOk`: the office looked at both addresses and pressed "Start the plan at this
     // property". Without it the server starts a plan only at the building they typed.
-    mutationFn: (at: { siteId: string; addressOk?: boolean }) => {
+    // `priceChoice`: the office's pick between the price they were shown and today's.
+    mutationFn: (at: { siteId: string; addressOk?: boolean; priceChoice?: CarePriceChoice }) => {
       if (!r) throw new Error("The request was not read. Reload the page and try again.");
       return startFn({
         data: {
           request_id: r.id,
           site_id: at.siteId,
           ...(at.addressOk ? { address_ok: true } : {}),
+          ...(at.priceChoice ? { price_choice: at.priceChoice } : {}),
         },
       });
     },
-    onSuccess: (made) => {
+    onSuccess: (made, at) => {
       setStartWhy(null);
+      // The two prices differ and no pick came with the press: nothing was signed. Asked here.
+      if (made.price) {
+        setPriceAsk({
+          ask: made.price,
+          siteId: at.siteId,
+          ...(at.addressOk ? { addressOk: true } : {}),
+        });
+        return;
+      }
+      setPriceAsk(null);
       void qc.invalidateQueries({ queryKey: opportunityRequestKey(opp.id) });
       void qc.invalidateQueries({ queryKey: ["roof-care-plans"] });
       void qc.invalidateQueries({ queryKey: ["owner-attention"] });
@@ -499,8 +524,51 @@ export function OpportunityRequestStrip({
               <p className="text-amber-800 dark:text-amber-300">{CARE_ADDRESS_DIFFERS}</p>
             </div>
           )}
+          {/* Nov 30: the price they were shown is not today's. Both are said, and the plan
+              starts at the one that is pressed. */}
+          {auto.ok && !startWhy && priceAsk && (
+            <div
+              className="space-y-2 rounded-lg border border-amber-500/60 bg-background p-3 text-sm"
+              data-request-prices
+            >
+              <p className="font-medium text-amber-800 dark:text-amber-300">
+                {carePriceAskWords(priceAsk.ask)}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  disabled={start.isPending}
+                  data-action="request-start-price-shown"
+                  onClick={() =>
+                    start.mutate({
+                      siteId: priceAsk.siteId,
+                      ...(priceAsk.addressOk ? { addressOk: true } : {}),
+                      priceChoice: "shown",
+                    })
+                  }
+                >
+                  {carePriceShownButton(priceAsk.ask)}
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={start.isPending}
+                  data-action="request-start-price-today"
+                  onClick={() =>
+                    start.mutate({
+                      siteId: priceAsk.siteId,
+                      ...(priceAsk.addressOk ? { addressOk: true } : {}),
+                      priceChoice: "today",
+                    })
+                  }
+                >
+                  {carePriceTodayButton(priceAsk.ask)}
+                </Button>
+                {start.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              </div>
+              <p className="text-xs text-muted-foreground">{CARE_PRICE_CHOICE_NOTE}</p>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
-            {auto.ok && !startWhy && (
+            {auto.ok && !startWhy && !priceAsk && (
               <Button
                 disabled={start.isPending}
                 onClick={() => start.mutate({ siteId: opp.site_id!, addressOk: !sameAddress })}

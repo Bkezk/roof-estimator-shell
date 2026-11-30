@@ -175,6 +175,7 @@ import {
   planEmailLines,
   planName,
   planNumberLabel,
+  pagePriceWords,
   planSizeWords,
   pushPreview,
   REFUND_BAD_AMOUNT,
@@ -901,6 +902,8 @@ export function RoofCareCard({
           ? ` Paid. The plan year starts ${longDay(active.starts_on)}.`
           : ` Paid, and started ${longDay(active.starts_on)}.`
         : ""}
+      {/* Nov 30: the price the public page showed, when it was not the plan's own. */}
+      {pagePriceWords(active) ? ` ${pagePriceWords(active)}` : ""}
     </p>
   ) : null;
   // What still needs somebody stays in sight; what is settled goes under Plan details.
@@ -2543,6 +2546,7 @@ function AwaitingPayment({
         <p className="text-muted-foreground">
           Signed {longDay(plan.signed_on)} by {plan.agreed_by}
           {plan.sold_by_name ? `, signed up by ${plan.sold_by_name}` : ""}. {AWAITING_PAYMENT_NOTE}
+          {pagePriceWords(plan) ? ` ${pagePriceWords(plan)}` : ""}
         </p>
       )}
       {office && decided && (

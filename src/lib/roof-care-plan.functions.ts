@@ -49,6 +49,7 @@ import {
   readFieldPlans,
   readPriceAnswer,
   readSizeChange,
+  readPagePrice,
   readSizeChanges,
   SIZE_CORRECT_MANAGERS,
   sizeOwed,
@@ -83,6 +84,7 @@ import {
   type PriceEstimate,
   type RefundWorked,
   type RenewalOffer,
+  type PlanPagePrice,
   type PlanSizeChange,
   type RoofCarePlan,
   type ShownPrice,
@@ -99,10 +101,13 @@ import {
   REQUEST_SAY_WHO_FIRST,
   carePrefill,
   carePrefillNote,
+  carePriceAsk,
   careStartsItself,
   requestBuilding,
   sameBuilding,
   siteBuilding,
+  type CarePriceAsk,
+  type CarePriceChoice,
 } from "@/lib/public-requests";
 import { NOT_PLACED_LINE, placedRoughly } from "@/lib/roof-care-locate";
 import { PLAN_KEYS } from "@/lib/roof-care-price";
@@ -528,6 +533,8 @@ export async function plansOfSites(
   const settled = new Map<string, { paidPrice: number | null; refunds: SizeRefund[] }>();
   // Nov 26: a plan year paid online from a bank account, not by card (roof_care_plans.paid_by_bank).
   const byBank = new Set<string>();
+  // Nov 30: the price the public page showed, when it was not the plan's (page_price).
+  const pagePrices = new Map<string, PlanPagePrice>();
   {
     const loose = sb as unknown as {
       from: (t: string) => {
@@ -543,6 +550,7 @@ export async function plansOfSites(
                   size_paid_price?: unknown;
                   size_refunds?: unknown;
                   paid_by_bank?: unknown;
+                  page_price?: unknown;
                 }[]
               | null;
             error: unknown;
@@ -552,7 +560,7 @@ export async function plansOfSites(
     };
     const { data: rows } = await loose
       .from("roof_care_plans")
-      .select("id, size_changes, size_paid_price, size_refunds, paid_by_bank")
+      .select("id, size_changes, size_paid_price, size_refunds, paid_by_bank, page_price")
       .in(
         "id",
         plans.map((p) => p.id),
@@ -560,6 +568,8 @@ export async function plansOfSites(
     for (const r of rows ?? []) {
       changes.set(r.id, readSizeChanges(r.size_changes));
       if (r.paid_by_bank === true) byBank.add(r.id);
+      const page = readPagePrice(r.page_price);
+      if (page) pagePrices.set(r.id, page);
       const paid = r.size_paid_price == null ? null : Number(r.size_paid_price);
       settled.set(r.id, {
         paidPrice: paid != null && Number.isFinite(paid) ? paid : null,
@@ -744,6 +754,8 @@ export async function plansOfSites(
       storm_included: ownStormCount(p.storm_included, benefits?.[plan].storm),
       no_access: opts.noAccess ? (noAccessOf.get(p.id) ?? []) : null,
       forecast_sent_on: p.forecast_sent_on ?? null,
+      // Dollars: for those who see invoices only, as every other amount on the plan.
+      page_price: money ? (pagePrices.get(p.id) ?? null) : null,
       card_paid: p.card_paid_on
         ? {
             on: p.card_paid_on,
@@ -858,7 +870,7 @@ async function signUpPlan(
    * points the request at it in one step, refuses a request that already has its plan, and
    * marks a size the map does not agree with "not checked" (roof_care_sign_up_from_request).
    */
-  from?: { request_id: string },
+  from?: { request_id: string; price_choice?: CarePriceChoice },
 ): Promise<RoofCarePlan> {
   {
     const p = await signedIn(context);
@@ -908,7 +920,12 @@ async function signUpPlan(
       p_shown_price: data.shown_price,
     };
     const { data: planId, error } = from
-      ? await signFromRequest(sb, { p_request: from.request_id, ...signing })
+      ? await signFromRequest(sb, {
+          p_request: from.request_id,
+          ...signing,
+          // Nov 30: only when the office picked a price, so a page that did not ask sends none.
+          ...(from.price_choice ? { p_price_choice: from.price_choice } : {}),
+        })
       : await sb.rpc("roof_care_sign_up_await_payment", {
           ...signing,
           ...(data.size_ok ? { p_size_ok: true } : {}),
@@ -998,6 +1015,11 @@ export interface StartedFromRequest {
   tied: boolean;
   /** True when the plan is signed and the page could not read it back. */
   unread?: boolean;
+  /**
+   * Nov 30: nothing was signed. The price the page showed them is not today's price for this
+   * property, and the office picks which one the plan starts at.
+   */
+  price?: CarePriceAsk;
 }
 
 /**
@@ -1021,6 +1043,9 @@ export const startPlanFromRequest = createServerFn({ method: "POST" })
         // Nov 26: the office looked at both addresses and pressed "Start the plan at this
         // property". Without it a plan starts only at the building the request names.
         address_ok: z.boolean().optional(),
+        // Nov 30 (the audit's number 16): the office's pick when the price the page showed is
+        // not today's. Without it, and with two different prices, nothing is signed.
+        price_choice: z.enum(["shown", "today"]).optional(),
       })
       .parse(d),
   )
@@ -1079,6 +1104,11 @@ export const startPlanFromRequest = createServerFn({ method: "POST" })
     const answer = readPriceAnswer(priced);
     const now = answer.ready ? answer.plans.find((o) => o.plan === ask.plan) : undefined;
     if (!now) throw new Error(CARE_START_NO_PRICE);
+    // Nov 30 (owner: "go on 16"): the price the page showed them against today's. When the two
+    // differ the plan does not start by itself: both are answered, and the office picks one.
+    // The database asks the same question again and signs nothing without the pick.
+    const priceAsk = carePriceAsk(ask.shown_price, now.price);
+    if (priceAsk && !data.price_choice) return { plan: null, tied: false, price: priceAsk };
     // Signed and pointed at by the request in one step of the database, so the opportunity
     // turns Won by itself the day the plan is paid (Nov 23) and no second press signs again.
     try {
@@ -1096,7 +1126,10 @@ export const startPlanFromRequest = createServerFn({ method: "POST" })
           terms_agreed: true,
           shown_price: now.price,
         },
-        { request_id: data.request_id },
+        {
+          request_id: data.request_id,
+          ...(priceAsk && data.price_choice ? { price_choice: data.price_choice } : {}),
+        },
       );
       return { plan, tied: true };
     } catch (e) {

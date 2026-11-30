@@ -48,7 +48,10 @@ describe("a size from the public page is always confirmed by a manager", () => {
           "create or replace function public.roof_care_sign_up_from_request(",
         ),
       );
-    expect(writers.at(-1)).toBe(NEW);
+    // The same day's second file (20261130200000) writes it again with the price pick added
+    // and the size rule kept: request-price-choice-nov30.test.ts checks that one.
+    expect(writers).toContain(NEW);
+    expect(writers.indexOf(NEW)).toBeGreaterThan(writers.indexOf(OLD));
     expect(writers).toContain(OLD);
   });
   it("a plan started from a request is never checked by itself, whatever the map says", () => {

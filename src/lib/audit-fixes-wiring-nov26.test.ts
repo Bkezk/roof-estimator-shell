@@ -60,8 +60,9 @@ describe("open card payment pages are closed when the amount or the plan changes
 
 describe("how a plan year was paid online", () => {
   it("the plan's row says when it was from a bank account", () => {
+    // Nov 30, 2026: the same read now also brings the price the public page showed.
     expect(server).toContain(
-      '.select("id, size_changes, size_paid_price, size_refunds, paid_by_bank")',
+      '.select("id, size_changes, size_paid_price, size_refunds, paid_by_bank, page_price")',
     );
     expect(server).toContain("if (r.paid_by_bank === true) byBank.add(r.id);");
     expect(server).toContain("bank: byBank.has(p.id),");
