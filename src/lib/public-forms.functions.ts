@@ -315,7 +315,7 @@ export function sampleQuote(ask: PublicQuoteAsk): PublicQuote {
             plan: "guard",
             name: "Roof Guard",
             price: 3333,
-            benefits: { allowance: 1333, leak_calls: 2, storm: 1 },
+            benefits: { allowance: 1333, leak_calls: 0, storm: 1 },
           },
         ];
   const plans: PublicPlanOffer[] = base.map((o) => ({ ...o, ...spread(o.price) }));

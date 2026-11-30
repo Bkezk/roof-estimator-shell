@@ -7,6 +7,9 @@
  * "Roof Care" names one plan and all three together, so the old line did not say which. None of
  * these pass on the code before.
  */
+// Nov 30, 2026 (owner's marked-up sheet): the drains and scuppers are "cleared", Roof Watch
+// gives "a recommended list of repairs", Roof Care has no "Priority scheduling" line, and Roof
+// Guard has no leak response line while its leak calls are 0. The words pinned below follow.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -45,14 +48,14 @@ describe("the plan invoice says what the plan includes", () => {
     const w = words("care", { benefits: NUMBERS });
     expect(w).not.toContain("Everything in");
     expect(w).toContain("- 2 inspections a year, spring and fall");
-    expect(w).toContain("- Drains and scuppers cleaned at both inspections");
+    expect(w).toContain("- Drains and scuppers cleared at both inspections");
   });
   it("the plan's own numbers are in it when they are handed in", () => {
     expect(words("care", { benefits: NUMBERS })).toContain(
       "- $321 of minor repairs included each year",
     );
     const guard = words("guard", { benefits: NUMBERS });
-    expect(guard).toContain("with no trip charge on 2 calls a year");
+    expect(guard).toContain("No trip charge on 2 leak calls a year");
     expect(guard).toContain("- 1 storm inspection a year, after a major storm**");
   });
   it("without the numbers the lines say it without a number, and nothing is made up", () => {

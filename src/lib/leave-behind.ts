@@ -45,10 +45,7 @@ export interface SheetPlan {
  * third of a sheet of paper is narrower than a phone. Nothing is added and no number changes.
  */
 export function sheetLineText(line: string): string {
-  let s = line
-    .replace(/, spring and fall$/, "")
-    .replace(/ after each one$/, "")
-    .replace(", with no trip charge", ", no trip charge");
+  let s = line.replace(/, spring and fall$/, "").replace(/ after each one$/, "");
   // "A photo report …" reads "Photo report …", as on the flyer.
   if (/^A [a-z]/.test(s)) s = s.charAt(2).toUpperCase() + s.slice(3);
   return s;
@@ -57,11 +54,11 @@ export function sheetLineText(line: string): string {
 /** The words the flyer sets in bold at the start of a line. Longest first. */
 const BOLD_LEADS: readonly RegExp[] = [
   /^\d+ inspections?/,
-  /^Drains and scuppers cleaned/,
+  /^Drains and scuppers cleared/,
   /^Gutters cleaned/,
   /^\$[\d,]+ of minor repairs/,
   /^Minor repairs/,
-  /^Next-business-day leak response/,
+  /^No trip charge/,
   /^\d+ storm inspections?/,
   /^Storm inspection/,
 ];

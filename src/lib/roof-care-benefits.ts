@@ -12,6 +12,12 @@
  * minor repairs each year, the leak calls with no trip charge, the storm inspections) are not
  * written here: they come from the plan settings (roof_care_benefits() in the database) for a
  * plan on offer, and from the plan's own record for a plan that was signed.
+ *
+ * Nov 30, 2026, the owner's marked-up sheet: Roof Watch gives "a recommended list of repairs"
+ * (no quote for each item); Roof Care's drains and scuppers are "cleared", and its "Priority
+ * scheduling on leak calls" is gone; Roof Guard's "Next-business-day leak response, no trip
+ * charge on 2 calls a year" is gone. The leak calls' number on the Roof Care Setup page is 0
+ * since that day. Typed above 0 again, the plan's own line says so and nothing more.
  */
 import { longDay } from "@/lib/followup-rules";
 import { CLEANING_LABEL, cleaningTally } from "@/lib/roof-care-cleaning";
@@ -78,9 +84,9 @@ export const SIGN_UP_LEAD =
 
 /** One line under each plan's name. */
 export const PLAN_PITCH: Record<PlanKey, string> = {
-  watch: "We find the problems and tell you what they cost to fix.",
+  watch: "We find the problems and give you a recommended list of repairs.",
   care: "We clear the drains and fix the small things on the spot.",
-  guard: "Full coverage, with fast response when something goes wrong.",
+  guard: "Our fullest plan: gutters cleaned, more repairs included and a storm inspection.",
 };
 /** The plan the sheet recommends. */
 export const PLAN_RECOMMENDED: PlanKey = "care";
@@ -101,22 +107,19 @@ export function planIncludes(plan: PlanKey, n: PlanBenefitNumbers | null): strin
     return [
       `${VISITS_PER_YEAR} inspections a year, spring and fall`,
       "A photo report with a condition grade after each one",
-      "A repair list with a quote for each item",
+      "A recommended list of repairs",
       "Inspection records kept for your warranty",
     ];
   if (plan === "care")
     return [
       `Everything in ${PLAN_NAMES.watch}`,
-      "Drains and scuppers cleaned at both inspections",
+      "Drains and scuppers cleared at both inspections",
       repairs,
-      "Priority scheduling on leak calls",
     ];
   const out = [`Everything in ${PLAN_NAMES.care}`, "Gutters cleaned at both inspections*", repairs];
-  out.push(
-    n && n.leak_calls > 0
-      ? `Next-business-day leak response, with no trip charge on ${plural(n.leak_calls, "call", "calls")} a year`
-      : "Next-business-day leak response",
-  );
+  // Only when the setup gives leak calls a number again: 0 since Nov 30, 2026.
+  if (n && n.leak_calls > 0)
+    out.push(`No trip charge on ${plural(n.leak_calls, "leak call", "leak calls")} a year`);
   if (!n || n.storm > 0)
     out.push(
       `${n ? plural(n.storm, "storm inspection", "storm inspections") : "A storm inspection"} a year, after a major storm†`,

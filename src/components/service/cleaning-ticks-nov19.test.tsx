@@ -1,3 +1,6 @@
+// Nov 30, 2026 (owner's marked-up sheet): the drains and scuppers are "cleared", Roof Watch
+// gives "a recommended list of repairs", Roof Care has no "Priority scheduling" line, and Roof
+// Guard has no leak response line while its leak calls are 0. The words pinned below follow.
 // @vitest-environment node
 /**
  * The cleaning a Roof Care plan includes, asked on its inspection (owner, Nov 19: "go" on "a
@@ -139,7 +142,7 @@ describe("the Checklist step and Complete wait for the answers", () => {
       unread: false,
     });
     expect(cleaningGaps(gate(visit("guard")), false).gaps).toEqual([
-      "Not answered: Were the drains and scuppers cleaned?",
+      "Not answered: Were the drains and scuppers cleared?",
       "Not answered: Were the gutters cleaned?",
     ]);
     expect(cleaningGaps(answered, false)).toEqual({ gaps: [], unread: false });
@@ -274,7 +277,7 @@ describe("on the screen", () => {
   it("Roof Guard: both questions, each with a Yes and a No a thumb can hit", () => {
     const html = draw(visit("guard"));
     expect(html).toContain("Included in the Roof Guard plan at this inspection");
-    expect(html).toContain("Were the drains and scuppers cleaned?");
+    expect(html).toContain("Were the drains and scuppers cleared?");
     expect(html).toContain("Were the gutters cleaned?");
     expect(html.match(/data-cleaning-yes/g)).toHaveLength(2);
     expect(html.match(/data-cleaning-no/g)).toHaveLength(2);
@@ -286,7 +289,7 @@ describe("on the screen", () => {
   });
   it("Roof Care: the drains only", () => {
     const html = draw(visit("care"));
-    expect(html).toContain("Were the drains and scuppers cleaned?");
+    expect(html).toContain("Were the drains and scuppers cleared?");
     expect(html).not.toContain("Were the gutters cleaned?");
   });
   it("a saved No shows its reason box with the reason, and the answers show as picked", () => {

@@ -133,7 +133,7 @@ export const VARIABLE_DEFS: VariableDef[] = [
     "careplan.cleaning",
     "Roof Care Plan Cleaning",
     "Ticket",
-    "Drains and scuppers cleaned: Yes · Gutters cleaned: Yes",
+    "Drains and scuppers cleared: Yes · Gutters cleaned: Yes",
     ["ticket"],
   ),
   // People.

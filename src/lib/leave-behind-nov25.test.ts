@@ -8,6 +8,9 @@
  *
  * Every number here is made up and matches no plan's price or allowance.
  */
+// Nov 30, 2026 (owner's marked-up sheet): the drains and scuppers are "cleared", Roof Watch
+// gives "a recommended list of repairs", Roof Care has no "Priority scheduling" line, and Roof
+// Guard has no leak response line while its leak calls are 0. The words pinned below follow.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createElement } from "react";
@@ -92,9 +95,9 @@ describe("the plans' lines on the sheet are the public page's own", () => {
     expect(sheetLineText("A photo report with a condition grade after each one")).toBe(
       "Photo report with a condition grade",
     );
-    expect(
-      sheetLineText("Next-business-day leak response, with no trip charge on 3 calls a year"),
-    ).toBe("Next-business-day leak response, no trip charge on 3 calls a year");
+    expect(sheetLineText("No trip charge on 3 leak calls a year")).toBe(
+      "No trip charge on 3 leak calls a year",
+    );
     // A line it has no rule for is printed as it is.
     expect(sheetLineText("Yearly roof budget forecast")).toBe("Yearly roof budget forecast");
     expect(sheetLineText("Anything the plans say next year")).toBe(
@@ -139,7 +142,7 @@ describe("the plans' lines on the sheet are the public page's own", () => {
         .join(" | ");
     expect(text(NUMBERS)).toContain("$321 of minor repairs included each year");
     expect(text(NUMBERS)).toContain("$777 of minor repairs included each year");
-    expect(text(NUMBERS)).toContain("no trip charge on 3 calls a year");
+    expect(text(NUMBERS)).toContain("No trip charge on 3 leak calls a year");
     expect(text(NUMBERS)).toContain("2 storm inspections");
     // Not read yet: said without a number, never with a made-up one.
     expect(text(null)).not.toContain("$");

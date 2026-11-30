@@ -961,3 +961,20 @@ What is behind them is in `docs/qa/public-forms-2026-11-21.md`. In short:
 
 Not proven until it is published: a real request from a phone through to the office's list, the
 notice, and a printed code scanned off paper.
+
+## Nov 30, 2026: what the plans include, changed at the owner's word
+
+He marked up the Roof Care Plans sheet by hand. Everything earlier in this page that names these
+lines is history; this is what the plans say now. Record:
+`docs/qa/roof-care-plans-reworded-2026-11-30.md`.
+
+- **Roof Watch**: a recommended list of repairs, with no quote for each item.
+- **Roof Care**: drains and scuppers are cleared, not cleaned. No priority scheduling on leak
+  calls.
+- **Roof Guard**: no next-business-day leak response and no leak calls with no trip charge. Its
+  gutters are still cleaned. The storm inspection, the minor repairs and the budget forecast are
+  as they were.
+- The number of free leak calls is still a box on the Roof Care Setup page and is 0. The
+  price counts two drives fewer for Roof Guard. With the box above 0 again the plan says "No trip
+  charge on N leak calls a year" and the trips are counted as before.
+- The terms are unchanged (version `2026-11-24.2`).

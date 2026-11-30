@@ -6,6 +6,9 @@
  * Before this the answers, and who gave them, were visible only by opening the technician's
  * workflow on that ticket.
  */
+// Nov 30, 2026 (owner's marked-up sheet): the drains and scuppers are "cleared", Roof Watch
+// gives "a recommended list of repairs", Roof Care has no "Priority scheduling" line, and Roof
+// Guard has no leak response line while its leak calls are 0. The words pinned below follow.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -26,7 +29,7 @@ describe("the cleaning answers, in words", () => {
         at: "2027-06-20T15:00:00Z",
       }),
     ).toEqual([
-      "Drains and scuppers cleaned: Yes",
+      "Drains and scuppers cleared: Yes",
       "Gutters cleaned: No: No lift on site",
       "Answered by Tyler M on Sun, Jun 20",
     ]);
@@ -41,12 +44,12 @@ describe("the cleaning answers, in words", () => {
         by_name: null,
         at: null,
       }),
-    ).toEqual(["Drains and scuppers cleaned: Not answered", "Gutters cleaned: Not answered"]);
+    ).toEqual(["Drains and scuppers cleared: Not answered", "Gutters cleaned: Not answered"]);
   });
   it("only what the plan asks: one line for Roof Care, none for Roof Watch or a storm inspection", () => {
     const a = { drains: true, gutters: null, note: null, by_name: "Sam R", at: null };
     expect(cleaningSummary({ ...a, asked: cleaningAsked("care", "visit2") })).toEqual([
-      "Drains and scuppers cleaned: Yes",
+      "Drains and scuppers cleared: Yes",
       "Answered by Sam R",
     ]);
     expect(cleaningSummary({ ...a, asked: cleaningAsked("watch", "visit1") })).toEqual([]);

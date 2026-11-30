@@ -8,6 +8,9 @@
  * findings are split into and how they read are pinned to what they were before this report
  * was added. The second is the new report. Names and notes here are made up.
  */
+// Nov 30, 2026 (owner's marked-up sheet): the drains and scuppers are "cleared", Roof Watch
+// gives "a recommended list of repairs", Roof Care has no "Priority scheduling" line, and Roof
+// Guard has no leak response line while its leak calls are 0. The words pinned below follow.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -256,7 +259,7 @@ describe("the Care plan report's template", () => {
     const vars = {
       "property.name": "Sample Hall",
       "careplan.plan": "Roof Care plan, inspection 1 of 2",
-      "careplan.cleaning": "Drains and scuppers cleaned: Yes",
+      "careplan.cleaning": "Drains and scuppers cleared: Yes",
       "company.name": "Sample Customer",
       "inspection.date": "November 20, 2026",
       "inspection.technician": "Sam Sample",
@@ -266,7 +269,7 @@ describe("the Care plan report's template", () => {
       "property.address2": "Sampleton, KY 40000",
     };
     expect(richToText((cover[2] as { text: RichDoc }).text, vars)).toBe(
-      "Sample Hall\nRoof Care Plan Report\nRoof Care plan, inspection 1 of 2\nDrains and scuppers cleaned: Yes",
+      "Sample Hall\nRoof Care Plan Report\nRoof Care plan, inspection 1 of 2\nDrains and scuppers cleared: Yes",
     );
     expect(richToText((cover[5] as { text: RichDoc }).text, vars)).toBe(
       "Customer: Sample Customer\nProperty Inspected: November 20, 2026\nInspected By: Sam Sample\nSummary: 1 issue · 3 OK · 1 N/A\nProperty Grade: B\n\n1 Sample St\nSampleton, KY 40000",
@@ -467,13 +470,13 @@ describe("what the cover says of a Roof Care plan's inspection", () => {
   });
   it("the cleaning the plan includes, answered yes or no, read as it is kept", () => {
     expect(carePlanLines(visit("care", "visit1", true, null)).cleaning).toBe(
-      "Drains and scuppers cleaned: Yes",
+      "Drains and scuppers cleared: Yes",
     );
     expect(carePlanLines(visit("guard", "visit2", true, false, "needs a lift")).cleaning).toBe(
-      "Drains and scuppers cleaned: Yes · Gutters cleaned: No: needs a lift",
+      "Drains and scuppers cleared: Yes · Gutters cleaned: No: needs a lift",
     );
     expect(carePlanLines(visit("guard", "visit1", null, null)).cleaning).toBe(
-      "Drains and scuppers cleaned: Not answered · Gutters cleaned: Not answered",
+      "Drains and scuppers cleared: Not answered · Gutters cleaned: Not answered",
     );
     // Nothing is asked of Roof Watch, or at a storm inspection: no line.
     expect(carePlanLines(visit("watch", "visit1", null, null)).cleaning).toBe("");
@@ -489,7 +492,7 @@ describe("what the cover says of a Roof Care plan's inspection", () => {
       source({ carePlan: carePlanLines(visit("care", "visit1", true, null)) }),
     );
     expect(on["careplan.plan"]).toBe("Roof Care plan, inspection 1 of 2");
-    expect(on["careplan.cleaning"]).toBe("Drains and scuppers cleaned: Yes");
+    expect(on["careplan.cleaning"]).toBe("Drains and scuppers cleared: Yes");
     const off = resolveVariables(source());
     expect(off["careplan.plan"]).toBe("");
     expect(off["careplan.cleaning"]).toBe("");

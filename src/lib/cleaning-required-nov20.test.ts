@@ -9,6 +9,9 @@
  * the database refuses (trigger service_jobs_cleaning_rule), the two server functions refuse
  * before they touch a clock, and "Complete anyway" is not offered while a question is open.
  */
+// Nov 30, 2026 (owner's marked-up sheet): the drains and scuppers are "cleared", Roof Watch
+// gives "a recommended list of repairs", Roof Care has no "Priority scheduling" line, and Roof
+// Guard has no leak response line while its leak calls are 0. The words pinned below follow.
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
@@ -62,7 +65,7 @@ const VISIT = "55555555-5555-4555-8555-555555555555";
 const PLAN = "66666666-6666-4666-8666-666666666666";
 
 const BOTH =
-  "Not answered yet: Were the drains and scuppers cleaned? Were the gutters cleaned? This is a Roof Care plan inspection. Press Open ticket, answer Yes or No in the Checklist step, then finish the ticket.";
+  "Not answered yet: Were the drains and scuppers cleared? Were the gutters cleaned? This is a Roof Care plan inspection. Press Open ticket, answer Yes or No in the Checklist step, then finish the ticket.";
 
 const profiles: Row[] = [
   { id: TECH, role: "user", access: ["service"], technician: true, full_name: "Ted", email: "t@x" },
@@ -170,7 +173,7 @@ describe("the rule", () => {
     // Roof Care is asked the drains only; Roof Watch and a storm inspection nothing.
     expect(
       cleaningRefusalOf(cleaning({ plan: "care", asked: cleaningAsked("care", "visit2") })),
-    ).toBe(`Not answered yet: Were the drains and scuppers cleaned? ${CLEANING_REQUIRED_TAIL}`);
+    ).toBe(`Not answered yet: Were the drains and scuppers cleared? ${CLEANING_REQUIRED_TAIL}`);
     expect(
       cleaningRefusalOf(cleaning({ plan: "watch", asked: cleaningAsked("watch", "visit1") })),
     ).toBeNull();
@@ -311,7 +314,7 @@ describe("the workflow's Complete dialog", () => {
   });
   it("the open questions are still listed, with where to answer", () => {
     expect(cleaningGaps(asked(["drains", "gutters"]), false).gaps).toEqual([
-      "Not answered: Were the drains and scuppers cleaned?",
+      "Not answered: Were the drains and scuppers cleared?",
       "Not answered: Were the gutters cleaned?",
     ]);
     expect(CLEANING_REQUIRED_NOTE).toContain("Checklist step");
@@ -365,8 +368,15 @@ describe("where it is enforced", () => {
     // The sentence the server says, built from the same parts.
     const said = one.match(/raise exception '(Not answered yet:% [^']+)', v_open;/)?.[1];
     expect(said).toBeTruthy();
-    const drains = one.match(/v_open := v_open \|\| '( Were the drains[^']+)'/)?.[1] ?? "";
-    const gutters = one.match(/v_open := v_open \|\| '( Were the gutters[^']+)'/)?.[1] ?? "";
+    // Nov 30, 2026: the drains' question says "cleared" since the owner's marked-up sheet. The
+    // function was replaced with that one word changed (20261130800000), so the questions are
+    // read from there; the trigger and the rest are still the first file's.
+    const now = read("supabase/migrations/20261130800000_drains_cleared_wording.sql").replace(
+      /\s+/g,
+      " ",
+    );
+    const drains = now.match(/v_open := v_open \|\| '( Were the drains[^']+)'/)?.[1] ?? "";
+    const gutters = now.match(/v_open := v_open \|\| '( Were the gutters[^']+)'/)?.[1] ?? "";
     expect(said!.replace("%", drains + gutters)).toBe(BOTH);
     // What each plan is asked, as roof_care_set_cleaning has it.
     expect(one).toContain("if v.kind = 'storm' then return new; end if;");

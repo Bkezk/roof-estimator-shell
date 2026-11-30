@@ -16,11 +16,11 @@ import type { PlanKey } from "@/lib/roof-care-price";
 export type CleaningKey = "drains" | "gutters";
 export const CLEANING_KEYS: readonly CleaningKey[] = ["drains", "gutters"];
 export const CLEANING_LABEL: Record<CleaningKey, string> = {
-  drains: "Drains and scuppers cleaned",
+  drains: "Drains and scuppers cleared",
   gutters: "Gutters cleaned",
 };
 export const CLEANING_QUESTION: Record<CleaningKey, string> = {
-  drains: "Were the drains and scuppers cleaned?",
+  drains: "Were the drains and scuppers cleared?",
   gutters: "Were the gutters cleaned?",
 };
 export const CLEANING_WHY_LABEL = "Why it was not cleaned";

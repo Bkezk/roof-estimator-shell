@@ -17,6 +17,9 @@
  *
  * THE NUMBERS HERE ARE MADE UP: the real allowances and prices are not in the repository.
  */
+// Nov 30, 2026 (owner's marked-up sheet): the drains and scuppers are "cleared", Roof Watch
+// gives "a recommended list of repairs", Roof Care has no "Priority scheduling" line, and Roof
+// Guard has no leak response line while its leak calls are 0. The words pinned below follow.
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -92,13 +95,11 @@ describe("what each plan includes, as the customer reads it", () => {
     );
     const guard = planIncludes("guard", NUMBERS.guard);
     expect(guard).toContain("$730 of minor repairs included each year");
-    expect(guard).toContain(
-      "Next-business-day leak response, with no trip charge on 3 calls a year",
-    );
+    expect(guard).toContain("No trip charge on 3 leak calls a year");
     expect(guard).toContain("2 storm inspections a year, after a major storm†");
     expect(planIncludes("guard", { allowance: 730, leak_calls: 1, storm: 1 })).toEqual(
       expect.arrayContaining([
-        "Next-business-day leak response, with no trip charge on 1 call a year",
+        "No trip charge on 1 leak call a year",
         "1 storm inspection a year, after a major storm†",
       ]),
     );
@@ -124,7 +125,7 @@ describe("what each plan includes, as the customer reads it", () => {
     expect(all.filter((l) => /minor repairs/i.test(l))).toEqual([
       "$730 of minor repairs included each year",
     ]);
-    expect(all).toContain("Drains and scuppers cleaned at both inspections");
+    expect(all).toContain("Drains and scuppers cleared at both inspections");
     expect(all).toContain("A photo report with a condition grade after each one");
   });
   it("the sign-up reads as the customer's own screen", () => {
@@ -251,7 +252,7 @@ describe("one plan to a property, and what it has given", () => {
     // tally. roof-care-go-aheads-nov19.test.ts.)
     expect(rows.map((r) => `${r.label}: ${r.words}`)).toEqual([
       "Inspections: 1 of 2 done",
-      "Drains and scuppers cleaned: Done at 0 of 2 inspections",
+      "Drains and scuppers cleared: Done at 0 of 2 inspections",
       "Gutters cleaned: Done at 0 of 2 inspections",
       "Minor repairs: $120 of $730 used, $610 left",
       "Leak calls with no trip charge: 1 of 3 used",
@@ -503,7 +504,7 @@ describe("sending them", () => {
     expect(m.to).toBe("pat@example.com");
     expect(m.subject).toBe("Your JBK Test Roofing Roof Guard plan agreement (RC-1234)");
     expect(m.text).toContain("$730 of minor repairs included each year");
-    expect(m.text).toContain("no trip charge on 3 calls a year");
+    expect(m.text).toContain("No trip charge on 3 leak calls a year");
     expect(env.tables["roof_care_plans"]![0]!["agreement_sent_at"]).toBe(NOW.toISOString());
     // The next run sends nothing more.
     await dispatchPlanEmails(env.db as never, {}, NOW, send);
