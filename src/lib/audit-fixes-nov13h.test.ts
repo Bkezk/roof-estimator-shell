@@ -262,8 +262,10 @@ describe("4. Undo on a bid's status takes the opportunity back", () => {
     expect(fns).toContain(
       'data.undo && data.status === "draft" ? await undoOpportunityFromBid(context, bid.id) : null;',
     );
+    // Nov 30, 2026: the same answer now also carries `opportunity_kept` (a bid marked Won or
+    // Lost leaves a Roof Care request's opportunity where it is), so the line is one of three.
     expect(fns).toContain(
-      'return { ...bid, opportunity_back_to: back?.action === "updated" ? (back.to ?? null) : null };',
+      'return { ...bid, opportunity_back_to: back?.action === "updated" ? (back.to ?? null) : null, ...(await keptByBid(synced)), };',
     );
     // The Bids page's plain change to Draft sends no undo: its rule (nothing moves back) stands.
     expect(flat("src/routes/bids.tsx")).not.toContain("undo: true");

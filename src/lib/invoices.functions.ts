@@ -32,12 +32,17 @@ import { canAccess, managesTickets, seesInvoices } from "@/lib/access";
 import { invoiceFileStem, invoiceLabel, nextInvoiceNumber } from "@/lib/invoice-numbering";
 import { poIdOfLine } from "@/lib/invoice-po-lines";
 import {
+  bankPendingAsk,
   clearsPayment,
   hasPayment,
+  INVOICE_CHANGED_RELOAD,
   paidStatusFor,
   planHoldsInvoice,
+  staleInvoiceProblem,
   type InvoicePlan,
+  type ShownPayment,
 } from "@/lib/invoice-payment";
+import { bankPendingNow } from "@/lib/roof-care-checkout";
 import { siteAddressLine } from "@/lib/crm.functions";
 import { accountBillTo, billToFor, vendorBillProblem } from "@/lib/vendors";
 import { toBase64 } from "@/lib/webpush";
@@ -1043,7 +1048,8 @@ async function invoicePlanRef(
     job_label: plan.plan_number != null ? planNumberLabel(plan.plan_number) : invoiceLabel(inv),
     account_id: plan.account_id,
     readable: true,
-    plan: { site_id: plan.site_id },
+    // Nov 30, 2026 (the audit's 5): the page says when a bank payment is on its way.
+    plan: { site_id: plan.site_id, bank_pending_at: await planBankPendingAt(sb, plan.id) },
   };
 }
 
@@ -1667,7 +1673,55 @@ async function planOfInvoice(
   } catch {
     size_invoice = false;
   }
-  return { ...data, size_invoice };
+  return { ...data, size_invoice, bank_pending_at: await planBankPendingAt(sb, planId) };
+}
+
+/**
+ * When a payment from the customer's bank account started for this plan, while it is still on
+ * its way (Nov 30, 2026, the audit's 5); null when none is, or it could not be read. The
+ * column is newer than the generated types, so it is read loose. A stamp too old to wait for
+ * (bankPendingNow) is no longer "on its way".
+ */
+async function planBankPendingAt(
+  sb: SupabaseClient<Database>,
+  planId: string,
+): Promise<string | null> {
+  try {
+    const loose = sb as unknown as {
+      from: (t: string) => {
+        select: (c: string) => {
+          eq: (c: string, v: string) => Promise<{ data: { bank_pending_at?: unknown }[] | null }>;
+        };
+      };
+    };
+    const { data: rows } = await loose
+      .from("roof_care_plans")
+      .select("bank_pending_at")
+      .eq("id", planId);
+    const at = rows?.[0]?.bank_pending_at;
+    return typeof at === "string" && bankPendingNow(at) ? at : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What happened to an invoice since a screen read it, in a sentence, or null when nothing did
+ * (Nov 30, 2026, the audit's 4; staleInvoiceProblem). The method and the day are read here,
+ * only when they are needed for the sentence.
+ */
+async function invoiceChangedSince(
+  sb: SupabaseClient<Database>,
+  id: string,
+  shown: ShownPayment | null,
+): Promise<string | null> {
+  if (!shown) return null;
+  const { data: now } = await sb
+    .from("invoices")
+    .select("status, paid_amount, paid_on, paid_method")
+    .eq("id", id)
+    .maybeSingle();
+  return now ? staleInvoiceProblem(shown, now) : null;
 }
 
 /**
@@ -1685,6 +1739,14 @@ export const markInvoicePaid = createServerFn({ method: "POST" })
         amount: z.number().finite().min(0),
         method: z.string().trim().max(40).nullable().optional(),
         ref: z.string().trim().max(80).nullable().optional(),
+        // Nov 30, 2026 (the audit's 4): what the screen showed when the button was pressed.
+        // A payment is not written over an invoice that was paid, or changed, since then. A
+        // screen from before sends neither and is taken as before.
+        shown_status: z.string().trim().max(20).optional(),
+        shown_paid_amount: z.number().finite().nullable().optional(),
+        // Nov 30, 2026 (the audit's 5): "yes" to the question asked while a payment from the
+        // customer's bank account is on its way for this invoice's Roof Care plan.
+        confirm_bank_pending: z.boolean().optional(),
       })
       .parse(d),
   )
@@ -1701,6 +1763,15 @@ export const markInvoicePaid = createServerFn({ method: "POST" })
     if (rErr) throw new Error(rErr.message);
     if (!cur || cur.status === "void") throw new Error("Invoice not found, or void");
     if (cur.status === "draft") throw new Error("Finalize the invoice first");
+    // Nov 30, 2026 (the audit's 4): the screen is behind the invoice. The customer paid on the
+    // card page, or somebody else recorded a payment, while this page was open. Refused in a
+    // sentence that says what happened, and nothing is written over it.
+    const shown: ShownPayment | null =
+      data.shown_status != null
+        ? { status: data.shown_status, paid_amount: data.shown_paid_amount }
+        : null;
+    if (staleInvoiceProblem(shown, cur))
+      throw new Error((await invoiceChangedSince(sb, cur.id, shown)) ?? INVOICE_CHANGED_RELOAD);
     // Paid means paid in full (owner, Nov 9): a smaller amount is recorded and the invoice stays
     // Final with the balance due (invoice-payment.ts).
     // A $0 amount takes the payment off (owner, Nov 10): the day, the method and the reference
@@ -1708,11 +1779,25 @@ export const markInvoicePaid = createServerFn({ method: "POST" })
     const off = clearsPayment(cur.total, data.amount);
     // A Roof Care plan's payment is not taken off or lowered while the plan runs on it, nor
     // while a refund worked from it stands (Nov 20): said here, and refused by the database.
-    const held = planHoldsInvoice(await planOfInvoice(sb, cur.roof_care_plan_id, cur.id), cur, {
+    const plan = await planOfInvoice(sb, cur.roof_care_plan_id, cur.id);
+    const held = planHoldsInvoice(plan, cur, {
       status: off ? "final" : paidStatusFor(cur.total, data.amount),
       paid_amount: off ? 0 : data.amount,
     });
     if (held) throw new Error(held);
+    // Nov 30, 2026 (the audit's 5): a payment from the customer's bank account is on its way
+    // for this plan. A second payment recorded now starts the plan, and the bank payment has to
+    // be sent back when it clears. Not refused, asked: the answer is the question, and the
+    // payment is taken once the person says yes. Taking a payment off is never held by this,
+    // nor is the invoice of a size difference, which the bank payment does not pay.
+    if (
+      !off &&
+      cur.status !== "paid" &&
+      !data.confirm_bank_pending &&
+      plan?.bank_pending_at &&
+      !plan.size_invoice
+    )
+      throw new Error(bankPendingAsk(plan.bank_pending_at));
     const { data: inv, error } = await sb
       .from("invoices")
       .update(
@@ -1735,10 +1820,19 @@ export const markInvoicePaid = createServerFn({ method: "POST" })
             },
       )
       .eq("id", data.id)
-      .in("status", ["final", "paid"])
+      // Nov 30, 2026: written only over the status that was read a moment ago (Final or Paid),
+      // so a card payment that lands between the read and this write is not written over.
+      .eq("status", cur.status)
       .select("*")
       .maybeSingle();
     if (error) throw new Error(error.message);
+    if (!inv) {
+      const changed = await invoiceChangedSince(sb, data.id, {
+        status: cur.status,
+        paid_amount: Number(cur.paid_amount ?? 0),
+      });
+      if (changed) throw new Error(changed);
+    }
     if (!inv) throw new Error("Invoice not found, or void");
     // Nov 30 (owner: "fix 4"): a payment recorded on a Roof Care plan's invoice, or taken off
     // it, changes what the plan owes. A card payment page still open for the old amount is

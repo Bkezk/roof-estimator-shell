@@ -18,6 +18,16 @@ export function refreshOpportunity(qc: QueryClient, id: string) {
   void qc.invalidateQueries({ queryKey: ["followups"] });
 }
 
+/**
+ * A bid marked Won or Lost left its opportunity where it is (Nov 30, 2026, the audit's 14a):
+ * the opportunity came from a Roof Care request and turns Won when its plan is paid. The
+ * server hands the sentence back with the saved bid; every page that saves a bid's status says
+ * it here, as a plain notice and for long enough to read. Nothing is said for any other save.
+ */
+export function sayOpportunityKept(res: { opportunity_kept?: string | undefined } | null | void) {
+  if (res?.opportunity_kept) toast.info(res.opportunity_kept, { duration: 15_000 });
+}
+
 export function sayOpportunityMove(
   res: OpportunityMoved,
   o: {

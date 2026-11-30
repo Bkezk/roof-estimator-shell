@@ -6,6 +6,7 @@
  * balance due, so Open money is what is still owed and Paid money is what came in. Pure; the
  * server (invoices.functions.ts markInvoicePaid), the editor and the list read it.
  */
+import { monthDay } from "@/lib/followup-rules";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const num = (v: number | string | null | undefined) => Number(v ?? 0) || 0;
@@ -80,6 +81,11 @@ export interface InvoicePlan {
    * not the plan year's own (Nov 26). The plan does not run on its payment.
    */
   size_invoice?: boolean;
+  /**
+   * Set while a payment from the customer's bank account is on its way for this plan
+   * (roof_care_plans.bank_pending_at; Nov 30, 2026). Absent when it could not be read.
+   */
+  bank_pending_at?: string | null;
 }
 
 const planLabel = (n: number | null) => `RC-${n ?? ""}`;
@@ -123,3 +129,102 @@ export function planHoldsInvoice(
   }
   return null;
 }
+
+// ── A screen left open while the invoice was paid (Nov 30, 2026, the audit's 4) ──────────────
+//
+// Mark paid and Edit payment are one call, so the server took a payment on an invoice that was
+// already paid. The office had a plan's invoice open as Final; the customer paid on the card
+// page; Mark paid with a check, pressed on the screen that still said Final, wrote Check over
+// the card payment and nobody was told. Two payments, one record. The screen now sends what it
+// showed, and a payment is not written over a row that no longer matches it. It is the rule for
+// every invoice, not only a plan's: the stale screen is the fault.
+
+/** What the screen showed when Mark paid or Edit payment was pressed. */
+export interface ShownPayment {
+  status?: string | null | undefined;
+  paid_amount?: number | null | undefined;
+}
+
+/** The invoice as it is stored now. */
+export interface StoredPayment {
+  status: string;
+  paid_amount: number | string | null;
+  paid_on?: string | null;
+  paid_method?: string | null;
+}
+
+export const INVOICE_CHANGED_RELOAD =
+  "This invoice changed while this page was open. Reload the page to see it.";
+/** Is this refusal one of the "while this page was open" sentences? The page then reads again. */
+export const isStaleInvoiceRefusal = (message: string | null | undefined): boolean =>
+  !!message && message.includes("while this page was open");
+
+/** " by card", " by check", " by ACH"; "" when no method is on record, or it says nothing. */
+const byMethod = (method: string | null | undefined): string => {
+  const m = (method ?? "").trim();
+  if (!m || m.toLowerCase() === "other") return "";
+  return ` by ${/^[A-Z]{2,}$/.test(m) ? m : m.toLowerCase()}`;
+};
+const onDay = (ymd: string | null | undefined): string =>
+  ymd && /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? ` on ${monthDay(ymd)}` : "";
+
+/**
+ * Why a payment is not recorded from this screen, or null when the screen is up to date. A
+ * screen from before Nov 30 sends nothing (`shown` null, or no status): it is taken as before.
+ * The sentence names what happened, from the stored row: the method and the day.
+ */
+export function staleInvoiceProblem(
+  shown: ShownPayment | null | undefined,
+  stored: StoredPayment,
+): string | null {
+  if (!shown || shown.status == null) return null;
+  const was = num(shown.paid_amount);
+  const now = num(stored.paid_amount);
+  const sameMoney = shown.paid_amount == null || Math.round(was * 100) === Math.round(now * 100);
+  if (shown.status === stored.status && sameMoney) return null;
+  const how = `${byMethod(stored.paid_method)}${onDay(stored.paid_on)}`;
+  if (stored.status === "paid" && shown.status !== "paid")
+    return `This invoice was paid${how} while this page was open. Reload the page to see it.`;
+  if (stored.status !== "void" && now > was + 0.005)
+    return `A payment of $${usd(now)}${how} was recorded on this invoice while this page was open. Reload the page to see it.`;
+  return INVOICE_CHANGED_RELOAD;
+}
+
+// ── Mark paid while a bank payment is on its way (Nov 30, 2026, the audit's 5) ───────────────
+//
+// A payment from the customer's bank account takes a few business days to clear. A check
+// marked paid on the plan's invoice in that time starts the plan, and when the bank payment
+// then clears it has to be sent back. A size correction is refused in that state; Mark paid
+// said nothing. It is not refused: the office may well hold a check. It is asked first.
+
+const BANK_ASK_HEAD = "A bank payment for this plan is on its way";
+const BANK_ASK_TAIL = "Record this payment as well?";
+
+/** "… since Nov 28." from roof_care_plans.bank_pending_at, the office's own day. */
+function sinceDay(at: string | null | undefined): string {
+  const t = at ? Date.parse(at) : NaN;
+  if (!Number.isFinite(t)) return "";
+  const ymd = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(t));
+  return ` since ${monthDay(ymd)}`;
+}
+
+/** The one line the invoice page shows while it is on its way. */
+export const bankPendingLine = (at: string | null | undefined): string =>
+  `${BANK_ASK_HEAD}${sinceDay(at)}.`;
+
+/** The question the server answers Mark paid with, until the person says yes. */
+export const bankPendingAsk = (at: string | null | undefined): string =>
+  `${bankPendingLine(at)} ${BANK_ASK_TAIL}`;
+
+/** Is this refusal the question above? The screen then asks it and sends the answer. */
+export const isBankPendingAsk = (message: string | null | undefined): boolean =>
+  !!message && message.includes(BANK_ASK_HEAD) && message.trim().endsWith(BANK_ASK_TAIL);
+
+/** The question out of a refusal, without whatever the transport put in front of it. */
+export const bankPendingAskIn = (message: string): string =>
+  message.slice(message.indexOf(BANK_ASK_HEAD)).trim();

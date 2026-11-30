@@ -233,8 +233,10 @@ describe("(c) a Roof Care request's opportunity is never marked Won by a link", 
       message: `Repair #7071 is linked to this opportunity. ${LINK_CARE_NOT_WON}`,
       moved: false,
     });
+    // Nov 30, 2026 (the audit's 14b): the sentence now also says what to do when no plan is
+    // coming, which until then nothing said.
     expect(LINK_CARE_NOT_WON).toBe(
-      "The opportunity was not marked Won: it came from a Roof Care request and turns Won when its plan is paid.",
+      "The opportunity was not marked Won: it came from a Roof Care request and turns Won when its plan is paid. If they are not taking a plan, mark the opportunity Won by hand.",
     );
     expect(env.tables["service_jobs"]![0]!["from_opportunity_id"]).toBe(OPP);
     expect(env.tables["crm_opportunities"]![0]!["status"]).toBe("quoted");

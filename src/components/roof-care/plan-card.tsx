@@ -61,6 +61,14 @@ import {
 import { handlePublicRequest, publicCarePrefill } from "@/lib/public-requests.functions";
 import { roofCareCheckoutReady, startPlanCheckout } from "@/lib/roof-care-checkout.functions";
 import { PAY_HELD_SIZE, SIGNED_PAY_BY_LINK, SIGNED_SIZE_FIRST } from "@/lib/roof-care-pay-link";
+import { emailPlanNewPrice } from "@/lib/roof-care-pay-link.functions";
+import {
+  PRICE_TOLD_BUTTON,
+  PRICE_TOLD_BY_MANAGER,
+  priceNotToldWords,
+  priceToldDone,
+  priceToldNote,
+} from "@/lib/roof-care-price-told";
 import { PlanPayLinkBox } from "@/components/roof-care/pay-link";
 import { MeasureRoofDialog } from "@/components/roof-care/measure-roof";
 import {
@@ -68,6 +76,7 @@ import {
   measuredBesideConfirm,
   measuredIntoBox,
   measuredNote,
+  noteForSave,
 } from "@/lib/roof-care-measure";
 import { cleaningAsked, cleaningSummary, roofCareCleaningKey } from "@/lib/roof-care-cleaning";
 import { markRoofCareForecast, roofCareCleaning } from "@/lib/roof-care-cleaning.functions";
@@ -164,6 +173,7 @@ import {
   type PlanSizeBalance,
   sizeCorrectEmailLabel,
   sizeOfferWords,
+  sizeSavedNotTold,
   sizeSavedWords,
   anyPlanWaits,
   plansJustPaid,
@@ -1913,6 +1923,9 @@ function CorrectSizeDialog({
     onSuccess: setOffer,
     onError: (e) => toast.error(errText(e), { duration: 20_000 }),
   });
+  // Nov 30, 2026: the measure's own sentence names a size. When another size was typed over
+  // it, that sentence is not saved with the size it does not name (noteForSave).
+  const savedNote = noteForSave(note, sqft);
   const save = useMutation({
     mutationFn: () =>
       saveFn({
@@ -1920,19 +1933,19 @@ function CorrectSizeDialog({
           plan_id: plan.id,
           sqft: sqft!,
           shown_price: shown!.to_price,
-          ...(note.trim() ? { note: note.trim() } : {}),
+          ...(savedNote ? { note: savedNote } : {}),
           ...(emailIt && to ? { email: true } : {}),
         },
       }),
     onSuccess: (r) => {
       refresh();
-      // Something is left for the office: an email that did not go, an invoice not made, or
-      // a refund to send.
+      // Something is left for the office: an email that did not go, an invoice not made, a
+      // refund to send, or (Nov 30, 2026) a new price the customer has not been told.
       const owed = r.change.paid ? (r.change.owed ?? 0) : 0;
       const invoiceMissing = r.change.paid ? owed > 0 && !r.invoice_made : !r.invoice_made;
-      if (r.email_reason || invoiceMissing || owed < 0)
-        toast.warning(sizeSavedWords(r), { duration: 30_000 });
-      else toast.success(sizeSavedWords(r), { duration: 15_000 });
+      if (r.email_reason || invoiceMissing || owed < 0 || sizeSavedNotTold(r))
+        toast.warning(sizeSavedWords(r, !!to), { duration: 30_000 });
+      else toast.success(sizeSavedWords(r, !!to), { duration: 15_000 });
       onClose();
     },
     onError: (e) => {
@@ -2558,8 +2571,15 @@ function AwaitingPayment({
                 through the QR page, or wants to pay later from their own phone). Shown whenever
                 the plan pays by card: before card payment is set up the box says so.
                 Nov 26: the office's alone. A technician keeps the card page on a ticket. */}
-            {readsPlanTables(profile) && <PlanPayLinkBox planId={plan.id} />}
+            {readsPlanTables(profile) && (
+              <PlanPayLinkBox planId={plan.id} priceChangedOn={plan.size?.untold?.on ?? null} />
+            )}
           </div>
+        )}
+        {/* Nov 30, 2026: a corrected size changed the price and the customer has not been
+            emailed it. It waits for somebody, so it is never folded away. */}
+        {office && plan.size?.untold && (
+          <PriceNotToldLine siteId={siteId} plan={plan} manager={manager} />
         )}
         {money &&
           (inv ? (
@@ -2690,6 +2710,71 @@ function AwaitingPayment({
           >
             {renewalOf ? "Cancel the renewal" : "End plan"}
           </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * "The price changed with the roof size … and pat@example.com has not been emailed the new
+ * price", with the one button that sends it (Nov 30, 2026, the audit's 3). The box that emails
+ * the customer at the correction starts unticked, so this is where the softer "Your roof
+ * measurement" email is sent from afterwards. A manager or an admin, as the correction itself.
+ * The server works out what to say from the plan's own record; a second press sends nothing.
+ */
+function PriceNotToldLine({
+  siteId,
+  plan,
+  manager,
+}: {
+  siteId: string;
+  plan: RoofCarePlan;
+  manager: boolean;
+}) {
+  const qc = useQueryClient();
+  const refresh = useRefresh(siteId);
+  const fn = useServerFn(emailPlanNewPrice);
+  const again = () => {
+    refresh();
+    void qc.invalidateQueries({ queryKey: ["roof-care-pay-link", plan.id] });
+  };
+  const send = useMutation({
+    mutationFn: () => fn({ data: { plan_id: plan.id } }),
+    onSuccess: (r) => {
+      again();
+      toast.success(priceToldDone(r.to, r.with_link), { duration: 15_000 });
+    },
+    onError: (e) => {
+      toast.error(errText(e), { duration: 20_000 });
+      // It may have gone from another screen a moment ago: the plan is read again.
+      again();
+    },
+  });
+  const untold = plan.size?.untold;
+  if (!untold) return null;
+  const to = plan.email?.to ?? null;
+  return (
+    <div className="space-y-1" data-price-not-told={to ? "email" : "no-address"}>
+      <p className="font-medium text-amber-800 dark:text-amber-300">
+        {priceNotToldWords(untold, to, longDay)}
+        {!manager && to ? ` ${PRICE_TOLD_BY_MANAGER}` : ""}
+      </p>
+      {manager && to && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-8 text-xs"
+            disabled={send.isPending}
+            onClick={() => send.mutate()}
+            data-action="roof-care-email-new-price"
+          >
+            {send.isPending && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+            {PRICE_TOLD_BUTTON}
+          </Button>
+          <span className="text-muted-foreground">{priceToldNote(plan.pay_method === "card")}</span>
         </div>
       )}
     </div>

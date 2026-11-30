@@ -113,8 +113,12 @@ import {
 } from "@/lib/invoice-totals";
 import {
   balanceDue,
+  bankPendingAskIn,
+  bankPendingLine,
   clearsPayment,
   hasPayment,
+  isBankPendingAsk,
+  isStaleInvoiceRefusal,
   overpaidBy,
   partlyPaid,
 } from "@/lib/invoice-payment";
@@ -2514,8 +2518,17 @@ function FinalInvoice({
     },
     onError: (e) => toast.error(`Could not send the invoice: ${errText(e)}`),
   });
+  // Nov 30, 2026: the server's question while a bank payment is on its way for this invoice's
+  // Roof Care plan. Shown in the payment window; the next press answers yes.
+  const [bankAsk, setBankAsk] = useState<string | null>(null);
   const paid = useMutation({
-    mutationFn: (v: { paid_on: string; amount: number; method: string; ref: string }) =>
+    mutationFn: (v: {
+      paid_on: string;
+      amount: number;
+      method: string;
+      ref: string;
+      confirmBank?: boolean;
+    }) =>
       paidFn({
         data: {
           id: inv.id,
@@ -2523,9 +2536,15 @@ function FinalInvoice({
           amount: v.amount,
           method: v.method || null,
           ref: v.ref.trim() || null,
+          // Nov 30, 2026: what this screen shows. The server refuses when the invoice was paid
+          // or changed since (the customer paid by card while this page was open).
+          shown_status: inv.status,
+          shown_paid_amount: Number(inv.paid_amount ?? 0),
+          ...(v.confirmBank ? { confirm_bank_pending: true } : {}),
         },
       }),
     onSuccess: (r) => {
+      setBankAsk(null);
       setDialog(null);
       ctx.applied(r, { stage: r.ticket_closed });
       // Owner, Oct 5: a manager closes the ticket by hand (its stage); paid no longer does.
@@ -2539,7 +2558,22 @@ function FinalInvoice({
             : `Payment of ${money(r.invoice.paid_amount)} recorded on invoice #${invoiceLabel(r.invoice)}; balance due ${money(balanceDue(r.invoice))}, so it stays Final`,
       );
     },
-    onError: (e) => toast.error(`Could not mark the invoice paid: ${errText(e)}`),
+    onError: (e) => {
+      const said = errText(e);
+      // A bank payment is on its way: not a failure, a question. The window asks it.
+      if (isBankPendingAsk(said)) {
+        setBankAsk(bankPendingAskIn(said));
+        return;
+      }
+      toast.error(`Could not mark the invoice paid: ${said}`, { duration: 20_000 });
+      // The invoice was paid or changed while this page was open: the page reads it again, so
+      // what is on the screen is what is on file.
+      if (isStaleInvoiceRefusal(said)) {
+        setBankAsk(null);
+        setDialog(null);
+        ctx.refresh();
+      }
+    },
   });
   const voidMut = useMutation({
     mutationFn: () => voidFn({ data: { id: inv.id } }),
@@ -2613,6 +2647,17 @@ function FinalInvoice({
         <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
           This invoice is final with a payment recorded, so it can't be edited or voided. A
           correction goes through Sage.
+        </p>
+      )}
+      {/* Nov 30, 2026: money from the customer's bank account is on its way for this plan. Said
+          here, so a check is not marked paid on top of it without anybody knowing. */}
+      {status === "final" && bid?.plan?.bank_pending_at && (
+        <p
+          role="status"
+          data-note="bank-pending"
+          className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+        >
+          {bankPendingLine(bid.plan.bank_pending_at)}
         </p>
       )}
       {status === "paid" && (
@@ -2785,8 +2830,12 @@ function FinalInvoice({
         <PaidDialog
           inv={inv}
           busy={paid.isPending}
-          onClose={() => setDialog(null)}
-          onSave={(v) => paid.mutate(v)}
+          bankAsk={bankAsk}
+          onClose={() => {
+            setBankAsk(null);
+            setDialog(null);
+          }}
+          onSave={(v) => paid.mutate({ ...v, ...(bankAsk ? { confirmBank: true } : {}) })}
         />
       )}
       <AlertDialog
@@ -3190,6 +3239,11 @@ function SendDialog(props: {
 function PaidDialog(props: {
   inv: InvoiceRow;
   busy: boolean;
+  /**
+   * The server's question while a bank payment is on its way for the plan (Nov 30, 2026):
+   * "… Record this payment as well?". The next press of the button is the yes.
+   */
+  bankAsk?: string | null;
   onClose: () => void;
   onSave: (v: { paid_on: string; amount: number; method: string; ref: string }) => void;
 }) {
@@ -3326,6 +3380,15 @@ function PaidDialog(props: {
             that is right, press “Record it anyway”.
           </p>
         )}
+        {props.bankAsk && (
+          <p
+            role="alert"
+            data-note="bank-pending-ask"
+            className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+          >
+            {props.bankAsk} If so, press “Record it as well”.
+          </p>
+        )}
         <DialogFooter className="gap-2">
           <Button variant="outline" disabled={props.busy} onClick={props.onClose}>
             Cancel
@@ -3338,11 +3401,13 @@ function PaidDialog(props: {
             )}
             {overAsked && over > 0
               ? "Record it anyway"
-              : takesOff
-                ? "Take the payment off"
-                : again
-                  ? "Save payment"
-                  : "Mark paid"}
+              : props.bankAsk && !takesOff
+                ? "Record it as well"
+                : takesOff
+                  ? "Take the payment off"
+                  : again
+                    ? "Save payment"
+                    : "Mark paid"}
           </Button>
         </DialogFooter>
       </DialogContent>

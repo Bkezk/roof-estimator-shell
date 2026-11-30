@@ -72,6 +72,7 @@ import {
   listAssigneeOptions,
   type OppStatus,
 } from "@/lib/opportunities.functions";
+import { sayOpportunityKept } from "@/lib/opportunity-move-toast";
 import { assignServiceJob } from "@/lib/service.functions";
 import type { TaskRow } from "@/lib/tasks";
 import {
@@ -417,6 +418,7 @@ export function useWorkActions(profile: UserProfile | null): {
             }
           : {}),
       });
+      sayOpportunityKept(b);
       invalidate();
       // The Bids page's list, if it is cached, shows the old status until it is read again.
       void qc.invalidateQueries({ queryKey: ["bids"] });

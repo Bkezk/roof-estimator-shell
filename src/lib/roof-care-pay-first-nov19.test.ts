@@ -491,7 +491,11 @@ describe("the invoice code knows a plan year's invoice", () => {
     expect(f).toContain(
       "if (inv.roof_care_plan_id) return invoicePlanRef(sb, inv, inv.roof_care_plan_id);",
     );
-    expect(f).toContain("plan: { site_id: plan.site_id },");
+    // Nov 30, 2026: with it, whether a bank payment is on its way for the plan, so the page
+    // says so and Mark paid asks first (invoice-paid-guards-fix-nov30.test.ts).
+    expect(f).toContain(
+      "plan: { site_id: plan.site_id, bank_pending_at: await planBankPendingAt(sb, plan.id) },",
+    );
     const page = flat("src/components/service/invoice-editor.tsx");
     expect(page).toContain("const bidId = data.invoice.bid_id ?? data.invoice.roof_care_plan_id;");
     expect(page).toContain('to="/properties/$id" params={{ id: bid.plan.site_id }}');

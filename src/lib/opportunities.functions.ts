@@ -674,6 +674,37 @@ export const isMissingDatabaseFunction = (
 ): boolean =>
   !!e && (e.code === "PGRST202" || /Could not find the function/i.test(e.message ?? ""));
 
+/** What sync_opportunity_from_bid answers. */
+export type BidSync = {
+  action: string;
+  opportunity_id?: string;
+  from?: string;
+  to?: string;
+  /** "care" (Nov 30, 2026): left where it is, because it came from a Roof Care request. */
+  reason?: string;
+  /** With "care": the status the bid asked for, and where the opportunity stands. */
+  wanted?: string;
+  status?: string;
+};
+
+/** The sentence a page says when an opportunity was left where it is on purpose. */
+export interface OpportunityKept {
+  opportunity_kept?: string;
+}
+
+/**
+ * A bid marked Won or Lost left its opportunity where it is, because the opportunity came from
+ * a public Roof Care request (Nov 30, 2026, the audit's 14a; 20261130700000). Such an
+ * opportunity turns Won when its plan is paid. The database decides and says so; this is the
+ * sentence the page then says, so the estimator knows why nothing moved. Empty for every other
+ * answer: spread into what a bid's save hands back (`opportunity_kept`).
+ */
+export async function keptByBid(out: BidSync | null | undefined): Promise<OpportunityKept> {
+  if (!out || out.action !== "unchanged" || out.reason !== "care") return {};
+  const { bidCareKept } = await import("@/lib/job-steps");
+  return { opportunity_kept: bidCareKept(out.wanted, out.status) };
+}
+
 /**
  * The bid drives its opportunity (owner, Oct 12), after a bid's status is written (bids.functions.ts
  * saveBid / setBidStatus): the database function sync_opportunity_from_bid (20261012100000) finds
@@ -686,10 +717,7 @@ export const isMissingDatabaseFunction = (
  * the opportunity's status never changes the bid. Best effort by the caller: the bid is saved
  * either way; a failure here is thrown so the caller can say so.
  */
-export async function syncOpportunityFromBid(
-  ctx: Ctx,
-  bidId: string,
-): Promise<{ action: string; opportunity_id?: string; from?: string; to?: string }> {
+export async function syncOpportunityFromBid(ctx: Ctx, bidId: string): Promise<BidSync> {
   const { data, error } = await ctx.supabase.rpc("sync_opportunity_from_bid", { p_bid: bidId });
   if (error) {
     // Before 20261012100000 is applied there is no function: the bid is saved, the opportunity
@@ -697,12 +725,7 @@ export async function syncOpportunityFromBid(
     if (isMissingDatabaseFunction(error)) return { action: "none" };
     throw new Error(error.message);
   }
-  const out = (data ?? { action: "none" }) as {
-    action: string;
-    opportunity_id?: string;
-    from?: string;
-    to?: string;
-  };
+  const out = (data ?? { action: "none" }) as BidSync;
   if (out.action !== "updated" || !out.opportunity_id) return out;
   const { data: row, error: rErr } = await ctx.supabase
     .from("crm_opportunities")
@@ -1055,7 +1078,7 @@ export const linkBid = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     z.object({ opportunityId: z.string().uuid(), bidId: z.string().uuid() }).parse(d),
   )
-  .handler(async ({ data, context }): Promise<{ linked: boolean }> => {
+  .handler(async ({ data, context }): Promise<{ linked: boolean } & OpportunityKept> => {
     const sb = context.supabase;
     await assertLiveOpportunity(sb, data.opportunityId);
     const [{ data: opp, error: oErr }, { data: bid, error: bErr }] = await Promise.all([
@@ -1090,7 +1113,9 @@ export const linkBid = createServerFn({ method: "POST" })
       // Owner, Oct 12 (A): the bid drives its opportunity from the moment they are linked — a
       // bid saved as Submitted / Won / Lost before the link moves the opportunity now (a draft
       // moves nothing; the function answers 'unchanged'). Both links are written first.
-      await syncOpportunityFromBid(context, data.bidId);
+      // Nov 30, 2026: a Roof Care request's opportunity is not closed by a bid; the page says so.
+      const synced = await syncOpportunityFromBid(context, data.bidId);
+      return { linked, ...(await keptByBid(synced)) };
     }
     return { linked };
   });

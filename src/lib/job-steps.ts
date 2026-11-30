@@ -495,9 +495,27 @@ export const linkWinsAsk = (serviceType: string): string =>
   `Linking ${serviceType === "repair" ? "a repair" : "this ticket"} marks this opportunity Won. Link it?`;
 export const LINK_WINS_YES = "Link it";
 export const LINK_WINS_NO = "Cancel";
-/** Why a repair linked to a Roof Care request's opportunity left it where it was. */
+/**
+ * Why a repair linked to a Roof Care request's opportunity left it where it was. Nov 30, 2026
+ * (the audit's 14b): the sentence also says what to do when no plan is coming. A customer who
+ * sent a Roof Care request and only wants the repair signs no plan, so no payment ever turns
+ * the opportunity Won, and nothing said so.
+ */
 export const LINK_CARE_NOT_WON =
-  "The opportunity was not marked Won: it came from a Roof Care request and turns Won when its plan is paid.";
+  "The opportunity was not marked Won: it came from a Roof Care request and turns Won when its plan is paid. If they are not taking a plan, mark the opportunity Won by hand.";
+/**
+ * The same for a bid (Nov 30, 2026, the audit's 14a): a bid marked Won or Lost leaves a Roof
+ * Care request's opportunity where it is (sync_opportunity_from_bid answers `reason: "care"`
+ * with what the bid asked for). A Lost bid does not close it: the plan may still be paid.
+ */
+export const BID_CARE_NOT_LOST =
+  "The opportunity was not marked Lost: it came from a Roof Care request, and a lost bid does not close it. If they are not taking a plan either, mark the opportunity Lost by hand.";
+/** A lost bid on one that is already Won (its plan is paid, or somebody marked it). */
+export const BID_CARE_STAYS_WON =
+  "The opportunity stays Won: it came from a Roof Care request, and a lost bid does not change it.";
+/** `wanted`: what the bid asked for. `status`: where the opportunity stands. */
+export const bidCareKept = (wanted: string | null | undefined, status?: string | null): string =>
+  wanted !== "lost" ? LINK_CARE_NOT_WON : status === "won" ? BID_CARE_STAYS_WON : BID_CARE_NOT_LOST;
 /** The site could not ask whether it came from a Roof Care request: it moves nothing. */
 export const LINK_WON_NOT_CHECKED =
   "The opportunity was not marked Won: the site could not check whether it came from a Roof Care request. Mark it Won on the opportunity if it should be.";
