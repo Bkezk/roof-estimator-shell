@@ -25,11 +25,22 @@ No price of a plan is written here. The amounts below are made up.
 - The pick is kept on the plan (`roof_care_plans.page_price`: both prices, the pick, who and
   when) and said beside who signed it up.
 - **At the price they were shown** the customer is told nothing more.
-- **At today's price** the agreement email has one paragraph after the thank-you. A higher
-  price: "The price of your plan is $1,234 for the year, not the $1,111 our page showed when you
-  signed up: we worked the price out again for your building when we set the plan up. You have
-  not been charged. If you would rather not go ahead at this price, reply to this email and we
-  will cancel the plan at no cost." A lower price says "less than the $1,234 our page showed".
+- **At today's price** the agreement email says so after the thank-you. The first wording was
+  one plain paragraph. The owner read it that evening: "we need some sort of explanation that's
+  friendly and they can understand not just were jacking up pricing". It is now two paragraphs
+  for a higher price:
+  - "A word about your price. The price on our page is an instant one, worked out by the website
+    the moment you signed up. Before any plan starts, our office goes over the sign-up and the
+    price is worked out again for the building itself. For yours that comes to $1,234 for the
+    year, not the $1,111 the page showed."
+  - "We are sorry for the difference, and we wanted you to know before anything is paid. You
+    have not been charged. If you would rather not go ahead at this price, reply to this email
+    and we will cancel the plan at no cost."
+- A lower price is one paragraph: "Good news about your price. Before any plan starts, our
+  office goes over the sign-up and the price is worked out again for the building itself. For
+  yours that comes to $1,111 for the year, less than the $1,234 our page showed."
+- The words never say what makes a building's price differ: what the distance adds is not told
+  to a customer (owner, Nov 19), and a test says so.
 - The same price on both sides: nothing is asked, as before.
 - Only the request's own plan and size count: a request the office changes to another plan or
   another size in the sign-up window is priced as the window shows it.
@@ -101,10 +112,17 @@ still works when the two prices are the same.
   size box and the note in the note box; Show the new price answered. Save was never pressed and
   the plan's size line read the same before and after. The same at a phone's width, by touch,
   with no sideways scroll.
-- **How close it measures.** A made-up outline of a known size was drawn corner by corner: the
-  tool read 0.17% over the outline's true size. That is the tool's arithmetic only. How well a
-  real roof's edge can be seen and followed on the picture is not proven: the owner was offered
-  a check against one building whose size he knows.
+- **How close it measures: the arithmetic.** A made-up outline of a known size was drawn corner
+  by corner: the tool read 0.17% over the outline's true size.
+- **How close it measures: a known size on the real picture.** The owner asked that evening
+  "thats super close though right? definitely close enough to price these plans on". A football
+  field is 360 ft by 160 ft inside its white border, 57,600 sq ft. The window was opened on a
+  college field in Lexington on the Kentucky picture. Its four corners were found by colour in
+  a sharp copy of the picture, not by eye: the rectangle came out 2.255 times as long as wide,
+  against 2.25 for a real field. Those four corners were drawn in the tool with Snap off. It
+  read **57,246 sq ft, 0.6% under**. That is the picture's scale and the tool together, on
+  edges that are easy to see. A roof with trees over an edge, or an addition newer than the
+  picture, is as close as its edges can be followed. A pitched roof is measured flat.
 
 ## 4. The Tech Board on a phone: drop on a day, then pick the technician
 
@@ -164,9 +182,36 @@ Run on the live database before the code was pushed. The published site never na
   under the finger lights; letting go opens the sheet with eight technicians, each button 56 px
   tall; Cancel leaves the ticket where it was; a swipe scrolls the page; a tap opens the
   ticket's details. No sideways scroll and no page error.
-- **Not seen:** the drag on a real phone in a hand, and the "back to …" words on a real ticket
-  (no ticket has a kept date until the code is published and one is put on the board).
+- **On his own phone:** the owner published and tried it the same evening: "i tested the new
+  drag it seemed to work".
+- **Not seen:** the "back to …" words on a real ticket, by us.
+
+## 5. A repair started from a Roof Care request's opportunity does not mark it Won (issue 6)
+
+The owner asked why a ticket would be started from such an opportunity at all, was told it
+would be rare (a customer asks for a plan and also writes about a leak), and said "go on 6".
+
+- **Before:** Start a ticket with a repair marked the opportunity Won, though an opportunity
+  from a Roof Care request turns Won when its plan is paid. Link an existing ticket has followed
+  that rule since Nov 26.
+- **Now:** the database leaves it where it is and answers why
+  (`move_opportunity_from_ticket`, `supabase/migrations/20261130400000_care_request_not_won_by_a_ticket.sql`),
+  and the page says the sentence the link says: "The opportunity was not marked Won: it came
+  from a Roof Care request and turns Won when its plan is paid." An inspection still makes an
+  Open one Contacted, and a repair from any other opportunity still marks it Won.
+- **Proven:** `src/lib/care-request-not-won-by-ticket-nov30.test.ts` (11 tests). On the live
+  database, one trial run and rolled back: a repair from a Roof Care request's opportunity
+  left it Open with the reason; an inspection from it made it Contacted; the repair again left
+  it Contacted; a repair from an opportunity that is not from a request made it Won. The
+  function's fingerprint on the live database equals the file's, and its grants are as before.
+
+## 6. The owner's own test of every way to sign up
+
+He asked for the order and the accounts, then said "go ahead and set up the test properties
+and ill work through them". Under his test customer, six properties named Test 1 to Test 6 were
+added, with a repair ticket at Test 3 for himself and one at Test 4 for his test technician
+login. They are his test rows and are removed at his word, with whatever his tests make.
 
 ## The whole suite
 
-712 files, 11,212 tests, all pass. Lint has no errors, types are clean, the build passes.
+713 files, 11,225 tests, all pass. Lint has no errors, types are clean, the build passes.

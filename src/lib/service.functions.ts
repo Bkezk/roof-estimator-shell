@@ -132,6 +132,8 @@ export type ServiceJobWithTech = ServiceJobRow & {
   opportunity_move?: OpportunityMove;
   /** The ticket is saved but its opportunity did not move: why, said out loud by the page. */
   opportunity_move_error?: string;
+  /** The opportunity was left where it is on purpose, and why (Nov 30, 2026; a Roof Care request). */
+  opportunity_kept?: string;
   /**
    * A save that changed the ticket's customer or property (Nov 26; ticket-form.ts): one
    * sentence for each of its invoices, saying what became of it ("Draft invoice 6100 now

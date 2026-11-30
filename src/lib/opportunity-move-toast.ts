@@ -37,6 +37,9 @@ export function sayOpportunityMove(
       ...(open ? { action: { label: "Open", onClick: () => open(move.opportunity_id) } } : {}),
     });
   }
+  // Left where it is on purpose (Nov 30, 2026): a repair started from a Roof Care request's
+  // opportunity does not mark it Won. Said plainly, so nobody wonders why it did not move.
+  if (res.opportunity_kept) toast.info(res.opportunity_kept, { duration: 15_000 });
   if (res.opportunity_move_error)
     toast.error(
       `${o.saved}, but its opportunity's status did not change: ${res.opportunity_move_error}`,

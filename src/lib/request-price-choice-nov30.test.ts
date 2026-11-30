@@ -25,7 +25,12 @@ import {
   carePriceShownButton,
   carePriceTodayButton,
 } from "@/lib/public-requests";
-import { agreementEmail, pagePriceLine, type PlanEmailFacts } from "@/lib/roof-care-email";
+import {
+  agreementEmail,
+  pagePriceLine,
+  pagePriceParagraphs,
+  type PlanEmailFacts,
+} from "@/lib/roof-care-email";
 import { pagePriceWords, readPagePrice } from "@/lib/roof-care-plan";
 import { ROOF_CARE_TERMS_VERSION } from "@/lib/roof-care-plan";
 
@@ -199,20 +204,36 @@ describe("16. the agreement email", () => {
     contact: "",
     ...over,
   });
-  it("a price that came out higher says so, that nothing was charged, and how to cancel", () => {
-    const line = pagePriceLine(1234, 1111);
-    expect(line).toBe(
-      "The price of your plan is $1,234 for the year, not the $1,111 our page showed when you signed up: we worked the price out again for your building when we set the plan up. You have not been charged. If you would rather not go ahead at this price, reply to this email and we will cancel the plan at no cost.",
+  // Nov 30, 2026, evening. The owner read the first wording ("The price of your plan is $1,234
+  // for the year, not the $1,111 our page showed when you signed up: we worked the price out
+  // again ...") and said: "we need some sort of explanation that's friendly and they can
+  // understand not just were jacking up pricing". These are the words now.
+  it("a price that came out higher: how it comes about, sorry, not charged, how to cancel", () => {
+    const [how, sorry, ...more] = pagePriceParagraphs(1234, 1111);
+    expect(more).toEqual([]);
+    expect(how).toBe(
+      "A word about your price. The price on our page is an instant one, worked out by the website the moment you signed up. Before any plan starts, our office goes over the sign-up and the price is worked out again for the building itself. For yours that comes to $1,234 for the year, not the $1,111 the page showed.",
     );
+    expect(sorry).toBe(
+      "We are sorry for the difference, and we wanted you to know before anything is paid. You have not been charged. If you would rather not go ahead at this price, reply to this email and we will cancel the plan at no cost.",
+    );
+    expect(pagePriceLine(1234, 1111)).toBe(`${how} ${sorry}`);
     const mail = agreementEmail(facts({ page_price: { shown: 1111 } }))!;
-    expect(mail.text).toContain(line);
-    // Right after the thank you, before the plan's own lines.
-    expect(mail.text.indexOf(line)).toBeLessThan(mail.text.indexOf("Your plan"));
+    expect(mail.text).toContain(how);
+    expect(mail.text).toContain(sorry);
+    // Right after the thank you, in this order, before the plan's own lines.
+    expect(mail.text.indexOf(how!)).toBeLessThan(mail.text.indexOf(sorry!));
+    expect(mail.text.indexOf(sorry!)).toBeLessThan(mail.text.indexOf("Your plan"));
+    expect(mail.html).toContain("A word about your price.");
   });
-  it("a price that came out lower is one sentence, with nothing to cancel", () => {
-    expect(pagePriceLine(1111, 1234)).toBe(
-      "The price of your plan is $1,111 for the year, less than the $1,234 our page showed when you signed up.",
-    );
+  it("a price that came out lower is good news in one paragraph, with nothing to cancel", () => {
+    expect(pagePriceParagraphs(1111, 1234)).toEqual([
+      "Good news about your price. Before any plan starts, our office goes over the sign-up and the price is worked out again for the building itself. For yours that comes to $1,111 for the year, less than the $1,234 our page showed.",
+    ]);
+  });
+  it("the explanation never says what the distance adds (owner, Nov 19)", () => {
+    for (const words of [pagePriceLine(1234, 1111), pagePriceLine(1111, 1234)])
+      expect(words).not.toMatch(/drive|distance|travel|miles|far|trip/i);
   });
   it("a plan at the price they saw says nothing of it", () => {
     for (const mail of [
@@ -221,6 +242,8 @@ describe("16. the agreement email", () => {
       agreementEmail(facts({ page_price: { shown: 1234 } }))!,
     ]) {
       expect(mail.text).not.toContain("our page showed");
+      expect(mail.text).not.toContain("the page showed");
+      expect(mail.text).not.toContain("about your price");
     }
   });
   it("the email run reads the pick, and only a plan started at today's price gets the sentence", () => {

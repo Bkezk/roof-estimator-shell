@@ -350,20 +350,42 @@ function planBlocks(f: PlanEmailFacts, terms: readonly string[] | undefined): Bl
  * The agreement: the plan, the price, what it includes, and the terms that were agreed to, word
  * for word. Null when the plan agreed to a set of terms that is not on file here.
  */
+/** How every plan is priced, said so a customer follows it. Never a word about the drive. */
+const PAGE_PRICE_HOW =
+  "Before any plan starts, our office goes over the sign-up and the price is worked out again for the building itself.";
+/** Said before the softening of Nov 25, for a price that came out higher. */
+export const PAGE_PRICE_SORRY =
+  "We are sorry for the difference, and we wanted you to know before anything is paid.";
+
 /**
- * The price is not the one our page showed them (Nov 30, owner: "go on 16"). Said plainly, with
- * the softening he picked on Nov 25 for a price that went up: nothing has been charged, and
- * they can cancel at no cost. A price that came out lower is said in one sentence.
+ * The price is not the one our page showed them (Nov 30, owner: "go on 16"), in the paragraphs
+ * the agreement email carries. He read the first wording the same day: "we need some sort of
+ * explanation that's friendly and they can understand not just were jacking up pricing". So it
+ * now says how the two prices come about (the page's is an instant one from the website; the
+ * office goes over every sign-up and the price is worked out again for the building), then
+ * that we are sorry, then the softening he picked on Nov 25: nothing has been charged, and they
+ * can cancel at no cost. A price that came out lower is good news, in one paragraph.
+ *
+ * It never says why the building's price differs: what the distance adds is not told to a
+ * customer (owner, Nov 19).
  */
-export function pagePriceLine(price: number, shown: number): string {
+export function pagePriceParagraphs(price: number, shown: number): string[] {
   return Math.round(price) > Math.round(shown)
-    ? `The price of your plan is ${money0(price)} for the year, not the ${money0(shown)} our page showed when you signed up: we worked the price out again for your building when we set the plan up. ${SIZE_EMAIL_NOT_CHARGED}`
-    : `The price of your plan is ${money0(price)} for the year, less than the ${money0(shown)} our page showed when you signed up.`;
+    ? [
+        `A word about your price. The price on our page is an instant one, worked out by the website the moment you signed up. ${PAGE_PRICE_HOW} For yours that comes to ${money0(price)} for the year, not the ${money0(shown)} the page showed.`,
+        `${PAGE_PRICE_SORRY} ${SIZE_EMAIL_NOT_CHARGED}`,
+      ]
+    : [
+        `Good news about your price. ${PAGE_PRICE_HOW} For yours that comes to ${money0(price)} for the year, less than the ${money0(shown)} our page showed.`,
+      ];
 }
+/** The same words as one line, for a record or a test. */
+export const pagePriceLine = (price: number, shown: number): string =>
+  pagePriceParagraphs(price, shown).join(" ");
 function pagePriceBlocks(f: PlanEmailFacts): Block[] {
   const shown = f.page_price?.shown;
   if (shown == null || !(shown > 0) || Math.round(shown) === Math.round(f.price)) return [];
-  return [{ kind: "p", text: pagePriceLine(f.price, shown) }];
+  return pagePriceParagraphs(f.price, shown).map((text): Block => ({ kind: "p", text }));
 }
 
 export function agreementEmail(f: PlanEmailFacts): Email | null {

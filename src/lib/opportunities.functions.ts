@@ -783,21 +783,37 @@ export async function moveOpportunityFromTicket(
   jobId: string,
   to?: "lost" | "no_response",
 ): Promise<OpportunityMove | null> {
+  return (await moveFromTicket(ctx, jobId, to)).move;
+}
+
+/**
+ * The move, and whether it was left alone because the opportunity came from a public Roof Care
+ * request (Nov 30, 2026, owner: "go on 6"; 20261130400000): such an opportunity turns Won when
+ * its plan is paid, never because a repair was started from it. The database decides and says
+ * so (`reason: "care"`); the page then says why nothing moved.
+ */
+async function moveFromTicket(
+  ctx: Ctx,
+  jobId: string,
+  to?: "lost" | "no_response",
+): Promise<{ move: OpportunityMove | null; care: boolean }> {
   const { data, error } = await ctx.supabase.rpc("move_opportunity_from_ticket", {
     p_job: jobId,
     ...(to ? { p_to: to } : {}),
   });
   if (error) {
-    if (isMissingDatabaseFunction(error)) return null;
+    if (isMissingDatabaseFunction(error)) return { move: null, care: false };
     throw new Error(error.message);
   }
   const out = (data ?? { action: "none" }) as Partial<OpportunityMove> & {
     action: string;
+    reason?: string;
     account_id?: string | null;
     assignee_id?: string | null;
     expected_close?: string | null;
   };
-  if (out.action !== "updated" || !out.opportunity_id || !out.to) return null;
+  if (out.action !== "updated" || !out.opportunity_id || !out.to)
+    return { move: null, care: out.action === "unchanged" && out.reason === "care" };
   const p = await me(ctx);
   await syncOppFollowup(
     {
@@ -813,11 +829,14 @@ export async function moveOpportunityFromTicket(
     nameOf(p),
   );
   return {
-    opportunity_id: out.opportunity_id,
-    title: out.title ?? "",
-    from: out.from ?? "",
-    to: out.to,
-    ticket: out.ticket ?? 0,
+    move: {
+      opportunity_id: out.opportunity_id,
+      title: out.title ?? "",
+      from: out.from ?? "",
+      to: out.to,
+      ticket: out.ticket ?? 0,
+    },
+    care: false,
   };
 }
 
@@ -827,6 +846,11 @@ export interface OpportunityMoved {
   opportunity_move?: OpportunityMove;
   /** The ticket is saved, the opportunity is not moved: why, to be said out loud. */
   opportunity_move_error?: string;
+  /**
+   * The opportunity was left where it is on purpose, and why (Nov 30, 2026): a repair started
+   * from a Roof Care request's opportunity does not mark it Won. Said by the page, not an error.
+   */
+  opportunity_kept?: string;
 }
 
 /**
@@ -837,8 +861,11 @@ export interface OpportunityMoved {
  */
 export async function movedByTicket(ctx: Ctx, jobId: string): Promise<OpportunityMoved> {
   try {
-    const move = await moveOpportunityFromTicket(ctx, jobId);
-    return move ? { opportunity_move: move } : {};
+    const { move, care } = await moveFromTicket(ctx, jobId);
+    if (move) return { opportunity_move: move };
+    if (!care) return {};
+    const { LINK_CARE_NOT_WON } = await import("@/lib/job-steps");
+    return { opportunity_kept: LINK_CARE_NOT_WON };
   } catch (e) {
     return { opportunity_move_error: e instanceof Error ? e.message : String(e) };
   }
