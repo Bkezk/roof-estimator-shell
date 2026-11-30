@@ -5,10 +5,19 @@
  *
  * What was wrong: about three technicians fit on a phone between the day buttons and the tray.
  * A ticket bound for anyone further down had to be held at the edge of the list until the page
- * crept to them. Now, while a ticket is held, every technician is a target in a block on the
- * tray's top edge, an inch or two from the finger. Each test here fails on the board before.
+ * crept to them. So, while a ticket was held, every technician was a target in a block on the
+ * tray's top edge, an inch or two from the finger.
  *
- *  rules   lib/board-phone.ts (dockRoom, dockHeight, dockColumns, dockScroll, dockTitle, dockNote)
+ * Nov 30, 2026: the block is gone, at the owner's word ("can we have the setup we have now but
+ * you drag the unassigned ticket to the day and when you drop it on the day the techs pop up and
+ * you select the tech then"). It covered the lower two thirds of the screen, the days with it,
+ * and the days are where a held ticket now goes. The technicians pop up after the drop instead
+ * (board-touch-day-drop-nov30.test.ts). What this file still holds: a technician's day is one
+ * write (the pop-up's tap makes it), the note under a technician's name, the board's own write,
+ * and the put-back rule. The tests of the block's size, its room and its place on the screen
+ * were taken out with it, each named below where it stood.
+ *
+ *  rules   lib/board-phone.ts (planDrop, dockNote)
  *  screen  components/service/board-phone.tsx
  *  write   components/service/board-page.tsx movePhone: the board's own single write, unchanged
  */
@@ -16,21 +25,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { SLOP_PX, carried } from "./hold-drag";
-import {
-  DOCK_GAP_PX,
-  DOCK_HEAD_PX,
-  DOCK_ROW_PX,
-  cellKey,
-  dockColumns,
-  dockFor,
-  dockHeight,
-  dockNote,
-  dockRoom,
-  dockScroll,
-  dockTitle,
-  parseDropKey,
-  planDrop,
-} from "./board-phone";
+import * as rules from "./board-phone";
+import { cellKey, dockNote, parseDropKey, planDrop } from "./board-phone";
 
 const flat = (s: string) => s.replace(/\s+/g, " ");
 const phone = flat(readFileSync("src/components/service/board-phone.tsx", "utf8"));
@@ -41,7 +37,9 @@ const TECH = "d6ae5586-a27e-4146-89cd-d8f5242e7828";
 const OTHER = "42f66d51-de7e-4a22-a2c3-4fac91d40f54";
 const DAY = "2026-11-19";
 
-describe("a dock target is a technician's day, like any row", () => {
+// (Nov 30, 2026: this read "a dock target is a technician's day, like any row". The dock is
+// gone; a technician's day is still the one write a tap in the pop-up makes, by the same rule.)
+describe("a technician's day is one write, whoever asks for it", () => {
   const drop = (job: Parameters<typeof planDrop>[0]) =>
     planDrop(job, parseDropKey(cellKey(TECH, DAY)));
   it("an unassigned ticket with no day gets that technician and the day on the board", () => {
@@ -65,73 +63,59 @@ describe("a dock target is a technician's day, like any row", () => {
   it("on the technician who has it that day, nothing changes and nothing is written", () => {
     expect(drop({ stage: "scheduled", technician_id: TECH, scheduled_date: DAY })).toBeNull();
   });
-  it("a ticket that is Done or later does not move from the dock either", () => {
+  it("a ticket that is Done or later does not move either", () => {
     expect(drop({ stage: "done", technician_id: OTHER, scheduled_date: DAY })).toBeNull();
   });
-  it("the dock's own key is empty: a finger let go between two technicians drops on nothing", () => {
+  // (Nov 30, 2026: this read "the dock's own key is empty: a finger let go between two
+  // technicians drops on nothing", and also expected the dock's `data-drop=""` on the screen.
+  // The rule about an empty key stands; the dock it protected is no longer drawn.)
+  it("an empty key is no target: a finger let go over nothing drops on nothing", () => {
     expect(parseDropKey("")).toBeNull();
     expect(planDrop({ stage: "open", technician_id: null, scheduled_date: null }, null)).toBeNull();
-    // The hook reads an empty key as no target, and the dock stops the search for one at itself,
-    // so the tray under it (which unassigns) is never the answer.
     expect(hook).toContain('closest("[data-drop]")');
     expect(hook).toContain('hit?.getAttribute("data-drop") || null');
-    expect(phone).toMatch(/data-board-dock data-drop=""/);
   });
 });
 
-describe("which ticket gets the dock", () => {
-  it("one lifted from the Unassigned tray: no technician, or no day yet", () => {
-    expect(dockFor({ technician_id: null, scheduled_date: null })).toBe(true);
-    expect(dockFor({ technician_id: null, scheduled_date: DAY })).toBe(true);
-    expect(dockFor({ technician_id: OTHER, scheduled_date: null })).toBe(true);
+// (Nov 30, 2026: three groups stood here. "which ticket gets the dock" (dockFor), "every
+// technician fits on the screen" (dockRoom, dockHeight, dockColumns, dockScroll, the DOCK_
+// sizes) and the dock's own line of words (dockTitle: "Drop on a technician · Thu, Nov 19").
+// All of it measured or worded a block that is not drawn any more. In their place, one test
+// that it is really gone, so it is not half left behind.)
+describe("the block of technicians under a held ticket is gone (Nov 30, 2026)", () => {
+  it("nothing of it is drawn, measured or scrolled for", () => {
+    expect(phone).not.toContain("data-board-dock");
+    expect(phone).not.toContain("data-dock-days");
+    expect(phone).not.toContain("data-dock-tech");
+    expect(phone).not.toContain("showDock");
+    expect(phone).not.toContain("dockSpace");
+    expect(phone).not.toContain("useLayoutEffect");
+    expect(phone).not.toContain("window.scrollBy");
   });
-  // (Nov 20, the owner: "remove the list of technicians ... once we drag a job up the technician
-  // list appears anyway". Until then this read "not one lifted from a technician's row: the dock
-  // would open under the finger", and expected false. With the rows gone the dock is the only
-  // list of technicians, so every held ticket gets it; a ticket let go where it lifted is put
-  // back, which is what kept the old rule. board-phone-days-nov20.test.ts.)
-  it("one held on a day too, and nothing when no ticket is held", () => {
-    expect(dockFor({ technician_id: OTHER, scheduled_date: DAY })).toBe(true);
-    expect(dockFor(null)).toBe(false);
-    expect(dockFor(undefined)).toBe(false);
+  it("its sizes and its line of words are out of the rules too", () => {
+    for (const name of [
+      "dockFor",
+      "dockRoom",
+      "dockHeight",
+      "dockColumns",
+      "dockScroll",
+      "dockTitle",
+      "DOCK_ROW_PX",
+      "DOCK_GAP_PX",
+      "DOCK_HEAD_PX",
+      "DOCK_DAYS_PX",
+    ])
+      expect(name in rules, name).toBe(false);
   });
-});
-
-describe("every technician fits on the screen", () => {
-  it("the room is from the day buttons down to the tray", () => {
-    expect(dockRoom(713, 338)).toBe(375);
-    expect(dockRoom(300, 420)).toBe(0);
-  });
-  it("the height: a line of words, then rows a thumb can hit", () => {
-    expect(DOCK_ROW_PX).toBeGreaterThanOrEqual(44);
-    expect(dockHeight(8, 2)).toBe(DOCK_HEAD_PX + 4 * DOCK_ROW_PX + 3 * DOCK_GAP_PX);
-    expect(dockHeight(8, 3)).toBe(DOCK_HEAD_PX + 3 * DOCK_ROW_PX + 2 * DOCK_GAP_PX);
-    expect(dockHeight(1, 2)).toBe(DOCK_HEAD_PX + DOCK_ROW_PX);
-    expect(dockHeight(0, 2)).toBe(DOCK_HEAD_PX);
-  });
-  it("two across while that fits, so a name reads whole; three when it does not", () => {
-    expect(dockColumns(8, 375)).toBe(2);
-    expect(dockColumns(8, dockHeight(8, 2))).toBe(2);
-    expect(dockColumns(8, dockHeight(8, 2) - 1)).toBe(3);
-    expect(dockColumns(20, 375)).toBe(3);
-  });
-  it("on a short phone the page scrolls its own heading away to make the room, and no further", () => {
-    // Needs 254, has 149: 105 more. The day buttons can rise 200, the page can scroll 900.
-    expect(dockScroll(254, 149, 200, 900)).toBe(105);
-    // Only as far as the day buttons can rise, and as the page can scroll.
-    expect(dockScroll(254, 149, 60, 900)).toBe(60);
-    expect(dockScroll(254, 149, 200, 40)).toBe(40);
-    // Enough room already: the page stays where it is.
-    expect(dockScroll(254, 375, 200, 900)).toBe(0);
-    expect(dockScroll(254, 149, 0, 900)).toBe(0);
-    expect(dockScroll(254, 149, -12, 900)).toBe(0);
+  it("the page scrolls under a held ticket down to the tray, which is a target itself", () => {
+    // Until Nov 30: "(dock.current ?? tray.current)?.getBoundingClientRect().top".
+    expect(phone).toContain(
+      "bottomEdge: () => tray.current?.getBoundingClientRect().top ?? window.innerHeight,",
+    );
   });
 });
 
 describe("the words", () => {
-  it("says what to do and for which day", () => {
-    expect(dockTitle("2026-11-19")).toBe("Drop on a technician · Thu, Nov 19");
-  });
   it("under each name: who has it now, else how loaded that technician's day is", () => {
     expect(dockNote(2, true)).toBe("has it now");
     expect(dockNote(0, false)).toBe("free");
@@ -141,44 +125,14 @@ describe("the words", () => {
 });
 
 describe("the screen", () => {
-  it("the dock shows only while a dispatcher holds a ticket, and hangs on the tray's top edge", () => {
-    expect(phone).toContain(
-      "const showDock = p.dispatch && p.techRows.length > 0 && dockFor(dragged);",
-    );
-    expect(phone).toContain("{showDock && dockSpace !== null && (");
-    // Inside the tray, above its first line: no measuring of where it goes.
-    const tray = phone.slice(phone.indexOf("data-board-tray"));
-    expect(tray.indexOf("data-board-dock")).toBeGreaterThan(0);
-    expect(tray.indexOf("data-board-dock")).toBeLessThan(tray.indexOf("data-tray-count"));
-    expect(phone).toMatch(/className="absolute inset-x-0 bottom-full mb-0 /);
-  });
-  it("each target carries the technician's key for the day on the board, and lights under the finger", () => {
-    const dock = phone.slice(phone.indexOf("data-board-dock"), phone.indexOf("data-tray-count"));
-    expect(dock).toContain("const key = cellKey(r.id, day);");
-    expect(dock).toContain("data-drop={key}");
-    expect(dock).toContain("p.over === key ? overClass");
-    expect(dock).toContain("h-[48px]");
-    expect(dock).toContain("dockNote(p.cellJobs(r.id, day).length, hasIt)");
-    // Two or three across, by the room.
-    expect(dock).toContain(
-      'dockColumns(p.techRows.length, dockSpace) === 3 ? "grid-cols-3" : "grid-cols-2"',
-    );
-  });
-  it("the page does not creep under a finger on the dock", () => {
-    expect(phone).toContain(
-      "bottomEdge: () => (dock.current ?? tray.current)?.getBoundingClientRect().top ?? window.innerHeight,",
-    );
-  });
-  it("the room is measured before the screen is drawn, after making it on a short phone", () => {
-    expect(phone).toContain("useLayoutEffect(() => {");
-    expect(phone).toContain(
-      "const by = dockScroll(dockHeight(p.techRows.length, 2), room, slack, left);",
-    );
-    expect(phone).toMatch(/if \(by > 0\) \{ window\.scrollBy\(0, by\); room = measure\(\); \}/);
-  });
-  it("a drop on the dock takes the same road as every other drop: one plan, the board's own write", () => {
-    expect(phone).toContain("const plan = job ? planDrop(job, parseDropKey(key)) : null;");
-    expect(phone).toContain("if (job && plan) p.onMove(job, plan);");
+  // (Nov 30, 2026: four tests of the dock's place, targets, edge and measuring stood here; see
+  // the group above. This one read "a drop on the dock takes the same road as every other drop:
+  // one plan, the board's own write" and pinned "const plan = job ? planDrop(job,
+  // parseDropKey(key)) : null;". A drop is now `dropOutcome`: a move goes the same road, and a
+  // ticket nobody has, on a day, asks who gets it first.)
+  it("every move takes the same road: one plan, the board's own write", () => {
+    expect(phone).toContain("const out = job ? dropOutcome(job, parseDropKey(key)) : null;");
+    expect(phone).toContain('else if (job && out?.kind === "move") p.onMove(job, out.plan);');
     expect(phone).not.toMatch(/import[^;]*assignServiceJob/);
     expect(phone).not.toContain("useMutation");
     // The board's write: the same server function the desk grid calls, with its rules and notices.
@@ -212,9 +166,10 @@ describe("a ticket let go where it lifted is put back", () => {
     expect(carried(100, 600, 100, 600 - SLOP_PX - 1)).toBe(true);
     expect(carried(100, 600, 180, 420)).toBe(true);
   });
-  it("the hook asks before it drops: the open tray folds and the dock opens under a still finger", () => {
+  it("the hook asks before it drops: the open tray folds under a still finger", () => {
     // Before: lifting a ticket out of the open tray and letting go without moving dropped it on
-    // whichever technician's row the folding tray uncovered under the finger.
+    // whichever technician's row the folding tray uncovered under the finger. (Since Nov 30 it
+    // is a day card the folding tray uncovers; the rule is as needed as it was.)
     expect(hook).toContain("liftAt = { x: state.x, y: state.y };");
     expect(hook).toContain(
       "finish(drop && !!liftAt && carried(liftAt.x, liftAt.y, state.x, state.y));",

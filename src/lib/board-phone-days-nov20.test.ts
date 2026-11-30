@@ -6,21 +6,19 @@
  *
  * Before this the days were seven small buttons and the page was a row per technician for one
  * day. The technicians came up only for a ticket held from the Unassigned tray.
+ *
+ * Nov 30, 2026: the day cards stay; the block of technicians that came up under a held ticket
+ * is gone (owner: "you drag the unassigned ticket to the day and when you drop it on the day the
+ * techs pop up"). The tests of that block are brought up to date below, each with a note.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
-  DOCK_DAYS_PX,
-  DOCK_GAP_PX,
-  DOCK_HEAD_PX,
-  DOCK_ROW_PX,
   PHONE_BOARD_HINT,
   dayCountWords,
   dayKey,
-  dockColumns,
-  dockFor,
-  dockHeight,
+  dropOutcome,
   isDayKey,
   liftDayIndex,
   parseDropKey,
@@ -77,19 +75,19 @@ describe("the page is the week", () => {
   });
   it("says how in a line", () => {
     // Later the same day the taps came first ("Tap a ticket, tap the technician or the day");
-    // the hold and drag is still said.
-    expect(PHONE_BOARD_HINT).toContain("hold a ticket and drag it there");
+    // the hold and drag is still said. (Nov 30, 2026: it read "hold a ticket and drag it
+    // there". A held ticket goes to a day now, and the line says so.)
+    expect(PHONE_BOARD_HINT).toContain("Hold an unassigned ticket, drag it onto a day");
   });
 });
 
-describe("the technicians come up for any held ticket", () => {
-  it("from the tray or from a day", () => {
-    expect(dockFor({ technician_id: null, scheduled_date: null })).toBe(true);
-    expect(dockFor({ technician_id: TECH, scheduled_date: WEEK[1]! })).toBe(true);
-    expect(dockFor(null)).toBe(false);
-    expect(phone).toContain(
-      "const showDock = p.dispatch && p.techRows.length > 0 && dockFor(dragged);",
-    );
+// (Nov 30, 2026: this group read "the technicians come up for any held ticket", and its first
+// test, "from the tray or from a day", asked dockFor and pinned the screen's showDock line. The
+// technicians no longer come up under a held ticket: they pop up after a drop on a day.)
+describe("a held ticket and the days", () => {
+  it("the technicians do not come up while a ticket is held: the days stay on the screen", () => {
+    expect(phone).not.toContain("showDock");
+    expect(phone).not.toContain("data-board-dock");
   });
   it("a ticket let go where it lifted is still put back, so the block opening under a finger drops nothing", () => {
     expect(carried(100, 400, 100, 400)).toBe(false);
@@ -106,11 +104,13 @@ describe("the technicians come up for any held ticket", () => {
       /const own = liftDayIndex\( p\.jobs\.find\(\(j\) => j\.id === id\), p\.days, \); if \(own >= 0\) setDayIdx\(own\);/,
     );
   });
-  it("the days are in the block too, under the finger", () => {
-    expect(phone).toMatch(/data-dock-days[\s\S]{0,200}data-drop=\{dayKey\(d\)\}/);
-    expect(phone).toContain("data-dock-day={d}");
-    // The same key as a day card, so the same rules: rest on it and the day is chosen, let go
-    // on it and only the day changes.
+  // (Nov 30, 2026: this read "the days are in the block too, under the finger" and pinned the
+  // block's row of seven small day targets. The day cards are the only day targets now. And
+  // "the block's height counts the row of days, so nobody is cut off" stood after it: there is
+  // no block to measure.)
+  it("a day card is the day target: rest on it and it is marked, let go on it and the day changes", () => {
+    expect(phone).not.toContain("data-dock-days");
+    expect(phone).not.toContain("data-dock-day=");
     expect(isDayKey(dayKey(WEEK[5]!))).toBe(true);
     expect(phone).toContain("dwells: isDayKey,");
     const held = { stage: "scheduled", technician_id: TECH, scheduled_date: WEEK[0]! };
@@ -118,20 +118,17 @@ describe("the technicians come up for any held ticket", () => {
       technician_id: TECH,
       scheduled_date: WEEK[5],
     });
-    // An unassigned ticket only gets the day.
-    expect(
-      planDrop(
-        { stage: "open", technician_id: null, scheduled_date: null },
-        parseDropKey(dayKey(WEEK[2]!)),
-      ),
-    ).toEqual({ technician_id: null, scheduled_date: WEEK[2] });
-  });
-  it("the block's height counts the row of days, so nobody is cut off", () => {
-    expect(DOCK_HEAD_PX).toBe(44 + DOCK_DAYS_PX);
-    expect(dockHeight(8, 2)).toBe(DOCK_HEAD_PX + 4 * DOCK_ROW_PX + 3 * DOCK_GAP_PX);
-    // Two across while they fit the room, three when they do not.
-    expect(dockColumns(8, dockHeight(8, 2))).toBe(2);
-    expect(dockColumns(8, dockHeight(8, 2) - 1)).toBe(3);
+    // The rule for an unassigned ticket on a day is still "only the day" (planDrop)...
+    const loose = { stage: "open", technician_id: null, scheduled_date: null };
+    expect(planDrop(loose, parseDropKey(dayKey(WEEK[2]!)))).toEqual({
+      technician_id: null,
+      scheduled_date: WEEK[2],
+    });
+    // ...but the screen no longer makes that write (Nov 30, 2026): it asks who gets it.
+    expect(dropOutcome(loose, parseDropKey(dayKey(WEEK[2]!)))).toEqual({
+      kind: "ask",
+      ymd: WEEK[2],
+    });
   });
   it("the tray stays solid under a held ticket: only its edge lights", () => {
     expect(phone).toContain(

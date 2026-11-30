@@ -13,8 +13,16 @@
  * This file is the rules, with no screen in it: which screens get the phone board, what a drop on
  * each target does, the day strip's counts and the words. The finger's hold-and-drag is
  * hold-drag.ts; the screen is components/service/board-phone.tsx.
+ *
+ * Nov 30, 2026 (owner: "can we have the setup we have now but you drag the unassigned ticket to
+ * the day and when you drop it on the day the techs pop up and you select the tech then. then you
+ * can drag it back off if you want or tap it to change like it is now"): a ticket nobody has,
+ * dropped on a day, asks who gets it (`dropOutcome`, `askTitle`). The block of technicians that
+ * came up under a held ticket (Nov 19, Nov 20) is gone with it: it covered the days the ticket
+ * is now carried to.
  */
 import { boardDay, shiftDays } from "@/lib/service-schedule";
+import { dateGivenBack } from "@/lib/ticket-board-date";
 
 /**
  * Which screens get the phone board: anything narrower than a tablet, and a touch screen up to a
@@ -64,6 +72,8 @@ export interface MoveJob {
   stage: string;
   technician_id: string | null;
   scheduled_date: string | null;
+  /** The date it had before it was put on the board (Nov 30, 2026; ticket-board-date.ts). */
+  date_before_board?: string | null | undefined;
 }
 export interface MovePlan {
   technician_id: string | null;
@@ -98,6 +108,42 @@ export function planDrop(job: MoveJob, target: DropTarget | null): MovePlan | nu
   if (plan.technician_id === tech && plan.scheduled_date === day) return null;
   return plan;
 }
+
+// ---- A drop on a day asks who gets it ----------------------------------------------------------
+// Owner, Nov 30, 2026: "you drag the unassigned ticket to the day and when you drop it on the day
+// the techs pop up and you select the tech then". Until then a ticket nobody had, dropped on a
+// day, only took the day and stayed in the tray; the technicians were a block that came up under
+// the held ticket and covered most of the days.
+
+export type DropOutcome =
+  /** One write, now: the move `planDrop` gives. */
+  | { kind: "move"; plan: MovePlan }
+  /** Nothing is written yet: the technicians pop up for this day, and a tap on one saves. */
+  | { kind: "ask"; ymd: string };
+
+/**
+ * What letting go on a target does. A ticket nobody has, dropped on a day, asks who gets it
+ * (also on the day it is already due: it still has nobody). Every other drop is `planDrop`'s:
+ * a ticket somebody has moves to the day and keeps its technician, as the desk grid's drag
+ * within a technician's row does; on the tray it is taken off. Null: nothing happens.
+ */
+export function dropOutcome(job: MoveJob, target: DropTarget | null): DropOutcome | null {
+  if (!target || !movableOnBoard(job)) return null;
+  if (target.kind === "day" && !job.technician_id) return { kind: "ask", ymd: target.ymd };
+  const plan = planDrop(job, target);
+  return plan ? { kind: "move", plan } : null;
+}
+
+/** The move a tap on a technician in the pop-up makes: that technician, the day dropped on. */
+export const askPlan = (job: MoveJob, ymd: string, techId: string): MovePlan | null =>
+  planDrop(job, { kind: "cell", techId, ymd });
+
+/** The pop-up's title: "Who gets #6090 on Thursday, Dec 4?" */
+export const askTitle = (number: number, ymd: string): string =>
+  `Who gets #${number} on ${dayTitle(ymd)}?`;
+
+/** For a screen reader, under the title. */
+export const ASK_HELP = "Tap a technician to give them the ticket. Cancel leaves it unassigned.";
 
 // ---- The day strip -----------------------------------------------------------------------------
 interface CountJob {
@@ -154,33 +200,17 @@ export function dayShort(ymd: string): string {
   return `${WEEKDAYS[new Date(y, m - 1, d).getDay()]!.slice(0, 3)}, ${MONTHS[m - 1]} ${d}`;
 }
 
-// ---- The technician dock -----------------------------------------------------------------------
-// Owner, Nov 19: "assigning service to the tech via the tech board on mobile isnt great think of
-// ways to improve it to drag and drop assigning better". On a phone about four technicians fit
-// between the day buttons and the tray, so a ticket bound for anyone further down had to be held
-// at the edge of the list until the page scrolled to them. Now the technicians come to the
-// finger: while a ticket is held, every technician is a small target in a block that sits right
-// above the tray, all on the screen at once. A target there is a technician's day like any row
-// (the same key, cellKey), so a drop on it is the same single write with the same rules.
+// ---- The technician block (Nov 19 and Nov 20), gone since Nov 30, 2026 -------------------------
+// While a ticket was held, every technician was a small target in a block right above the tray
+// (owner, Nov 19: "think of ways to improve it to drag and drop assigning better"; Nov 20: "once
+// we drag a job up the technician list appears anyway"). It covered the lower two thirds of the
+// screen, the days with it. On Nov 30 the owner asked for the technicians to pop up after the
+// drop on a day instead (`dropOutcome` above), so the block and its sizes are gone. What stays
+// from it: a held ticket's own day is chosen, and the note under a technician's name.
 
 /**
- * Which lifted ticket gets the dock: any ticket (owner, Nov 20: "remove the list of technicians
- * ... once we drag a job up the technician list appears anyway"). The dock is now the only place
- * a phone lists the technicians, so a ticket held on a day card needs it as much as one from the
- * tray.
- *
- * Until Nov 20 only a ticket from the tray got it (no technician, or no day yet). A ticket held
- * in the list could have the dock open under the finger, and letting go without moving would
- * have dropped it on whoever's name came up. That is covered since Nov 19: a ticket let go where
- * it lifted is put back (lib/hold-drag.ts, carried).
- */
-export const dockFor = (
-  job: Pick<MoveJob, "technician_id" | "scheduled_date"> | null | undefined,
-): boolean => !!job;
-
-/**
- * The day a lifted ticket is held for: its own day when that is in the week on the screen, so a
- * drop on a technician keeps the day. -1 when it has none here (the chosen day stays).
+ * The day a lifted ticket is held for: its own day when that is in the week on the screen.
+ * -1 when it has none here (the chosen day stays).
  */
 export function liftDayIndex(
   job: Pick<MoveJob, "scheduled_date"> | null | undefined,
@@ -193,53 +223,9 @@ export function liftDayIndex(
 export const dayCountWords = (n: number): string =>
   n === 0 ? "No tickets" : `${n} ${n === 1 ? "ticket" : "tickets"}`;
 
-/** A dock target's height, and the gap between two. A thumb's 44 pixels and a little more. */
-export const DOCK_ROW_PX = 48;
-export const DOCK_GAP_PX = 6;
 /**
- * The dock's own line of words and padding (44), and since Nov 20 its row of seven day targets
- * with the gap under it (50): with the technician rows gone from the page, the days a held
- * ticket can go to are in the dock too, under the finger.
- */
-export const DOCK_DAYS_PX = 50;
-export const DOCK_HEAD_PX = 44 + DOCK_DAYS_PX;
-
-/** The room the dock has: from the day buttons down to the tray (never less than nothing). */
-export function dockRoom(trayTop: number, listTop: number): number {
-  return Math.max(0, Math.round(trayTop - listTop));
-}
-
-/**
- * How far the page scrolls when a ticket lifts, to make room for the dock. Until the page is
- * scrolled its own heading sits above the day buttons, and on a short phone that leaves less
- * room than the technicians need. Scrolling brings the day buttons to the top of the screen
- * (where they stay) and frees that room. Only as far as is needed (`need` − `room`), as the day
- * buttons can still rise (`slack`), and as the page can still scroll (`left`).
- */
-export function dockScroll(need: number, room: number, slack: number, left: number): number {
-  return Math.max(0, Math.round(Math.min(need - room, slack, left)));
-}
-
-/** How tall the dock is with `count` technicians in `columns`. */
-export function dockHeight(count: number, columns: number): number {
-  const rows = Math.ceil(count / Math.max(1, columns));
-  return DOCK_HEAD_PX + rows * DOCK_ROW_PX + Math.max(0, rows - 1) * DOCK_GAP_PX;
-}
-
-/**
- * Two technicians across, so a name reads whole; three when two would not fit the room (a long
- * crew list, or a short phone). Every technician is on the screen either way.
- */
-export function dockColumns(count: number, room: number): 2 | 3 {
-  return dockHeight(count, 2) <= room ? 2 : 3;
-}
-
-/** The dock's line: "Drop on a technician · Thu, Nov 19". */
-export const dockTitle = (ymd: string): string => `Drop on a technician · ${dayShort(ymd)}`;
-
-/**
- * What a dock target says under the name: who has the ticket now (a drop there changes nothing
- * unless the day differs), else how many tickets that technician has that day.
+ * What a technician's button says under the name: who has the ticket now, else how many tickets
+ * that technician has that day.
  */
 export function dockNote(count: number, hasIt: boolean): string {
   if (hasIt) return "has it now";
@@ -294,6 +280,9 @@ export function moveWords(
   toName: string | null,
   fromName: string | null,
 ): MoveWords | null {
+  // Taken off and its day left alone: it goes back to the date it had before it was put on the
+  // board (Nov 30, 2026; ticket-board-date.ts), and the words say so.
+  const back = dateGivenBack(job, plan);
   const tech = job.technician_id ?? null;
   const day = job.scheduled_date ?? null;
   const techChanged = (plan.technician_id ?? null) !== tech;
@@ -308,11 +297,13 @@ export function moveWords(
   if (!plan.technician_id)
     return {
       main: `Take it off ${fromName ?? "its technician"}`,
-      sub: !to
-        ? "Unassigned, no day"
-        : dayChanged
-          ? `Unassigned, moves to ${to}`
-          : `Unassigned, still ${to}`,
+      sub: back
+        ? `Unassigned, back to ${dayShort(back)}`
+        : !to
+          ? "Unassigned, no day"
+          : dayChanged
+            ? `Unassigned, moves to ${to}`
+            : `Unassigned, still ${to}`,
     };
   return {
     main: `Give to ${toName ?? "this technician"}`,
@@ -326,14 +317,37 @@ export const moveWordsLine = (w: MoveWords): string => `${w.main}. ${w.sub}.`;
 /** Under a dragged ticket when letting go would change nothing. */
 export const DRAG_NO_CHANGE = "Let go to put it back";
 
+/**
+ * Over a day with a ticket nobody has (Nov 30, 2026): letting go asks who gets it, so the held
+ * ticket says so: "Put on Thu, Dec 4 / Then pick the technician".
+ */
+export const askWords = (ymd: string): MoveWords => ({
+  main: `Put on ${dayShort(ymd)}`,
+  sub: "Then pick the technician",
+});
+
 // ---- Words -------------------------------------------------------------------------------------
+// Nov 30, 2026: until then "Tap a ticket, tap the technician or the day it goes to, then the
+// button at the bottom. Or hold a ticket and drag it there." A held ticket no longer goes to a
+// technician: it goes to a day, and the technicians pop up there.
 export const PHONE_BOARD_HINT =
-  "Tap a ticket, tap the technician or the day it goes to, then the button at the bottom. Or hold a ticket and drag it there.";
+  "Hold an unassigned ticket, drag it onto a day and pick the technician. Tap a ticket to change it, or drag it back to Unassigned.";
 export const PHONE_BOARD_HINT_READ = "Who is where this week. Tap a ticket for its details.";
 
-/** What a move did, said once it is saved: "Ticket #6071: Garry Peters, Tue, Nov 17." */
-export function moveSummary(number: number, techName: string | null, plan: MovePlan): string {
+/**
+ * What a move did, said once it is saved: "Ticket #6071: Garry Peters, Tue, Nov 17."
+ * `backTo` (Nov 30, 2026): the date an unassigned ticket went back to (ticket-board-date.ts
+ * dateGivenBack), when it did: "Ticket #6071 is unassigned, back to Mon, Nov 16."
+ */
+export function moveSummary(
+  number: number,
+  techName: string | null,
+  plan: MovePlan,
+  backTo?: string | null,
+): string {
   const day = plan.scheduled_date ? dayShort(plan.scheduled_date) : null;
+  if (!plan.technician_id && backTo)
+    return `Ticket #${number} is unassigned, back to ${dayShort(backTo)}.`;
   if (!plan.technician_id)
     return `Ticket #${number} is unassigned${day ? `, still set for ${day}` : ""}.`;
   const who = techName ?? "a technician";

@@ -80,8 +80,8 @@ export const release = (s: HoldState): { drop: boolean; tap: boolean } => ({
 /**
  * Was the lifted ticket carried anywhere? A ticket that lifts and is let go where it lifted (the
  * finger never left the slop) is put back: it drops on nothing. The page can change under a
- * still finger at the lift (the open tray folds away, the technician dock opens), so what is
- * under it then is not something the finger chose (Nov 19).
+ * still finger at the lift (the open tray folds away; until Nov 30, 2026 a block of technicians
+ * opened too), so what is under it then is not something the finger chose (Nov 19).
  */
 export const carried = (liftX: number, liftY: number, x: number, y: number): boolean =>
   Math.hypot(x - liftX, y - liftY) > SLOP_PX;

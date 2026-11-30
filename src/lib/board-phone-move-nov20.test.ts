@@ -253,7 +253,11 @@ describe("the bar at the bottom of the pop-up", () => {
     expect(f).toContain(
       "props.onMove(j, { technician_id: tech || null, scheduled_date: date || null }); props.onClose();",
     );
-    expect(flat(page)).toContain("say: moveSummary(job.number, name, plan),");
+    // (Nov 30, 2026: it read "say: moveSummary(job.number, name, plan),". The line now also
+    // says the date an unassigned ticket went back to; lib/ticket-board-date.ts.)
+    expect(flat(page)).toContain(
+      "say: moveSummary(job.number, name, plan, dateGivenBack(job, plan)),",
+    );
   });
   it("Put back undoes the picking without saving anything", () => {
     expect(f).toContain(
@@ -298,9 +302,14 @@ describe("who gets the choices", () => {
 describe("hold and drag: the lifted ticket says what letting go will do", () => {
   const f = flat(phone);
   it("the same words as the button, worked from the target under the finger", () => {
+    // (Nov 30, 2026: it read "const dropPlan = dragged ? planDrop(dragged,
+    // parseDropKey(p.over)) : null;". A drop is now `dropOutcome`: a move says moveWords' words
+    // as before, and a ticket nobody has, over a day, says it will ask who gets it.)
     expect(f).toContain(
-      "const dropPlan = dragged ? planDrop(dragged, parseDropKey(p.over)) : null;",
+      "const dropOut = dragged ? dropOutcome(dragged, parseDropKey(p.over)) : null;",
     );
+    expect(f).toContain('dropOut?.kind === "ask" ? askWords(dropOut.ymd)');
+    expect(f).toMatch(/: dropOut \? moveWords\( dragged, dropOut\.plan,/);
     expect(f).toContain("{dropWords ? dropWords.sub : DRAG_NO_CHANGE}");
     expect(f).toContain(
       '? dropWords.main : dragged ? `#${dragged.number} ${dragged.customer_name}` : ""}',
@@ -327,12 +336,14 @@ describe("hold and drag: the lifted ticket says what letting go will do", () => 
 
 describe("the hint says the easy way first", () => {
   it("tap, tap, button; then the hold and drag", () => {
+    // (Nov 30, 2026: it read "Tap a ticket, tap the technician or the day it goes to, then the
+    // button at the bottom. Or hold a ticket and drag it there.", the taps first. The owner
+    // asked for the drag onto a day with the technicians popping up there, so that is said
+    // first now; the tap is still said, and still does what it did.)
     expect(PHONE_BOARD_HINT).toBe(
-      "Tap a ticket, tap the technician or the day it goes to, then the button at the bottom. Or hold a ticket and drag it there.",
+      "Hold an unassigned ticket, drag it onto a day and pick the technician. Tap a ticket to change it, or drag it back to Unassigned.",
     );
-    expect(PHONE_BOARD_HINT.indexOf("Tap a ticket")).toBeLessThan(
-      PHONE_BOARD_HINT.indexOf("hold a ticket"),
-    );
+    expect(PHONE_BOARD_HINT).toContain("Tap a ticket to change it");
     expect(flat(phone)).toContain(
       'canDrag ? "Tap to move it or see its details, hold to drag it." : "Tap for details."',
     );
