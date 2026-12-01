@@ -259,8 +259,11 @@ describe("4. Undo on a bid's status takes the opportunity back", () => {
     expect(hook).toContain("const t = bidStatusToast(asBidStatus(b.status), backTo);");
     const fns = flat("src/lib/bids.functions.ts");
     expect(fns).toContain("undo: z.boolean().optional(),");
+    // Dec 1, 2026 (owner: "add another status to bids called unused"): an Undo of Unused takes
+    // nothing back, because Unused moved nothing (bidMovesOpportunity). The Undo of a
+    // Submitted, Won or Lost pick is as it was.
     expect(fns).toContain(
-      'data.undo && data.status === "draft" ? await undoOpportunityFromBid(context, bid.id) : null;',
+      'data.undo && data.status === "draft" && bidMovesOpportunity(cur.status) ? await undoOpportunityFromBid(context, bid.id) : null;',
     );
     // Nov 30, 2026: the same answer now also carries `opportunity_kept` (a bid marked Won or
     // Lost leaves a Roof Care request's opportunity where it is), so the line is one of three.

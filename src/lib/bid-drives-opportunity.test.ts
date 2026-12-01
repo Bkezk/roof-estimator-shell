@@ -472,12 +472,15 @@ describe("A. the sync on the first save and on link (owner, Oct 12)", () => {
     // Nov 30, 2026: the same two calls, at the same moments. Their answer is now kept
     // (`synced =`), because a bid marked Won or Lost leaves a Roof Care request's opportunity
     // where it is and the page says why (bid-care-request-fix-nov30.test.ts).
+    // Dec 1, 2026 (owner: "add another status to bids called unused"): the rule is
+    // bidMovesOpportunity (bid-status.ts), which a draft and an unused bid both fail, where it
+    // was "not a draft". When it runs for a submitted, won or lost bid is unchanged.
     expect(bids).toContain(
-      'if (asBidStatus(bid.status) !== "draft" && (statusChanged || bid.opportunity_id)) synced = await syncOpportunityFromBid(context, bid.id);',
+      "if (bidMovesOpportunity(bid.status) && (statusChanged || bid.opportunity_id)) synced = await syncOpportunityFromBid(context, bid.id);",
     );
-    // The insert path is as it was.
+    // The insert path asks the same rule (Dec 1, 2026); it was "not a draft" too.
     expect(bids).toContain(
-      'if (status !== "draft" && bid.opportunity_id) synced = await syncOpportunityFromBid(context, bid.id);',
+      "if (bidMovesOpportunity(status) && bid.opportunity_id) synced = await syncOpportunityFromBid(context, bid.id);",
     );
   });
 });
@@ -811,12 +814,17 @@ describe("the migration, 20261012100000_bid_drives_opportunity.sql", () => {
     const bids = src("src/lib/bids.functions.ts");
     // Nov 30, 2026: the answer of each call is kept (`synced =`), for the sentence the page
     // says when a Roof Care request's opportunity was left where it is. Nothing else moved.
+    // Dec 1, 2026 (owner: "add another status to bids called unused"): the rule is
+    // bidMovesOpportunity (bid-status.ts), which a draft and an unused bid both fail, where it
+    // was "not a draft". When it runs for a submitted, won or lost bid is unchanged.
     expect(bids).toContain(
-      'if (asBidStatus(bid.status) !== "draft" && (statusChanged || bid.opportunity_id)) synced = await syncOpportunityFromBid(context, bid.id);',
+      "if (bidMovesOpportunity(bid.status) && (statusChanged || bid.opportunity_id)) synced = await syncOpportunityFromBid(context, bid.id);",
     );
     // Nov 18: the same branch also sends the bid's "Each step" notice (work-steps.ts).
+    // Dec 1, 2026: inside it the database is asked only for a status that can move an
+    // opportunity; the notice and the hand-back follow for every change, Unused included.
     expect(bids).toContain(
-      "if (asBidStatus(cur.status) !== data.status) { synced = await syncOpportunityFromBid(context, bid.id);",
+      "if (asBidStatus(cur.status) !== data.status) { if (bidMovesOpportunity(data.status)) synced = await syncOpportunityFromBid(context, bid.id); await tellBidStep(context, bid, { prevStatus: cur.status }, bid.updated_by_name);",
     );
     const opps = src("src/lib/opportunities.functions.ts");
     expect(opps).toContain(

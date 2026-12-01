@@ -27,7 +27,7 @@
  *                   Owner said 2 while the Work Overview list it links to showed 1).
  *   Done this week  tickets in done / invoiced / closed whose completed_at falls in this Sun–Sat
  *                   week (the List's This week; Oct 21), plus tasks marked done (done_at) in that week. A bid is neither: a
- *                   submitted / won / lost bid is not counted anywhere here.
+ *                   submitted / won / lost / unused bid is not counted anywhere here.
  *   Open opps       opportunities assigned to them, status open / contacted / quoted; the
  *                   number opens the Opportunities list filtered to that person
  *                   (`oppsHref`: ?status=allopen&assignee=<id>).

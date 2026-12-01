@@ -376,7 +376,8 @@ export const BID_STATUS_CHOICES: { value: BidStatus; label: string }[] = BID_STA
 
 /**
  * What a pick needs before it is saved, as on the Bids page: Won asks the day it was won, Lost
- * asks why; Submitted (and Draft) save at once.
+ * asks why; Submitted (and Draft) save at once, and so does Unused (owner, Dec 1, 2026: "bid
+ * variations that werent necessarily lost": it is not a loss, so no reason is asked).
  */
 export const bidStatusAsks = (status: BidStatus): "day" | "reason" | null =>
   status === "won" ? "day" : status === "lost" ? "reason" : null;

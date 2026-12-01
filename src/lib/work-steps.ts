@@ -36,6 +36,8 @@ const BID_LABELS: Readonly<Record<string, string>> = {
   submitted: "Submitted",
   won: "Won",
   lost: "Lost",
+  // Dec 1, 2026 (owner: "add another status to bids called unused").
+  unused: "Unused",
 };
 const label = (map: Readonly<Record<string, string>>, v: string) => map[v] ?? v;
 

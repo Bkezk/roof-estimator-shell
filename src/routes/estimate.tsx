@@ -842,6 +842,8 @@ function EstimatePage() {
   const [reminderOpen, setReminderOpen] = useState(false);
   const dueDateRef = useRef<HTMLInputElement>(null);
   // Picking Lost asks why (the same dialog the Bids list uses); anything else clears the reason.
+  // Unused (owner, Dec 1, 2026: "bid variations that werent necessarily lost but were selected")
+  // is not a loss: it asks nothing and saves at once.
   const changeStatus = (v: string) => {
     const st = asBidStatus(v);
     if (st === "lost") {

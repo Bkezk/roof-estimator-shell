@@ -23,7 +23,7 @@
  *   Overdue opportunities  open opportunities whose expected_close is before today
  *   Overdue bids           DRAFT bids whose due_date is before today (owner, Oct 12): the Bids
  *                          page's red "Overdue N days" and Work Overview's Overdue group; a
- *                          submitted / won / lost bid is never overdue
+ *                          submitted / won / lost / unused bid is never overdue
  *
  * "Today" is the viewer's calendar day, sent by the browser (lib/my-work.ts localYmd, the day My
  * Work uses), as YYYY-MM-DD; without one, the office's day (America/New_York, lib/tasks.ts
@@ -259,7 +259,8 @@ export function oppOverdueDays(
 
 /**
  * A draft bid past its due date (owner, Oct 12). Only a draft: a submitted bid is with the
- * customer, a won / lost one is finished — none of them is late, whatever the day says.
+ * customer, a won / lost one is finished, and so is an unused one (Dec 1, 2026: a variation that
+ * was not picked) — none of them is late, whatever the day says.
  */
 export const isOverdueBid = (
   b: { status: string | null; due_date: string | null | undefined },

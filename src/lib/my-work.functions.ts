@@ -103,7 +103,7 @@ export interface MyWorkResult {
    * Draft bids by due date (owner, Oct 12: "at the origination of bids we should have a bid due
    * date required so we can also have those show on this week, overdue, etc"), for a caller with
    * Estimate access ([] for anyone else): the drafts started by the people in scope (created_by),
-   * every draft for Everyone. A submitted / won / lost bid is never sent.
+   * every draft for Everyone. A submitted / won / lost / unused bid is never sent.
    */
   bids: BidIn[];
   /**

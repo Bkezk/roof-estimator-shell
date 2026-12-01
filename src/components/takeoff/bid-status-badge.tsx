@@ -1,4 +1,4 @@
-/** Small tinted badge for a linked bid's status (Draft / Submitted / Won / Lost). */
+/** Small tinted badge for a linked bid's status (Draft / Submitted / Won / Lost / Unused). */
 import { STATUS_BADGE_CLASSES, STATUS_LABELS, asBidStatus } from "@/lib/bid-status";
 import { cn } from "@/lib/utils";
 

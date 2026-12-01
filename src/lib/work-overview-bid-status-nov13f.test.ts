@@ -28,9 +28,17 @@ describe("the rules", () => {
       expect(bidStatusHere(kindOnly(k))).toBe(false);
   });
 
-  it("the choices are the Bids page's four, in its order, with its labels", () => {
+  // Dec 1, 2026 (owner: "id also like to add another status to bids called unused, this should
+  // appear after lost on the list"): five choices since then. It read "the Bids page's four".
+  it("the choices are the Bids page's five, in its order, with its labels", () => {
     expect(BID_STATUS_CHOICES.map((c) => c.value)).toEqual([...BID_STATUSES]);
-    expect(BID_STATUS_CHOICES.map((c) => c.label)).toEqual(["Draft", "Submitted", "Won", "Lost"]);
+    expect(BID_STATUS_CHOICES.map((c) => c.label)).toEqual([
+      "Draft",
+      "Submitted",
+      "Won",
+      "Lost",
+      "Unused",
+    ]);
     for (const c of BID_STATUS_CHOICES) expect(c.label).toBe(STATUS_LABELS[c.value]);
   });
 

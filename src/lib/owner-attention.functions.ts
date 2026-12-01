@@ -149,7 +149,8 @@ export const listOwnerAttention = createServerFn({ method: "GET" })
           ),
         ),
         // Drafts and submitted bids; the legacy statuses fold into those two (bid-status.ts), so
-        // only the finished ones are left out.
+        // only the finished ones are left out: won, lost and, since Dec 1, 2026, unused (owner:
+        // "bid variations that werent necessarily lost but were selected").
         readAll((after) =>
           afterId(
             sb
@@ -158,7 +159,7 @@ export const listOwnerAttention = createServerFn({ method: "GET" })
                 "id, name, kind, status, due_date, submitted_at, status_changed_at, updated_at, reminder_on, grand_total, created_by",
               )
               .is("deleted_at", null)
-              .not("status", "in", "(won,accepted,lost,denied)")
+              .not("status", "in", "(won,accepted,lost,denied,unused)")
               .order("id")
               .limit(PAGE),
             after,

@@ -513,7 +513,8 @@ function BidsPage() {
   const scopeRows =
     view === "byFolder" && folderOpen !== null ? bidsInFolder(filtered, folderOpen) : filtered;
   const allShownTicked = scopeRows.length > 0 && scopeRows.every((b) => combineSel.includes(b.id));
-  // Grouped Draft → Submitted → Won → Lost, in the list's order inside each group; filters above
+  // Grouped Draft → Submitted → Won → Lost → Unused (Unused since Dec 1, 2026: owner, "this
+  // should appear after lost on the list"), in the list's order inside each group; filters above
   // (and the open folder) apply first, and a group with nothing in it is left out.
   const groups = BID_STATUSES.map((status) => ({
     status,
@@ -659,7 +660,8 @@ function BidsPage() {
             "smaller so that it takes up less space", the icons "a bit closer together"). */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-part="bid-controls">
           {/* The bid due date (owner, Oct 12), red with the day count when a draft is past it
-            (work-counts.ts bidOverdueDays: a submitted / won / lost bid is never overdue). */}
+            (work-counts.ts bidOverdueDays: a submitted / won / lost / unused bid is never
+            overdue). */}
           <span
             className="min-w-[6.5rem] text-right text-xs tabular-nums text-muted-foreground"
             data-col="due"
@@ -785,7 +787,7 @@ function BidsPage() {
     );
   };
 
-  /** The status groups (Draft → Submitted → Won → Lost): the list, and the inside of a folder. */
+  /** The status groups (Draft → Submitted → Won → Lost → Unused): the list, and inside a folder. */
   const statusGroups = (
     <div className="grid gap-8">
       {groups.map(({ status, rows }) => {

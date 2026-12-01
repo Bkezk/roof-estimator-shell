@@ -501,7 +501,7 @@ export function RemindersSettings() {
 
               <TypeCard
                 type="bid"
-                help="The date is the bid's due date. Only a draft is reminded; a submitted, won or lost bid is not."
+                help="The date is the bid's due date. Only a draft is reminded; a submitted, won, lost or unused bid is not."
               >
                 <Line label={LINE_LABELS.coming_up} who={picker("bid", "coming_up")}>
                   A notice {field("bid_due_notice_days")} days before the due date (0 = on the due

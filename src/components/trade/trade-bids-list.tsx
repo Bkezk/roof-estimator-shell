@@ -386,7 +386,7 @@ export function TradeBidsList() {
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-part="bid-controls">
           {/* The due date, red with the day count when a draft is past it (bidOverdueDays, the
-              rule Project Bids uses: a submitted, won or lost bid is never overdue). */}
+              rule Project Bids uses: a submitted, won, lost or unused bid is never overdue). */}
           <span
             className="min-w-[6.5rem] text-right text-xs tabular-nums text-muted-foreground"
             data-col="due"
