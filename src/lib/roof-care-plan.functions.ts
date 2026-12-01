@@ -26,6 +26,7 @@ import { isFieldOnly, managesTickets, seesInvoices } from "@/lib/access";
 import { chunkIds } from "@/lib/chunk-ids";
 import { databaseRpc } from "@/lib/database-rpc";
 import { readProfile } from "@/lib/profile-cache.server";
+import { sameDayRefusalFor } from "@/lib/roof-care-same-day.functions";
 import { allowanceLineSource, allowancePlanOf } from "@/lib/roof-care-allowance";
 import {
   EMAIL_BAD,
@@ -892,6 +893,9 @@ const signUpInput = z.object({
   // A manager or an admin ticked that the typed size is right, though the map shows a roof
   // more than 20% larger (Nov 20). Anyone else's tick is refused by the database.
   size_ok: z.boolean().optional(),
+  // The ticket the sign-up was opened on (Dec 1, 2026): for the same day inspection, it is not
+  // one of the person's "other jobs" today. Checked on the server against the property.
+  job_id: z.string().uuid().optional(),
 });
 
 /**
@@ -956,6 +960,19 @@ async function signUpPlan(
     if (mapSqft != null && sizeAgainstMap(data.sqft, mapSqft) === "smaller") {
       const boss = managesTickets(p);
       if (!boss || !data.size_ok) throw new Error(sizeSmallerLine(mapSqft, data.sqft, boss));
+    }
+    // The same day inspection (owner, Dec 1, 2026: "the same day inspection on the care plan
+    // should only be offered with the technician that is offering it has no other jobs assigned
+    // to them that day or the other jobs are completed and its not past noon. if it is the same
+    // day inspection should not be offered."). The window does not draw the choice then; here
+    // it is refused, for every door a plan is signed through, with a fresh read of the person's
+    // jobs and the server's own clock (roof-care-same-day.ts). Nothing is signed.
+    if (data.first === "now") {
+      const refused = await sameDayRefusalFor(context, p, {
+        site_id: site.id,
+        job_id: data.job_id,
+      });
+      if (refused) throw new Error(refused);
     }
     const drive = from?.drive ?? (await siteDrive(sb, site));
     if (!drive) throw new Error(NOT_PLACED_LINE);

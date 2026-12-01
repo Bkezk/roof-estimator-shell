@@ -143,7 +143,12 @@ const signData = (over: Record<string, unknown> = {}) => ({
   site_id: SITE,
   plan: "care",
   sqft: 1,
-  first: "now",
+  // (Dec 1, 2026: this was "now", the same day inspection. Since that day it is offered only by
+  // a technician with no other job open today and not past noon (roof-care-same-day.ts), so the
+  // manager and the office here would be refused it. These tests are about the roof size, not
+  // the first inspection: they sign with the inspection window. The same day rule has its own
+  // tests, roof-care-same-day-dec01.test.ts.)
+  first: "window",
   pay_method: "check",
   agreed_by: "Pat Smith",
   terms_agreed: true,

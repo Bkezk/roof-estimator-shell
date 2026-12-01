@@ -66,6 +66,15 @@ import {
 } from "@/lib/public-requests";
 import { publicCarePrefill } from "@/lib/public-requests.functions";
 import { roofCareCheckoutReady, startPlanCheckout } from "@/lib/roof-care-checkout.functions";
+import {
+  firstPickKept,
+  firstVisitChoices,
+  isSameDayRefusal,
+  sameDayClock,
+  sameDayLine,
+  sameDayOffer,
+} from "@/lib/roof-care-same-day";
+import { roofCareSameDayJobs } from "@/lib/roof-care-same-day.functions";
 import { PAY_HELD_SIZE, SIGNED_PAY_BY_LINK, SIGNED_SIZE_FIRST } from "@/lib/roof-care-pay-link";
 import { emailPlanNewPrice } from "@/lib/roof-care-pay-link.functions";
 import {
@@ -3011,6 +3020,43 @@ function SignUpDialog({
   const [pricedFor, setPricedFor] = useState<number | null>(null);
   const [plan, setPlan] = useState<PlanKey | null>(prefill?.plan ?? null);
   const [first, setFirst] = useState<FirstVisit | null>(null);
+  // The same day inspection (owner, Dec 1, 2026: "the same day inspection on the care plan
+  // should only be offered with the technician that is offering it has no other jobs assigned
+  // to them that day or the other jobs are completed and its not past noon. if it is the same
+  // day inspection should not be offered."). The rule is roof-care-same-day.ts, and the server
+  // asks it again at Sign up. The person's other jobs today are read when the window opens and
+  // again every minute; the clock is read again every 15 seconds and is turned into the
+  // office's time by the rule, never the phone's time zone. The kept instant changes only when
+  // noon or midnight is crossed (sameDayClock), so the window is not drawn again each time.
+  const technician = !!profile?.technician;
+  const sameDayJobsFn = useServerFn(roofCareSameDayJobs);
+  const sameDayJobs = useQuery({
+    queryKey: ["roof-care-same-day", siteId, ticketId],
+    queryFn: () =>
+      sameDayJobsFn({ data: { site_id: siteId, ...(ticketId ? { job_id: ticketId } : {}) } }),
+    enabled: technician,
+    staleTime: 0,
+    gcTime: 0,
+    refetchInterval: 60_000,
+    retry: 1,
+  });
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setClock((was) => sameDayClock(was, new Date())), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  const sameDay = sameDayOffer({
+    technician,
+    other_jobs: sameDayJobs.data?.other_jobs ?? null,
+    at: clock,
+  });
+  const firstChoices = firstVisitChoices(sameDay.offered);
+  const sameDayWhy = sameDayLine(sameDay, sameDayJobs.isError);
+  // Picked, and then noon passed or another job turned up: the pick is cleared, the line under
+  // the choices says why, and Sign up waits for another choice.
+  useEffect(() => {
+    setFirst((f) => firstPickKept(f, sameDay.offered));
+  }, [sameDay.offered]);
   const [days, setDays] = useState("");
   const [agreedBy, setAgreedBy] = useState(prefill?.agreed_by ?? "");
   const [notes, setNotes] = useState(() => (prefill ? carePrefillNote(prefill) : ""));
@@ -3120,6 +3166,9 @@ function SignUpDialog({
         // The price on the screen: the plan is saved at it or not at all (Nov 19).
         shown_price: plans.find((o) => o.plan === plan)!.price,
         ...(sizeCheck === "smaller" && manager && sizeOk ? { size_ok: true } : {}),
+        // Dec 1, 2026: the ticket this window was opened on is not one of the person's "other
+        // jobs" for the same day inspection. The server checks it against the property.
+        ...(ticketId ? { job_id: ticketId } : {}),
       };
       let made: RoofCarePlan;
       if (prefill) {
@@ -3223,6 +3272,14 @@ function SignUpDialog({
         return;
       }
       toast.error(`Could not sign them up: ${message}`, { duration: 20_000 });
+      // Dec 1, 2026: the server no longer offers the same day inspection (noon passed, or
+      // another job turned up since the window read them). The pick is cleared and the rule is
+      // read again, so the line under the choices says why.
+      if (isSameDayRefusal(message)) {
+        setFirst((f) => (f === "now" ? null : f));
+        setClock(new Date());
+        void sameDayJobs.refetch();
+      }
       // The price moved since it was shown: read the prices again, so the form shows the new
       // one and the tick has to be given again for it.
       if (isPriceChanged(message) && size) {
@@ -3405,7 +3462,9 @@ function SignUpDialog({
               <SignStep n={3} title="Your first inspection">
                 <fieldset className="space-y-2">
                   <legend className="sr-only">Your first inspection</legend>
-                  {(["now", "days", "window"] as const).map((c) => (
+                  {/* Dec 1, 2026: "now", the same day inspection, is drawn only when the rule
+                      offers it (firstVisitChoices, roof-care-same-day.ts). */}
+                  {firstChoices.map((c) => (
                     <div key={c} className="space-y-0.5">
                       <label className="flex flex-wrap items-center gap-2">
                         <input
@@ -3447,6 +3506,17 @@ function SignUpDialog({
                       )}
                     </div>
                   ))}
+                  {/* Why the same day inspection is not among the choices, so the technician can
+                      answer the customer. Nothing for the office: the choice is not theirs. */}
+                  {sameDayWhy && (
+                    <p
+                      className="text-sm text-muted-foreground"
+                      data-sign-line="same-day-not-offered"
+                      data-same-day-why={sameDay.why ?? undefined}
+                    >
+                      {sameDayWhy}
+                    </p>
+                  )}
                   {first === "days" && !dates && (
                     <p className="text-xs text-destructive">Type the days, 1 to 365.</p>
                   )}
