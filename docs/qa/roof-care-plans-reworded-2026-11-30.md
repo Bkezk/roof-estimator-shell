@@ -77,3 +77,21 @@ Reported to him in the session and kept in `office_reference_notes`, key
   back: the same inside the standard drive, Roof Guard lower by two trips' extra drive beyond it.
 - In a browser, on the code as it is: the public page and the printed sheet show the new lines
   and none of the old words.
+
+## Dec 1: the words under four additional services
+
+The back of the printed sheet lists the additional services with one line under each. He gave
+his own words for four of them:
+
+- **Re-roofs & new roofs:** "A quote for a new roof or a replacement."
+- **Roof inspections:** "A full look at the roof, with a photo report and a list of
+  recommendations."
+- **Roof Care plans:** "Two inspections a year with preventative maintenance built in. See the
+  other side of this sheet."
+- **Gutters & downspouts:** "Cleaned, repaired or replaced, so water drains from the roof as
+  designed."
+
+The other four lines and the eight names are as they were. The lines are only on the printed
+sheet: the public Request service form lists the names with no line. Test:
+`src/lib/leave-behind-service-words-dec01.test.ts`, whose four "says" tests fail on the code
+before.

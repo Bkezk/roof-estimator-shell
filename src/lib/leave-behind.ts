@@ -131,6 +131,8 @@ export interface SheetService {
  * line. Keyed by the saved name, in small letters. A service the office adds later prints under
  * its own saved name with no line, so nothing on the sheet is ever invented for it.
  */
+// Dec 1, 2026: four of these lines are the owner's own words now (roof inspections, re-roofs
+// and new roofs, Roof Care plans, gutters and downspouts).
 const SERVICE_WORDS: Readonly<Record<string, SheetService>> = {
   "roof leak or repair": {
     title: "Roof leaks & repairs",
@@ -138,19 +140,19 @@ const SERVICE_WORDS: Readonly<Record<string, SheetService>> = {
   },
   "roof inspection": {
     title: "Roof inspections",
-    line: "A full look at the roof, with a photo report and a list of what it needs.",
+    line: "A full look at the roof, with a photo report and a list of recommendations.",
   },
   "roof replacement or new roof quote": {
     title: "Re-roofs & new roofs",
-    line: "A quote for a full replacement, or for the roof on a new building or addition.",
+    line: "A quote for a new roof or a replacement.",
   },
   "roof care maintenance plan": {
     title: "Roof Care plans",
-    line: "Two inspections a year with the upkeep built in. See the other side of this sheet.",
+    line: "Two inspections a year with preventative maintenance built in. See the other side of this sheet.",
   },
   "gutters and downspouts": {
     title: "Gutters & downspouts",
-    line: "Cleaned, repaired or replaced, so water leaves the roof the way it should.",
+    line: "Cleaned, repaired or replaced, so water drains from the roof as designed.",
   },
   "sheet metal and flashing": {
     title: "Sheet metal & flashing",
