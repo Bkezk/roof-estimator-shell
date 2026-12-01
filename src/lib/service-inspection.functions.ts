@@ -26,6 +26,8 @@ import { canAccess, dispatchesTickets, isOffice, managesTickets } from "@/lib/ac
 import { INSPECTION_OUTCOMES, type InspectionOutcome } from "@/lib/inspection";
 import { officeStageMessage } from "@/lib/office-stage-message";
 import { ticketDateProblem } from "@/lib/ticket-date";
+import type { TicketDuplicateAnswer } from "@/lib/ticket-duplicate";
+import { duplicateTicketAsk, noteMadeAnyway } from "@/lib/ticket-duplicate.server";
 import {
   inspectionComplete,
   inspectionSchema,
@@ -440,6 +442,12 @@ export const createRepairFromInspection = createServerFn({ method: "POST" })
         service_type: z.enum(["repair", "warranty", "other"]),
         /** The repair ticket's date (every ticket has one — owner, Oct 1). */
         scheduled_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        /**
+         * "Make it anyway" (owner, Dec 1, 2026): without it a repair ticket that looks like one
+         * made for this property in the last 24 hours is not made, and the answer is the
+         * question (lib/ticket-duplicate.ts).
+         */
+        confirm_duplicate: z.boolean().optional(),
       })
       .parse(d),
   )
@@ -447,7 +455,9 @@ export const createRepairFromInspection = createServerFn({ method: "POST" })
     async ({
       data,
       context,
-    }): Promise<{ id: string; number: number; existing: boolean } & OpportunityMoved> => {
+    }): Promise<
+      ({ id: string; number: number; existing: boolean } & OpportunityMoved) | TicketDuplicateAnswer
+    > => {
       const p = await me(context);
       if (!canAccess(p, "service") || !managesTickets(p))
         throw new Error("Only a manager creates a repair ticket");
@@ -477,6 +487,18 @@ export const createRepairFromInspection = createServerFn({ method: "POST" })
         items: ins.items,
         notes: ins.notes.trim() || (job.closing_notes ?? ""),
       });
+      // The same ticket made twice (owner, Dec 1, 2026: "if someone makes the same ticket for
+      // the same property within 24 hours we need a popup that says are you sure"). Another
+      // ticket of this type made for this property in the last 24 hours: nothing is written,
+      // the answer is what was found, and "Make it anyway" sends this again with
+      // confirm_duplicate (lib/ticket-duplicate.ts). This inspection's own repair ticket is not
+      // this question: it was answered above (`already`).
+      const same = await duplicateTicketAsk(
+        sb,
+        { service_type: data.service_type, account_id: job.account_id, site_id: job.site_id },
+        data.confirm_duplicate,
+      );
+      if (same.stop) return same.stop;
       const { data: row, error: iErr } = await sb
         .from("service_jobs")
         .insert({
@@ -508,6 +530,8 @@ export const createRepairFromInspection = createServerFn({ method: "POST" })
         }
         throw new Error(iErr.message);
       }
+      // "Make it anyway" was pressed: the choice is one line in the new ticket's activity.
+      await noteMadeAnyway(sb, row.id, same.found, { id: context.userId, name: nameOf(p) });
       await sb.from("service_job_events").insert({
         service_job_id: job.id,
         kind: "note",

@@ -208,6 +208,8 @@ import { AerialSection } from "@/components/service/aerial-markup";
 import { InspectionNextStep, InspectionSection } from "@/components/service/inspection-section";
 import { WorkChainLine } from "@/components/work-chain-line";
 import { sayOpportunityMove } from "@/lib/opportunity-move-toast";
+import { TicketDuplicateDialog } from "@/components/service/ticket-duplicate-dialog";
+import { isDuplicateAnswer, type TicketDuplicateAsk } from "@/lib/ticket-duplicate";
 import { NeedsActionStrip, UntouchedBadge, untouchedKey } from "@/components/crm/contact-log";
 import { TicketActivity } from "@/components/service/ticket-activity";
 import { MaterialsPosFold } from "@/components/service/materials-pos-fold";
@@ -1746,8 +1748,13 @@ function TicketEditor({ job, seed }: { job: ServiceJobWithTech | null; seed?: Se
   // No separate "Opened <date> by <name>" line any more (owner, Oct 21: "the opened date is
   // shown twice; the one on the timeline is sufficient") — the strip's Open cell carries it.
 
+  // The same ticket made twice (owner, Dec 1, 2026: "if someone makes the same ticket for the
+  // same property within 24 hours we need a popup that says are you sure so we dont duplicate
+  // tickets unintentionally."). The server made nothing and answered with what it found: the
+  // popup asks, and "Make it anyway" sends the same ticket again with the person's yes.
+  const [sameAsk, setSameAsk] = useState<TicketDuplicateAsk | null>(null);
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: (v: { confirmDuplicate?: boolean } | void) => {
       // The field page edits the notes alone (Oct 21): the rest goes back as the ticket has it
       // (lib/field-ticket-page.ts fieldNotesInput), nothing the office owns is sent.
       const input: ServiceJobInput = fieldPage
@@ -1796,11 +1803,20 @@ function TicketEditor({ job, seed }: { job: ServiceJobWithTech | null; seed?: Se
             ...(!job && seed?.from_opportunity_id
               ? { from_opportunity_id: seed.from_opportunity_id }
               : {}),
+            // "Make it anyway" on the popup: a new ticket only.
+            ...(!job && v?.confirmDuplicate ? { confirm_duplicate: true } : {}),
           };
       return saveFn({ data: input });
     },
     onSuccess: (row) => {
       void qc.invalidateQueries({ queryKey: ["service-jobs"] });
+      // Not a ticket: the question. Nothing was made; the popup asks it. (The list is read again
+      // all the same: it then shows the ticket that is already there.)
+      if (isDuplicateAnswer(row)) {
+        setSameAsk(row.duplicate_ask);
+        return;
+      }
+      setSameAsk(null);
       if (row.account_id) void qc.invalidateQueries({ queryKey: ["account", row.account_id] });
       void qc.invalidateQueries({ queryKey: ["accounts"] });
       if (sendCrew) {
@@ -1865,6 +1881,11 @@ function TicketEditor({ job, seed }: { job: ServiceJobWithTech | null; seed?: Se
       }
     },
     onError: (e) => toast.error(`Could not save the ticket: ${errText(e)}`),
+    // "Make it anyway" was refused: the popup goes, so the form and the reason are both in
+    // sight. Nothing was made.
+    onSettled: (_row, e) => {
+      if (e) setSameAsk(null);
+    },
   });
 
   const stageMut = useMutation({
@@ -3016,6 +3037,16 @@ function TicketEditor({ job, seed }: { job: ServiceJobWithTech | null; seed?: Se
       </FoldAllContext.Provider>
 
       {saveBar}
+
+      {/* A new ticket that looks like one made in the last 24 hours (owner, Dec 1, 2026). */}
+      {!job && (
+        <TicketDuplicateDialog
+          ask={sameAsk}
+          busy={save.isPending}
+          onMake={() => save.mutate({ confirmDuplicate: true })}
+          onCancel={() => setSameAsk(null)}
+        />
+      )}
 
       {job && (
         <AlertDialog
