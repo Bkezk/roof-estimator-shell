@@ -881,7 +881,8 @@ longer takes "any leak call travel we did not charge" off a refund, and the last
 are also not responsible for leaks from a condition we reported and you chose not to repair."
 The refund's arithmetic still takes leak call travel off when a plan has any, which is nothing
 while Roof Guard has no free leak calls. If free leak calls ever come back, term 9 must name the
-travel again first, in a new version.
+travel again first, in a new version. The Roof Care Setup page says so under the leak calls box
+when a number above 0 is typed there (`src/lib/roof-care-leak-calls-warning.ts`).
 
 ## Correcting a roof size (Nov 24)
 

@@ -104,3 +104,23 @@ word as above. Six of them fail on the morning's terms. The history test knows t
 fingerprint and that the morning's set was filed unchanged. The older test that said the refund
 term names the leak call travel now says which filed sets name it and that the set in use does
 not. The local public page was opened again and the terms read off the screen.
+
+## The warning beside the leak calls box
+
+He said "go on 1" to the warning. On the Roof Care Setup page, a number above 0 typed in "Roof
+Guard: leak calls per year" shows one amber line right under the box, before Save:
+
+"With free leak calls, a refund takes off the travel of the leak calls we did not charge, and
+the plan's terms no longer say so. Have term 9 of the terms changed before you save this number."
+
+- It warns and does not stop Save: the number is his to type.
+- It asks the terms in use (`leakCallsTermsWarning` in
+  `src/lib/roof-care-leak-calls-warning.ts`). Once the refund term names leak call travel again,
+  in a new version, the line is gone by itself.
+- Nothing is said at 0, for an empty box or for a box that is not a number.
+
+Proof: `src/lib/roof-care-leak-calls-warning-dec01.test.ts`, eight tests, none of which could
+pass before. On the local page, signed in as the test login: the box read 0 as saved and showed
+no warning; typing 2 and 1 showed it; 0, an empty box and "two" did not; it sat under its own box
+and above the next one; on a phone's width it stayed inside the screen. The box was put back to
+0 and nothing was saved (the run counted the saves it sent: none).

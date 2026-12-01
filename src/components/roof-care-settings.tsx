@@ -9,7 +9,7 @@
  * Every box starts blank and a blank is "not typed". Nothing is priced from a missing number:
  * the page lists what is missing instead. Admins only (the gate, the server and the database).
  */
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Loader2, MapPin, Plus, Save, Trash2 } from "lucide-react";
@@ -38,6 +38,7 @@ import {
   type PlanField,
   type RoofCareDraft,
 } from "@/lib/roof-care-form";
+import { leakCallsTermsWarning } from "@/lib/roof-care-leak-calls-warning";
 import {
   money0,
   PLAN_KEYS,
@@ -188,6 +189,9 @@ function Editor(props: {
   const read = useMemo(() => settingsFromDraft(draft), [draft]);
   // Under the two trip charge boxes: what the baseline trip costs us and what they charge.
   const tripNote = useMemo(() => tripChargeNote(read.settings), [read]);
+  // Under the leak calls box (owner, Dec 1: "go on 1"): free leak calls come off a refund, and
+  // the terms no longer say so.
+  const leakWarning = useMemo(() => leakCallsTermsWarning(read.settings.guard_leak_calls), [read]);
   // What stops a price: a box that is not a number, then a number still missing.
   const missing = useMemo(
     () => (read.problems.length ? read.problems : settingsProblems(read.settings)),
@@ -218,12 +222,23 @@ function Editor(props: {
             </CardHeader>
             <CardContent className="space-y-3">
               {g.keys.map((k) => (
-                <div key={k} className="grid grid-cols-[1fr_7rem] items-center gap-3">
-                  <Label htmlFor={`rc-${k}`} className="font-normal">
-                    {SETTING_LABELS[k]}
-                  </Label>
-                  <Box id={`rc-${k}`} value={draft.values[k]} onChange={(v) => setValue(k, v)} />
-                </div>
+                <Fragment key={k}>
+                  <div className="grid grid-cols-[1fr_7rem] items-center gap-3">
+                    <Label htmlFor={`rc-${k}`} className="font-normal">
+                      {SETTING_LABELS[k]}
+                    </Label>
+                    <Box id={`rc-${k}`} value={draft.values[k]} onChange={(v) => setValue(k, v)} />
+                  </div>
+                  {k === "guard_leak_calls" && leakWarning && (
+                    <p
+                      role="alert"
+                      className="rounded-md border border-amber-500/60 bg-amber-500/10 px-3 py-2 text-sm"
+                      data-leak-calls-warning
+                    >
+                      {leakWarning}
+                    </p>
+                  )}
+                </Fragment>
               ))}
               {g.keys.includes("trip_charge_per_hour") && tripNote && (
                 <p className="text-xs text-muted-foreground" data-trip-charge-note>
