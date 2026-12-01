@@ -52,6 +52,9 @@ import {
   setupHomeFor,
   type PricingPress,
 } from "@/lib/menu-places";
+import { NavDot } from "@/components/nav-dot";
+import { ESTIMATE_PRICING_KEY } from "@/lib/nav-dots";
+import { useNavDots } from "@/lib/use-nav-dots";
 import { ThemeToggle } from "@/components/theme-toggle";
 import {
   Sidebar,
@@ -433,6 +436,17 @@ export function AppSidebar() {
     navigate({ to: "/login" });
   };
 
+  // Menu dots (owner, Dec 1, 2026: "individual users should have the option to customize the nav
+  // bar by putting a small colored dot by whichever nav menu option they want"). The person's
+  // own, picked on My account › Appearance and keyed by the option's address (lib/nav-dots.ts).
+  // Wide and on a phone the dot follows the name; in the icons only menu it sits on the icon's
+  // corner. It is written before the name in both, so the name is still the row's last child and
+  // is still cut short when it is too long. An option with no dot draws nothing more.
+  const { dots } = useNavDots();
+  const dotAt = (key: string) => (
+    <NavDot colour={dots[key]} place={collapsed ? "on-icon" : "after-name"} />
+  );
+
   const renderItems = (items: ServiceItem[]) =>
     items
       .filter((item) => item.page === null || can(item.page))
@@ -453,6 +467,7 @@ export function AppSidebar() {
           >
             <Link to={item.urlFor ? item.urlFor(profile) : item.url}>
               <item.icon className="h-4 w-4" />
+              {dotAt(item.url)}
               {!collapsed && <span>{item.title}</span>}
             </Link>
           </SidebarMenuButton>
@@ -479,6 +494,7 @@ export function AppSidebar() {
               <SidebarMenuButton asChild isActive={isActive(item.url)} tooltip={item.title}>
                 <Link to={item.url}>
                   <item.icon className="h-4 w-4" />
+                  {dotAt(item.url)}
                   <span>{item.title}</span>
                 </Link>
               </SidebarMenuButton>
@@ -530,6 +546,7 @@ export function AppSidebar() {
             <SidebarMenuButton asChild isActive={isActive(item.url)} tooltip={item.title}>
               <Link to={item.url}>
                 <item.icon className="h-4 w-4" />
+                {dotAt(item.url)}
                 {!collapsed && <span>{item.title}</span>}
               </Link>
             </SidebarMenuButton>
@@ -545,6 +562,7 @@ export function AppSidebar() {
       <SidebarMenuButton asChild isActive={isActive(TRADE_BIDS_PATH)} tooltip="Trade Bids">
         <Link to={TRADE_BIDS_PATH}>
           <PaintRoller className="h-4 w-4" />
+          {dotAt(TRADE_BIDS_PATH)}
           {!collapsed && <span>Trade Bids</span>}
         </Link>
       </SidebarMenuButton>
@@ -555,6 +573,7 @@ export function AppSidebar() {
       <SidebarMenuButton asChild isActive={isActive(item.url)} tooltip={item.title}>
         <Link to={item.url}>
           <item.icon className="h-4 w-4" />
+          {dotAt(item.url)}
           {!collapsed && <span>{item.title}</span>}
         </Link>
       </SidebarMenuButton>
@@ -610,6 +629,7 @@ export function AppSidebar() {
                   >
                     <Link to="/my-work">
                       <ListTodo className="h-4 w-4" />
+                      {dotAt("/my-work")}
                       {!collapsed && <span>Work Overview</span>}
                     </Link>
                   </SidebarMenuButton>
@@ -648,6 +668,7 @@ export function AppSidebar() {
                   >
                     <Link to={item.url}>
                       <item.icon className="h-4 w-4" />
+                      {dotAt(item.url)}
                       {!collapsed && <span>{item.title}</span>}
                     </Link>
                   </SidebarMenuButton>
@@ -672,6 +693,7 @@ export function AppSidebar() {
                     <SidebarMenuButton asChild isActive={isActive(item.url)} tooltip={item.title}>
                       <Link to={item.url}>
                         <item.icon className="h-4 w-4" />
+                        {dotAt(item.url)}
                         {!collapsed && <span>{item.title}</span>}
                       </Link>
                     </SidebarMenuButton>
@@ -701,6 +723,9 @@ export function AppSidebar() {
                         >
                           <CircleDollarSign className="h-4 w-4" />
                           <span>Estimate Pricing</span>
+                          {/* Its arrow is the row's last child, so the dot is written after
+                              the name here. This row is not in the icons only menu. */}
+                          <NavDot colour={dots[ESTIMATE_PRICING_KEY]} place="in-line" />
                           <ChevronRight
                             className={`ml-auto h-4 w-4 transition-transform ${pricingOpen ? "rotate-90" : ""}`}
                             aria-hidden
@@ -740,6 +765,7 @@ export function AppSidebar() {
                   >
                     <Link to={item.url}>
                       <item.icon className="h-4 w-4" />
+                      {dotAt(item.url)}
                       {!collapsed && <span>{item.title}</span>}
                     </Link>
                   </SidebarMenuButton>

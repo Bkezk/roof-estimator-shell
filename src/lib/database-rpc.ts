@@ -143,6 +143,13 @@ type RpcContracts = {
     Args: { p_opp: string };
     Returns: boolean;
   };
+  // 20261201300000_profiles_nav_dots.sql (owner, Dec 1, 2026: a small coloured dot beside a
+  // menu option; nav-dots.ts). The save of a person's own dots: the whole map goes in and comes
+  // back as kept.
+  set_my_nav_dots: {
+    Args: { p_dots: Json };
+    Returns: Json;
+  };
 };
 type RpcDatabase = Omit<Database, "public"> & {
   public: Omit<Database["public"], "Functions"> & {
@@ -183,6 +190,24 @@ type NoticeChoicesDatabase = Omit<Database, "public"> & {
  */
 export function profilesWithNotifyOff(client: SupabaseClient<Database>) {
   return (client as unknown as SupabaseClient<NoticeChoicesDatabase>).from("profiles");
+}
+
+type NavDotsDatabase = Omit<Database, "public"> & {
+  public: Omit<Database["public"], "Tables"> & {
+    Tables: Omit<Tables, "profiles"> & {
+      profiles: Omit<Profiles, "Row"> & { Row: Profiles["Row"] & { nav_dots: Json } };
+    };
+  };
+};
+
+/**
+ * `profiles.nav_dots` (20261201300000_profiles_nav_dots.sql; owner, Dec 1, 2026): a person's own
+ * menu dots, which the generated types do not list. The same table, client and row rules; only
+ * the one column is added to what a select may name (a loose cast). Until the migration is
+ * applied a select that names it comes back as an error, which the caller reads as "no dots".
+ */
+export function profilesWithNavDots(client: SupabaseClient<Database>) {
+  return (client as unknown as SupabaseClient<NavDotsDatabase>).from("profiles");
 }
 
 type StepLateMark = { opportunity_id: string; told_at: string };
