@@ -580,7 +580,13 @@ describe("signing a customer up", () => {
     site_id: SITE,
     plan: "guard",
     sqft: 20000,
-    first: "now",
+    // (Dec 1, 2026: this was "now", the same day inspection. Since that day it is offered only
+    // by a technician with no other job open today and not past noon, by the office's clock
+    // (roof-care-same-day.ts), so a sign-up by Ann Admin at whatever hour the tests run is
+    // refused. These tests are about the price and the drive, not the first inspection: they
+    // sign with the inspection window. The same day rule has its own tests,
+    // roof-care-same-day-dec01.test.ts.)
+    first: "window",
     days: null,
     // (Nov 19: the sign-up asks how they pay, by check or by card.)
     pay_method: "check",
@@ -655,7 +661,8 @@ describe("signing a customer up", () => {
         p_hours: 3.5,
         p_miles: 180,
         p_estimated: false,
-        p_first: "now",
+        // (Dec 1, 2026: "now" until that day; see the note on `form` above.)
+        p_first: "window",
         p_days: 0,
         p_agreed_by: "Pat Smith",
         p_notes: "",
