@@ -60,6 +60,8 @@ import {
   type TicketInspection,
 } from "@/lib/service-inspection.functions";
 import { refreshOpportunity, sayOpportunityMove } from "@/lib/opportunity-move-toast";
+import { TicketDuplicateDialog } from "@/components/service/ticket-duplicate-dialog";
+import { isDuplicateAnswer, type TicketDuplicateAsk } from "@/lib/ticket-duplicate";
 import {
   NO_ACTION_ANSWER_LABELS,
   NO_ACTION_ANSWERS,
@@ -755,9 +757,28 @@ function OfficeActions({
     void qc.invalidateQueries({ queryKey: fieldKeys.job(job.id) });
     void qc.invalidateQueries({ queryKey: fieldKeys.events(job.id) });
   };
+  // The same ticket made twice (owner, Dec 1, 2026: "if someone makes the same ticket for the
+  // same property within 24 hours we need a popup that says are you sure so we dont duplicate
+  // tickets unintentionally."). The server made nothing and answered with what it found: the
+  // popup asks, and "Make it anyway" sends the same request again with the person's yes.
+  const [sameAsk, setSameAsk] = useState<TicketDuplicateAsk | null>(null);
   const create = useMutation({
-    mutationFn: () => createFn({ data: { id: job.id, service_type: type, scheduled_date: date } }),
+    mutationFn: (v: { confirmDuplicate?: boolean } | void) =>
+      createFn({
+        data: {
+          id: job.id,
+          service_type: type,
+          scheduled_date: date,
+          ...(v?.confirmDuplicate ? { confirm_duplicate: true } : {}),
+        },
+      }),
     onSuccess: (row) => {
+      // Not a ticket: the question. Nothing was made; the popup asks it.
+      if (isDuplicateAnswer(row)) {
+        setSameAsk(row.duplicate_ask);
+        return;
+      }
+      setSameAsk(null);
       void qc.invalidateQueries({ queryKey: inspectionKey(job.id) });
       void qc.invalidateQueries({ queryKey: ["service-jobs"] });
       void qc.invalidateQueries({ queryKey: fieldKeys.job(job.id) });
@@ -782,6 +803,10 @@ function OfficeActions({
       });
     },
     onError: (e) => toast.error(`Could not create the repair ticket: ${errText(e)}`),
+    // "Make it anyway" was refused: the popup goes, so the reason is in sight. Nothing was made.
+    onSettled: (_row, e) => {
+      if (e) setSameAsk(null);
+    },
   });
   const record = useMutation({
     mutationFn: (outcome: "none") => outcomeFn({ data: { id: job.id, outcome } }),
@@ -1002,6 +1027,13 @@ function OfficeActions({
           </div>
         </>
       )}
+      {/* A repair ticket that looks like one made in the last 24 hours (owner, Dec 1, 2026). */}
+      <TicketDuplicateDialog
+        ask={sameAsk}
+        busy={create.isPending}
+        onMake={() => create.mutate({ confirmDuplicate: true })}
+        onCancel={() => setSameAsk(null)}
+      />
       <OpportunityAfterNoAction jobId={job.id} opportunity={data.opportunity ?? null} />
       {(data.created.length > 0 || data.bids.length > 0) && (
         <p data-line="created-from-inspection">

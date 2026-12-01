@@ -85,6 +85,8 @@ import { completesTicket } from "@/lib/cleaning-required";
 import { cleaningStop } from "@/lib/cleaning-required.server";
 import { planRowsStop } from "@/lib/inspection-answers.server";
 import { FINISHED_STAGES } from "@/lib/ticket-stages";
+import type { TicketDuplicateAnswer } from "@/lib/ticket-duplicate";
+import { duplicateTicketAsk, noteMadeAnyway } from "@/lib/ticket-duplicate.server";
 
 /** The stages a technician may set (ticket-stage.ts; Invoiced and Closed are a manager's). */
 export { TECH_STAGES } from "@/lib/ticket-stage";
@@ -614,6 +616,13 @@ const jobSchema = z.object({
    * create only; an update never changes it.
    */
   from_opportunity_id: z.string().uuid().nullable().optional(),
+  /**
+   * "Make it anyway" (owner, Dec 1, 2026: "if someone makes the same ticket for the same
+   * property within 24 hours we need a popup that says are you sure"). Read on create only:
+   * without it a new ticket that looks like one made in the last 24 hours is not made, and the
+   * answer is the question (lib/ticket-duplicate.ts).
+   */
+  confirm_duplicate: z.boolean().optional(),
 });
 export type ServiceJobInput = z.input<typeof jobSchema>;
 
@@ -629,7 +638,7 @@ export type ServiceJobInput = z.input<typeof jobSchema>;
 export const saveServiceJob = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => jobSchema.parse(d))
-  .handler(async ({ data, context }): Promise<ServiceJobWithTech> => {
+  .handler(async ({ data, context }): Promise<ServiceJobWithTech | TicketDuplicateAnswer> => {
     const p = await serviceWrite(context);
     // Money (crew, rates): a manager's (owner, Oct 1). Creating and dispatching: the office too
     // (owner, Oct 9: "lets make office users able to create, dispatch, and move a tickets date
@@ -922,6 +931,13 @@ export const saveServiceJob = createServerFn({ method: "POST" })
       ticked: fields.notes_tech_visible,
       currentVisible: null,
     });
+    // The same ticket made twice (owner, Dec 1, 2026: "if someone makes the same ticket for the
+    // same property within 24 hours we need a popup that says are you sure so we dont duplicate
+    // tickets unintentionally."). Asked last, once everything else is in order, and before
+    // anything is written: the answer is the tickets found, and the screen's "Make it anyway"
+    // sends this request again with confirm_duplicate (lib/ticket-duplicate.ts).
+    const same = await duplicateTicketAsk(sb, patch, data.confirm_duplicate);
+    if (same.stop) return same.stop;
     const { data: made, error } = await sb
       .from("service_jobs")
       .insert({
@@ -934,6 +950,8 @@ export const saveServiceJob = createServerFn({ method: "POST" })
       .select("*")
       .single();
     if (error) throw new Error(error.message);
+    // "Make it anyway" was pressed: the choice is one line in the new ticket's activity.
+    await noteMadeAnyway(sb, made.id, same.found, by);
     // A new ticket whose instructions are the office's alone: kept once the ticket exists.
     await saveOfficeInstructions(sb, made.id, instructions, "before", by, false);
     const row = await withInstructions(sb, p, made);
