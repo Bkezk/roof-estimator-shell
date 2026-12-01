@@ -80,8 +80,9 @@ describe("Reminders page layout", () => {
     expect(src).toContain(
       'help="The date is the expected close. Won, Lost or No response ends its reminders; so does taking the assignee off."',
     );
+    // Dec 1, 2026 (owner: "add another status to bids called unused"): the help names it.
     expect(src).toContain(
-      'help="The date is the bid\'s due date. Only a draft is reminded; a submitted, won or lost bid is not."',
+      'help="The date is the bid\'s due date. Only a draft is reminded; a submitted, won, lost or unused bid is not."',
     );
     // The card's description says the one rule behind all three.
     expect(flat).toContain(

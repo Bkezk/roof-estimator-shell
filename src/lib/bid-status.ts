@@ -2,13 +2,21 @@
  * Bid status — four states (owner, Sep 24): Draft (ours), Submitted (with the customer), Won,
  * Lost. The legacy Bid-Advantage pipeline (In Progress → Finished → Submitted → Review → Final →
  * Accepted / Denied) folds into these when an old value is read.
+ *
+ * A fifth since Dec 1, 2026: Unused (owner, Dec 1, 2026: "id also like to add another status to
+ * bids called unused, this should appear after lost on the list and it contains bid variations
+ * that werent necessarily lost but were selected for instance if two bids are made for one
+ * project one mechanically adhered and one adhesively adhered but we just moved forward with the
+ * adhesive the mechanically adhered one would be set to unused."). An unused bid is closed like
+ * a lost one for everything about work to do (bidIsClosed), and it is not a loss: it counts as
+ * neither won nor lost, asks for no reason, has no won day and moves no opportunity.
  */
 import { bidHref, bidOpenWords } from "@/lib/bid-kind";
 import { STAGE_LABELS, type ServiceStage } from "@/lib/service.functions";
 import { localYmd, TASK_TZ } from "@/lib/tasks";
 import { addWorkingDays, workingDaysBefore, workingDaysBetween } from "@/lib/working-days";
 
-export const BID_STATUSES = ["draft", "submitted", "won", "lost"] as const;
+export const BID_STATUSES = ["draft", "submitted", "won", "lost", "unused"] as const;
 export type BidStatus = (typeof BID_STATUSES)[number];
 
 export const STATUS_LABELS: Record<BidStatus, string> = {
@@ -16,6 +24,7 @@ export const STATUS_LABELS: Record<BidStatus, string> = {
   submitted: "Submitted",
   won: "Won",
   lost: "Lost",
+  unused: "Unused",
 };
 
 /** Badge tint per status. */
@@ -24,6 +33,8 @@ export const STATUS_BADGE_CLASSES: Record<BidStatus, string> = {
   submitted: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
   won: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
   lost: "bg-red-500/15 text-red-700 dark:text-red-400",
+  // Violet: not Draft's grey (it is not ours to work on) and not Lost's red (it is not a loss).
+  unused: "bg-violet-500/15 text-violet-700 dark:text-violet-400",
 };
 
 const LEGACY: Record<string, BidStatus> = {
@@ -41,6 +52,16 @@ export const asBidStatus = (s: string | null | undefined): BidStatus =>
     ? (s as BidStatus)
     : (LEGACY[s ?? ""] ?? "draft");
 
+/**
+ * The statuses with nothing left to do on the bid: Won, Lost and Unused. A closed bid is not on
+ * Work Overview, is never overdue, gets no "Bid due" or "Bid past due" notice, holds no
+ * opportunity back, and may have its due date cleared. Unused is here and is still not a loss
+ * (owner, Dec 1, 2026: "bid variations that werent necessarily lost").
+ */
+export const BID_CLOSED_STATUSES: readonly BidStatus[] = ["won", "lost", "unused"];
+export const bidIsClosed = (status: string | null | undefined): boolean =>
+  BID_CLOSED_STATUSES.includes(asBidStatus(status));
+
 /** Seeded reasons a bid was lost; "Other" takes free text. */
 export const LOST_REASONS = [
   "Price",
@@ -57,8 +78,10 @@ export const LOST_REASONS = [
  * The bid drives the opportunity it was started from, one direction only (owner, Oct 12). The
  * opportunity's new status for a bid status, or null when it should not move: Submitted makes an
  * Open / Contacted opportunity Quoted (never backwards from Won / Lost / No response); Won makes
- * it Won; Lost makes it Lost; Draft moves nothing. Changing the opportunity never changes the bid
- * (someone may close an opportunity to clear their board while the bid is still being worked).
+ * it Won; Lost makes it Lost; Draft moves nothing, and neither does Unused (Dec 1, 2026: the
+ * project's opportunity follows the bid that was picked). Changing the opportunity never changes
+ * the bid (someone may close an opportunity to clear their board while the bid is still being
+ * worked).
  * The twin of the database's opportunity_status_from_bid (20261012100000).
  */
 export function oppStatusFromBid(
@@ -71,6 +94,18 @@ export function oppStatusFromBid(
   if (b === "lost") return oppStatus === "lost" ? null : "lost";
   return null;
 }
+
+/**
+ * Can a bid at this status move its opportunity at all? Submitted, Won and Lost can; Draft and
+ * Unused never do (Dec 1, 2026: an unused bid is a variation that was not picked, and the
+ * project's opportunity follows the one that was). The server asks this before it asks the
+ * database to move the opportunity, and before an Undo takes the opportunity back: a pick of
+ * Unused moved nothing, so its Undo has nothing to take back.
+ */
+export const bidMovesOpportunity = (status: string | null | undefined): boolean => {
+  const s = asBidStatus(status);
+  return s === "submitted" || s === "won" || s === "lost";
+};
 
 /**
  * The stamps a status write carries (owner, Oct 12): status_changed_at when the status changes;
@@ -105,7 +140,7 @@ export const bidOfficeToday = (): string => localYmd(new Date(), TASK_TZ);
  * once to store its figures does not move it to today), else `today` (the office's day,
  * bidOfficeToday). So a won bid never has a blank won_on, and a day picked in the estimator or
  * the Bids list wins over the stored one. Any other status clears it, whatever day came with it:
- * a draft or a lost bid has no won day.
+ * a draft, a lost or an unused bid has no won day.
  */
 export function wonOnColumns(
   prev: {
@@ -184,14 +219,15 @@ const YMD = /^\d{4}-\d{2}-\d{2}$/;
 export const BID_DUE_REQUIRED = "Give the bid a due date before saving";
 /** Clearing the date on a bid still in play (draft / submitted) is refused with this. */
 export const BID_DUE_KEEP =
-  "A draft or submitted bid keeps its due date; clear it only on a won or lost bid";
+  "A draft or submitted bid keeps its due date; clear it only on a won, lost or unused bid";
 /** The amber hint on a bid saved before due dates existed (the estimator's Bid due box). */
 export const BID_NO_DUE_HINT = "No due date — it will not show on Work Overview until one is set";
 
 /**
  * The one due-date rule (owner, Oct 12: "at the origination of bids we should have a bid due
  * date required"): a NEW bid (the first save, the one that inserts the row) must carry a day;
- * after that it can be changed any time and cleared only on a won / lost bid. A bid from before
+ * after that it can be changed any time and cleared only on a won / lost / unused bid (Unused
+ * since Dec 1, 2026: a variation that was not picked has nothing left to send). A bid from before
  * due dates existed (`hadDueDate` false) is never blocked — it saves without one and the
  * estimator shows BID_NO_DUE_HINT instead. The estimator and saveBid both call this, so the
  * message is the same on both sides. Null when the save may go ahead.
@@ -210,8 +246,7 @@ export function bidDueDateProblem(input: {
   if (day && !YMD.test(day)) return "The bid due date must be a day (YYYY-MM-DD)";
   if (input.isNew) return day ? null : BID_DUE_REQUIRED;
   if (input.dueDate === undefined) return null;
-  const st = asBidStatus(input.status);
-  if (!day && input.hadDueDate && st !== "won" && st !== "lost") return BID_DUE_KEEP;
+  if (!day && input.hadDueDate && !bidIsClosed(input.status)) return BID_DUE_KEEP;
   return null;
 }
 
@@ -340,8 +375,8 @@ export function bidDueNotice(
  * draft is past due"): a draft whose due date has passed, when the setting is on (`everyDays`
  * 1–365; null / 0 = never), on the day after the due date when it has never been noticed past
  * due, then again once `everyDays` days have passed since the last past-due notice (its stamp's
- * office day). Never for a submitted / won / lost bid; moving the due date clears the stamp
- * (the trigger), so the count starts over from the new day.
+ * office day). Never for a submitted / won / lost / unused bid; moving the due date clears the
+ * stamp (the trigger), so the count starts over from the new day.
  */
 export function bidOverdueNoticeDue(
   bid: {

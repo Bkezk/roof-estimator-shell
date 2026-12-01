@@ -8,6 +8,8 @@
  * folder is a label the user puts on a bid (bids.folder, null = unfiled) — not the customer; the
  * customer's name is only the default the picker suggests (suggestFolder).
  */
+import { BID_STATUSES, STATUS_LABELS } from "@/lib/bid-status";
+
 export type BidsView = "list" | "folders" | "byFolder";
 const BIDS_VIEWS: readonly BidsView[] = ["list", "folders", "byFolder"];
 export const BIDS_VIEW_KEY = "bid-o-matic:bids-view";
@@ -205,9 +207,20 @@ const MONTHS = [
 ];
 
 /**
- * The folders inside a year for a grouping. Months newest first; the others A–Z with the
- * blanks ("No customer", "No estimator", "No roof system", "Unfiled") last. A bid with two roof
- * systems sits in both system folders.
+ * Where a status folder sits: the statuses' own order, Draft, Submitted, Won, Lost, Unused
+ * (bid-status.ts BID_STATUSES), by the label the page hands over. Until Dec 1, 2026 these were
+ * A to Z, which put Lost second and would have put Unused before Won (owner, Dec 1, 2026:
+ * "this should appear after lost on the list"). A label that is no status goes last, A to Z.
+ */
+export function statusFolderSort(label: string): string {
+  const at = BID_STATUSES.findIndex((s) => STATUS_LABELS[s] === label);
+  return at >= 0 ? String(at).padStart(2, "0") : `99${label}`;
+}
+
+/**
+ * The folders inside a year for a grouping. Months newest first; statuses in their own order
+ * (statusFolderSort); the others A–Z with the blanks ("No customer", "No estimator", "No roof
+ * system", "Unfiled") last. A bid with two roof systems sits in both system folders.
  */
 export function foldersFor<T extends FolderBid>(
   rows: readonly T[],
@@ -232,7 +245,7 @@ export function foldersFor<T extends FolderBid>(
         put(f.customer.trim() || "No customer", f.customer.trim() ? f.customer : "￿", b);
         break;
       case "status":
-        put(f.status, f.status, b);
+        put(f.status, statusFolderSort(f.status), b);
         break;
       case "estimator":
         put(f.estimator.trim() || "No estimator", f.estimator.trim() ? f.estimator : "￿", b);

@@ -244,15 +244,32 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
  * that was deleted, said nothing at all.
  */
 export type StepOutcome =
-  "done" | "authorized" | "invoiced" | "closed" | "submitted" | "won" | "lost" | "deleted";
+  | "done"
+  | "authorized"
+  | "invoiced"
+  | "closed"
+  | "submitted"
+  | "won"
+  | "lost"
+  | "unused"
+  | "deleted";
 
-/** "is done", "is marked Won", "was deleted". */
+/** "is done", "is marked Won", "is marked Unused", "was deleted". */
 export const stepOutcomeWords = (o: StepOutcome): string =>
-  o === "deleted" ? "was deleted" : o === "won" || o === "lost" ? `is marked ${cap(o)}` : `is ${o}`;
+  o === "deleted"
+    ? "was deleted"
+    : o === "won" || o === "lost" || o === "unused"
+      ? `is marked ${cap(o)}`
+      : `is ${o}`;
 
-/** A bid's outcome from the status it left Draft for. Anything unknown reads "submitted". */
+/**
+ * A bid's outcome from the status it left Draft for. Anything unknown reads "submitted".
+ * Unused since Dec 1, 2026 (owner: "bid variations that werent necessarily lost but were
+ * selected"): a draft marked Unused is a finished step like a lost one, and it is said as it
+ * was, never as "submitted".
+ */
 export const bidOutcome = (status: string | null | undefined): StepOutcome =>
-  status === "won" || status === "lost" ? status : "submitted";
+  status === "won" || status === "lost" || status === "unused" ? status : "submitted";
 
 /** A ticket's outcome from the stage it left Open / Scheduled for. */
 export const ticketOutcome = (stage: string | null | undefined): StepOutcome =>

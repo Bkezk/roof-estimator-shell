@@ -136,6 +136,8 @@ export function businessNumbers(i: BusinessIn): BusinessNumbers {
   // Won / Lost this month (owner, Oct 21): BIDS, not opportunities — won by the Won-on day
   // (lib/margin-report.ts bidWonDay: won_on, else the status stamp's office day), lost by the
   // office day the status changed. Opportunities' Won / Lost follow the bid anyway.
+  // An unused bid (owner, Dec 1, 2026: "bid variations that werent necessarily lost but were
+  // selected") is in neither number: it was not won and it is not a loss.
   const bids = i.bids ?? [];
   const wonBids = bids.filter(
     (b) => asBidStatus(b.status) === "won" && inRange(bidWonDay(b), month),

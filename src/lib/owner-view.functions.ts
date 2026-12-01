@@ -11,7 +11,7 @@
  * Draft bids (owner, Oct 12: the Owner view counts them too) are read the way Work Overview's
  * `listMyWork` reads them — the same columns and filters (status draft, not deleted, by due date),
  * every draft since the viewer is the admin — and go through `mergeWork` as kind "bid", whose
- * person is created_by. A submitted / won / lost bid is never read.
+ * person is created_by. A submitted / won / lost / unused bid is never read.
  *
  * `getOwnerPersonDetail` is the expanded row (one person's items and last five actions), loaded
  * on demand; the same admin check comes first.

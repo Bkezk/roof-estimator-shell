@@ -742,8 +742,11 @@ describe("5. a bid started from an inspection drives the inspection's opportunit
     expect(link).toContain("setLinkedOppId(r.opportunity_id);");
     expect(link).toContain("if (r.opportunity_error)");
     // Every later save syncs because the row names its opportunity (bids.functions.ts, Oct 12).
+    // Dec 1, 2026 (owner: "add another status to bids called unused"): the rule is
+    // bidMovesOpportunity (bid-status.ts), which a draft and an unused bid both fail, where it
+    // was "not a draft". When it runs for a submitted, won or lost bid is unchanged.
     expect(read("src/lib/bids.functions.ts")).toContain(
-      'if (asBidStatus(bid.status) !== "draft" && (statusChanged || bid.opportunity_id))',
+      "if (bidMovesOpportunity(bid.status) && (statusChanged || bid.opportunity_id))",
     );
     // A copy still starts with no opportunity of its own (duplicate-bid.ts): one bid drives it.
     expect(read("src/lib/duplicate-bid.ts")).toContain("opportunity_id: null,");

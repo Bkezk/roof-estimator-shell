@@ -794,7 +794,8 @@ export function followupItem(
  * A draft bid as a row (owner, Oct 12): its due date is its day (none → Later, like everything
  * else), it opens in the estimator, and its person is whoever started it. Never Unassigned,
  * never Needs authorization, never to-invoice: a plain dated item that is Overdue once its due
- * day has passed. Only a draft: anything else returns null and is not listed.
+ * day has passed. Only a draft: anything else returns null and is not listed, an unused bid
+ * included (Dec 1, 2026; before, a status the site did not know was read as Draft).
  */
 export function bidItem(b: BidIn, names: Record<string, string> = {}): WorkItem | null {
   if (asBidStatus(b.status) !== "draft") return null;

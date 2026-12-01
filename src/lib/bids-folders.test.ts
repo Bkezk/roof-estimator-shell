@@ -110,7 +110,11 @@ describe("groups inside a year", () => {
       ["No estimator", 1],
     ]);
   });
-  it("status by name; a bid with two roof systems sits in both system folders", () => {
+  // Dec 1, 2026 (owner: "add another status to bids called unused, this should appear after
+  // lost on the list"): status folders follow the statuses' own order (statusFolderSort); they
+  // were A to Z, and this read "status by name". Draft before Won holds either way; the whole
+  // order is pinned in bid-status-unused-dec01.test.ts.
+  it("status in the statuses' order; a bid with two roof systems sits in both system folders", () => {
     expect(foldersFor(rows, "status", facts).map((g) => [g.label, g.rows.length])).toEqual([
       ["Draft", 2],
       ["Won", 1],

@@ -771,8 +771,9 @@ describe("the settings (zod, defaults, Admin › Reminders › Bids)", () => {
     expect(tickets).toBeGreaterThan(-1);
     expect(opps).toBeGreaterThan(tickets);
     expect(bids).toBeGreaterThan(opps);
+    // Dec 1, 2026 (owner: "add another status to bids called unused"): the help names it.
     expect(page).toContain(
-      'help="The date is the bid\'s due date. Only a draft is reminded; a submitted, won or lost bid is not."',
+      'help="The date is the bid\'s due date. Only a draft is reminded; a submitted, won, lost or unused bid is not."',
     );
     expect(page).toMatch(
       /<Line label=\{LINE_LABELS\.coming_up\} who=\{picker\("bid", "coming_up"\)\}>\s+A notice \{field\("bid_due_notice_days"\)\} days before the due date \(0 = on the due\s+day\)\./,

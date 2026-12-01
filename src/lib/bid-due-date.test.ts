@@ -261,8 +261,11 @@ describe("1. saveBid (the server)", () => {
     // submitted / won / lost bid that names its opportunity) is untouched by the due-date rule.
     // Nov 30, 2026: the call's answer is now kept (`synced =`), for the sentence the page says
     // when a Roof Care request's opportunity was left where it is. When it runs is unchanged.
+    // Dec 1, 2026 (owner: "add another status to bids called unused"): the rule is
+    // bidMovesOpportunity (bid-status.ts), which a draft and an unused bid both fail, where it
+    // was "not a draft". When it runs for a submitted, won or lost bid is unchanged.
     expect(fn.replace(/\s+/g, " ")).toContain(
-      'if (asBidStatus(bid.status) !== "draft" && (statusChanged || bid.opportunity_id)) synced = await syncOpportunityFromBid(context, bid.id);',
+      "if (bidMovesOpportunity(bid.status) && (statusChanged || bid.opportunity_id)) synced = await syncOpportunityFromBid(context, bid.id);",
     );
   });
 });

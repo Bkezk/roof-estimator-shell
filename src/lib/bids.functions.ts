@@ -7,6 +7,7 @@ import { isAdmin, isManager } from "@/lib/access";
 import {
   asBidStatus,
   BID_STATUSES,
+  bidMovesOpportunity,
   bidDueDateProblem,
   bidOfficeToday,
   bidReminderColumns,
@@ -270,7 +271,7 @@ const saveBidSchema = z.object({
   /**
    * When the bid must go out (bids.due_date, YYYY-MM-DD; owner, Oct 12). Required on a new bid
    * (no id): the save is refused with BID_DUE_REQUIRED without it. On an existing bid: absent =
-   * leave as is; a day replaces it; null clears it — allowed only on a won / lost bid
+   * leave as is; a day replaces it; null clears it — allowed only on a won / lost / unused bid
    * (bidDueDateProblem). A bid from before due dates existed saves without one.
    */
   dueDate: z
@@ -396,8 +397,8 @@ export const saveBid = createServerFn({ method: "POST" })
         if (isCustomerBidName(name, old?.name))
           renamed = await nameAfterCustomer(context.supabase, data);
       }
-      // The due date may be changed any time, and cleared only on a won / lost bid (owner, Oct
-      // 12); a bid that never had one is not held up.
+      // The due date may be changed any time, and cleared only on a won / lost / unused bid
+      // (owner, Oct 12; Unused since Dec 1, 2026); a bid that never had one is not held up.
       const dueProblem = bidDueDateProblem({
         isNew: false,
         dueDate: data.dueDate,
@@ -431,10 +432,11 @@ export const saveBid = createServerFn({ method: "POST" })
       // save that leaves the bid submitted / won / lost while the row names its opportunity — the
       // database function answers 'unchanged' when there is nothing to do, so a bid linked after
       // it was saved as Won, or a sync that failed once, catches up on the next save. A draft
-      // moves nothing; a bid with no opportunity is left silent (no warning: a bid does not have
-      // to be linked to one).
+      // moves nothing, and neither does an unused bid (owner, Dec 1, 2026: "bid variations that
+      // werent necessarily lost but were selected"; bid-status.ts bidMovesOpportunity); a bid
+      // with no opportunity is left silent (no warning: a bid does not have to be linked to one).
       let synced: BidSync | null = null;
-      if (asBidStatus(bid.status) !== "draft" && (statusChanged || bid.opportunity_id))
+      if (bidMovesOpportunity(bid.status) && (statusChanged || bid.opportunity_id))
         synced = await syncOpportunityFromBid(context, bid.id);
       if (statusChanged) {
         await tellBidStep(
@@ -476,7 +478,7 @@ export const saveBid = createServerFn({ method: "POST" })
     // A new bid is linked to its opportunity only after this (linkBid), so there is nothing to
     // sync yet unless the row already names one.
     let synced: BidSync | null = null;
-    if (status !== "draft" && bid.opportunity_id)
+    if (bidMovesOpportunity(status) && bid.opportunity_id)
       synced = await syncOpportunityFromBid(context, bid.id);
     await tellBidStep(context, bid, { created: true }, payload.updated_by_name);
     return { ...bid, ...(await keptByBid(synced)) };
@@ -713,6 +715,10 @@ export const listBidFolders = createServerFn({ method: "GET" })
  * back to its person with two working days. Won and Lost close the opportunity the bid drives,
  * so nobody is told then. Best effort: the bid is saved either way.
  *
+ * Dec 1, 2026 (owner: "add another status to bids called unused"): a draft marked Unused is a
+ * finished step like a lost one, and the notice says "is marked Unused". It closes no
+ * opportunity, so an open opportunity that now waits on nothing comes back to its person.
+ *
  * Nov 26, 2026 (the audit's 24): the outcome is said as it was. A second bid of the job (a
  * copy, an option for the customer) does not drive the opportunity, so marking it Won or Lost
  * leaves the opportunity open, and its person was told the bid "is submitted".
@@ -757,8 +763,9 @@ async function bidLeftDraft(
  * status stamps (bidStatusStamps), the won day (wonOnColumns: the day the list asked for when
  * marking Won, else the stored one, else today; cleared otherwise), and then drives the linked
  * opportunity (owner, Oct 12: opportunities.functions.ts syncOpportunityFromBid — submitted →
- * quoted, won → won, lost → lost). `undo` (Nov 13): back to Draft AND the opportunity back to
- * where it stood, for the Undo on Work Overview's toast.
+ * quoted, won → won, lost → lost; Unused, since Dec 1, 2026, moves nothing). `undo` (Nov 13):
+ * back to Draft AND the opportunity back to where it stood, for the Undo on Work Overview's
+ * toast; an Undo of Unused takes nothing back.
  */
 export const setBidStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -823,13 +830,20 @@ export const setBidStatus = createServerFn({ method: "POST" })
       .single();
     if (error) throw new Error(error.message);
     let synced: BidSync | null = null;
+    // Unused moves no opportunity (Dec 1, 2026), so the database is not asked for it; the
+    // notice of the step and the hand-back follow for every change of status.
     if (asBidStatus(cur.status) !== data.status) {
-      synced = await syncOpportunityFromBid(context, bid.id);
+      if (bidMovesOpportunity(data.status)) synced = await syncOpportunityFromBid(context, bid.id);
       await tellBidStep(context, bid, { prevStatus: cur.status }, bid.updated_by_name);
       await bidLeftDraft(context, bid.id, cur.status, bid.updated_by_name);
     }
+    // An Undo takes the opportunity back only from a status that could have moved it. An Undo of
+    // Unused takes nothing back (Dec 1, 2026): the opportunity's last step, if it is this
+    // person's own a moment ago, came from the bid that was picked, and it stays.
     const back =
-      data.undo && data.status === "draft" ? await undoOpportunityFromBid(context, bid.id) : null;
+      data.undo && data.status === "draft" && bidMovesOpportunity(cur.status)
+        ? await undoOpportunityFromBid(context, bid.id)
+        : null;
     // The status the opportunity went back to on an Undo; null when nothing moved.
     // `opportunity_kept` (Nov 30, 2026): a Roof Care request's opportunity was left where it
     // is by a bid marked Won or Lost, and the page says why.
@@ -843,7 +857,8 @@ export const setBidStatus = createServerFn({ method: "POST" })
 /**
  * The bid's due date on its own (owner, Nov 4: Status and the due date save as soon as they
  * change in the estimator, without the bid's whole body). The same rule as saveBid: a day
- * replaces the stored one; clearing it is allowed only on a won / lost bid (bidDueDateProblem).
+ * replaces the stored one; clearing it is allowed only on a won / lost / unused bid
+ * (bidDueDateProblem).
  * Stamps updated_at / updated_by_name but not content_saved_at, so an estimator tab's next full
  * save is not told its copy is stale. Returns the row's id, due_date and updated_at.
  */

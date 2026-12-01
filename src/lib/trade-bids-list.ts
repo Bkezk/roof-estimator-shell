@@ -106,8 +106,9 @@ const savedAt = (iso: string): number => {
 };
 
 /**
- * The list in its groups: Draft, Submitted, Won, Lost, in that order (the old program's status
- * words fold into these four — asBidStatus), the newest save first inside each, and each with
+ * The list in its groups: Draft, Submitted, Won, Lost, Unused, in that order (Unused since
+ * Dec 1, 2026; the old program's status words fold into the first four, asBidStatus), the
+ * newest save first inside each, and each with
  * its count and its total. A group with no bids is left out, as on Project Bids. The list given
  * is not reordered.
  */
