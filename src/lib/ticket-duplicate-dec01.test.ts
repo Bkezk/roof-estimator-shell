@@ -663,3 +663,20 @@ describe("the screens", () => {
     );
   });
 });
+
+describe("which button is lit", () => {
+  // The main session, Dec 1, 2026, after seeing the popup on a phone: "Make it anyway" was the
+  // lit button and sat on top. The safe press is the lit one now, and it is last in the row, so
+  // it is the top one on a phone.
+  const dialog = read("src/components/service/ticket-duplicate-dialog.tsx").replace(/\s+/g, " ");
+  it("Make it anyway is the plain button", () => {
+    expect(dialog).toMatch(
+      /<AlertDialogAction className=\{buttonVariants\(\{ variant: "outline" \}\)\} disabled=\{busy\} data-action="duplicate-make"/,
+    );
+  });
+  it("Open the ticket already there is the lit one, and comes last", () => {
+    const open = dialog.indexOf('data-action="duplicate-open"');
+    expect(open).toBeGreaterThan(dialog.indexOf('data-action="duplicate-make"'));
+    expect(dialog).toMatch(/<Button type="button" disabled=\{busy\} data-action="duplicate-open"/);
+  });
+});

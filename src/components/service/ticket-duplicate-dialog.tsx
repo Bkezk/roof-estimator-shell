@@ -34,7 +34,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 
 export function TicketDuplicateDialog({
   ask,
@@ -75,11 +75,25 @@ export function TicketDuplicateDialog({
           <AlertDialogCancel disabled={busy} data-action="duplicate-cancel">
             {DUPLICATE_CANCEL}
           </AlertDialogCancel>
+          {/* The ticket already there is the lit button, so the easy press is the safe one: making
+              a second ticket is the plain one (the main session, Dec 1, after seeing it on a
+              phone, where the last button is on top). */}
+          <AlertDialogAction
+            className={buttonVariants({ variant: "outline" })}
+            disabled={busy}
+            data-action="duplicate-make"
+            onClick={(e) => {
+              // The popup stays until the server has answered: it closes when the ticket is made.
+              e.preventDefault();
+              onMake();
+            }}
+          >
+            {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+            {DUPLICATE_MAKE}
+          </AlertDialogAction>
           {newest && (
             <Button
               type="button"
-              variant="outline"
-              className="mt-2 sm:mt-0"
               disabled={busy}
               data-action="duplicate-open"
               onClick={() => {
@@ -93,18 +107,6 @@ export function TicketDuplicateDialog({
               {duplicateOpenLabel(newest.number)}
             </Button>
           )}
-          <AlertDialogAction
-            disabled={busy}
-            data-action="duplicate-make"
-            onClick={(e) => {
-              // The popup stays until the server has answered: it closes when the ticket is made.
-              e.preventDefault();
-              onMake();
-            }}
-          >
-            {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-            {DUPLICATE_MAKE}
-          </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
