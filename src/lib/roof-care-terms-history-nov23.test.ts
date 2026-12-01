@@ -32,7 +32,8 @@ const EVERY_VERSION: readonly [string, string][] = [
   ["2026-11-23.1", mark(ROOF_CARE_TERMS_PAST["2026-11-23.1"] ?? [])],
   ["2026-11-24.1", mark(ROOF_CARE_TERMS_PAST["2026-11-24.1"] ?? [])],
   ["2026-11-24.2", mark(ROOF_CARE_TERMS_PAST["2026-11-24.2"] ?? [])],
-  ["2026-12-01.1", "29bf829b4dc43f6e"],
+  ["2026-12-01.1", mark(ROOF_CARE_TERMS_PAST["2026-12-01.1"] ?? [])],
+  ["2026-12-01.2", "02a5ac595275bf31"],
 ];
 
 const facts = (terms_version: string): PlanEmailFacts => ({
@@ -100,6 +101,20 @@ describe("every set of terms that was in use is kept", () => {
     // Dec 1 (owner: "for number 9 'either of us' should be replaced with Either Party. on
     // number 11 figure out a way to add there is no guarantee every problem will be found
     // ..."): terms 9 and 11 alone changed.
+    // (Dec 1, later: the set that reworded them is itself filed now, as 2026-12-01.1.)
+    const after = ROOF_CARE_TERMS_PAST["2026-12-01.1"]!;
+    expect(after).toHaveLength(before.length);
+    after.forEach((line, i) => {
+      if (i !== 8 && i !== 10) expect(line).toBe(before[i]);
+    });
+    expect(after[8]).not.toBe(before[8]);
+    expect(after[10]).not.toBe(before[10]);
+  });
+  it("the first Dec 1 set was filed word for word when terms 9 and 11 changed again", () => {
+    // Its fingerprint as this test knew it while it was the set in use.
+    const before = ROOF_CARE_TERMS_PAST["2026-12-01.1"]!;
+    expect(mark(before)).toBe("29bf829b4dc43f6e");
+    // Dec 1, later (owner: "go on 1 and 2"): terms 9 and 11 alone changed.
     expect(ROOF_CARE_TERMS).toHaveLength(before.length);
     ROOF_CARE_TERMS.forEach((line, i) => {
       if (i !== 8 && i !== 10) expect(line).toBe(before[i]);

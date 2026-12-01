@@ -1607,7 +1607,12 @@ export const CARE_PLAN_COVERED = "Included in the Roof Care plan";
 // term says there is no guarantee that every problem will be found and that we are not
 // responsible for leaks, or consequential damage from leaks, from a condition we did not
 // discover.
-export const ROOF_CARE_TERMS_VERSION = "2026-12-01.1";
+// Dec 1, later (version 2026-12-01.2), at the owner's "go on 1 and 2": term 9 no longer takes "any
+// leak call travel we did not charge" off a refund, and the last term adds that we are not
+// responsible for leaks from a condition we reported and the customer chose not to repair.
+// IF ROOF GUARD IS GIVEN FREE LEAK CALLS AGAIN (the Setup box above 0), a refund takes their
+// travel off again (refundLines below): term 9 must say so again first, in a new version.
+export const ROOF_CARE_TERMS_VERSION = "2026-12-01.2";
 export const ROOF_CARE_TERMS: readonly string[] = [
   "Your plan includes the services listed for it on the Roof Care Plans sheet.",
   "The yearly price is paid in full before the plan starts. We send one invoice for the year.",
@@ -1622,14 +1627,18 @@ export const ROOF_CARE_TERMS: readonly string[] = [
   "You give us access to the roof on the agreed day. The first visit in a plan year that we cannot do because we could not get on the roof is rescheduled at no charge. After that, the return trip is charged at our trip rate, and what is left of the plan's minor repairs amount is used toward it first.",
   "A storm inspection, where the plan includes one, is done when you ask for it after a storm. A further storm inspection in the same plan year is billed at the price of one inspection, and what is left of the plan's minor repairs amount is used toward it first.",
   // Dec 1 (owner: "for number 9 \"either of us\" should be replaced with Either Party").
-  "Either party can end the plan in writing. We refund the share for inspections not yet done, less any minor repairs the plan has already covered and any leak call travel we did not charge. A storm inspection counts as an inspection done. A year paid by card is refunded less the card processing fee on the amount refunded.",
+  // Dec 1, later (owner: "go on 1 and 2"; 2: the refund no longer names leak call travel, which
+  // takes nothing off since Roof Guard has no free leak calls).
+  "Either party can end the plan in writing. We refund the share for inspections not yet done, less any minor repairs the plan has already covered. A storm inspection counts as an inspection done. A year paid by card is refunded less the card processing fee on the amount refunded.",
   "The plan ends after its twelve months unless it is renewed. If an inspection was not done by then because we could not get there, the price of one inspection is taken off the renewal. If it was not done because we were not given access, it can still be done in the first 60 days of the new plan year.",
   // Nov 24 (owner: "we likely need to add a disclaimer ... were not responsible essentially if we
   // miss something and they have a leak"; of the two drafts, "the shorter version looks fine").
   // Dec 1 (owner: "on number 11 figure out a way to add there is no guarantee every problem will
   // be found and we are not responsible for leaks or consequential damage from leaks from a
   // condition that we did not discover").
-  "The plan is not a warranty or insurance and does not cover replacing the roof. An inspection is a visual check on the day of the visit, and there is no guarantee that every problem will be found. We are not responsible for leaks, or for consequential damage from leaks, from a condition that we did not discover.",
+  // Dec 1, later (owner: "go on 1 and 2"; 1: a leak from a condition we reported and the
+  // customer chose not to repair).
+  "The plan is not a warranty or insurance and does not cover replacing the roof. An inspection is a visual check on the day of the visit, and there is no guarantee that every problem will be found. We are not responsible for leaks, or for consequential damage from leaks, from a condition that we did not discover. We are also not responsible for leaks from a condition we reported and you chose not to repair.",
 ];
 export const TERMS_NOT_AGREED = "The customer has to agree to the plan's terms";
 

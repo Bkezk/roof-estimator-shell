@@ -4,8 +4,13 @@
  * out a way to add there is no guarantee every problem will be found and we are not responsible
  * for leaks or consequential damage from leaks from a condition that we did not discover."
  *
- * A change of words is a new version (2026-12-01.1): a plan signed under the set before keeps
- * that set, word for word, in its agreement email.
+ * Later that day he was shown both terms and two things to decide, and said "go on 1 and 2":
+ * 1. the last term also names a leak from a condition we reported and the customer chose not to
+ * repair; 2. term 9 no longer takes "any leak call travel we did not charge" off a refund (Roof
+ * Guard has had no free leak calls since Nov 30).
+ *
+ * A change of words is a new version (2026-12-01.1, then 2026-12-01.2): a plan signed under a
+ * set before keeps that set, word for word, in its agreement email.
  *
  * None of the "new words" tests pass on the code before.
  */
@@ -19,9 +24,9 @@ import { ROOF_CARE_TERMS_PAST } from "@/lib/roof-care-terms-history";
 import { careStartsItself, type CareSignUpPrefill } from "@/lib/public-requests";
 
 const TERM_9 =
-  "Either party can end the plan in writing. We refund the share for inspections not yet done, less any minor repairs the plan has already covered and any leak call travel we did not charge. A storm inspection counts as an inspection done. A year paid by card is refunded less the card processing fee on the amount refunded.";
+  "Either party can end the plan in writing. We refund the share for inspections not yet done, less any minor repairs the plan has already covered. A storm inspection counts as an inspection done. A year paid by card is refunded less the card processing fee on the amount refunded.";
 const TERM_11 =
-  "The plan is not a warranty or insurance and does not cover replacing the roof. An inspection is a visual check on the day of the visit, and there is no guarantee that every problem will be found. We are not responsible for leaks, or for consequential damage from leaks, from a condition that we did not discover.";
+  "The plan is not a warranty or insurance and does not cover replacing the roof. An inspection is a visual check on the day of the visit, and there is no guarantee that every problem will be found. We are not responsible for leaks, or for consequential damage from leaks, from a condition that we did not discover. We are also not responsible for leaks from a condition we reported and you chose not to repair.";
 
 // Made-up numbers and names: no real price or customer is written here.
 const facts = (terms_version: string): PlanEmailFacts => ({
@@ -46,6 +51,22 @@ describe("the new words", () => {
     expect(ROOF_CARE_TERMS[8]).toBe(TERM_9);
     expect(ROOF_CARE_TERMS.join(" ")).not.toMatch(/Either of us/i);
   });
+  it("term 9 takes no leak call travel off a refund (go on 2)", () => {
+    expect(ROOF_CARE_TERMS.join(" ")).not.toMatch(/leak call/i);
+    // What a refund is still less: the minor repairs covered, and the card fee on a card year.
+    expect(TERM_9).toContain(
+      "We refund the share for inspections not yet done, less any minor repairs the plan has already covered.",
+    );
+    expect(TERM_9).toContain("A storm inspection counts as an inspection done.");
+    expect(TERM_9).toContain("less the card processing fee on the amount refunded");
+  });
+  it("term 11 names a leak from a condition we reported and they did not repair (go on 1)", () => {
+    expect(
+      TERM_11.endsWith(
+        " We are also not responsible for leaks from a condition we reported and you chose not to repair.",
+      ),
+    ).toBe(true);
+  });
   it("term 11: no guarantee every problem is found, and leaks from a condition not discovered", () => {
     expect(ROOF_CARE_TERMS[10]).toBe(TERM_11);
     expect(TERM_11).toContain("there is no guarantee that every problem will be found");
@@ -57,7 +78,7 @@ describe("the new words", () => {
     expect(TERM_11).toContain("An inspection is a visual check on the day of the visit");
   });
   it("it is a new version, and still eleven terms with no amount in them", () => {
-    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-01.1");
+    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-01.2");
     expect(ROOF_CARE_TERMS).toHaveLength(11);
     expect(ROOF_CARE_TERMS.join(" ")).not.toMatch(/\$\s?\d/);
   });
@@ -74,7 +95,17 @@ describe("a plan signed before keeps the words it agreed to", () => {
   it("the set before is filed word for word under its version", () => {
     const before = ROOF_CARE_TERMS_PAST["2026-11-24.2"]!;
     expect(before[8]).toMatch(/^Either of us can end the plan in writing\. /);
-    expect(before[8]!.replace("Either of us", "Either party")).toBe(TERM_9);
+    // The first Dec 1 set changed two words of it; the second took the leak call travel out.
+    const mid = ROOF_CARE_TERMS_PAST["2026-12-01.1"]!;
+    expect(before[8]!.replace("Either of us", "Either party")).toBe(mid[8]);
+    expect(mid[8]!.replace(" and any leak call travel we did not charge", "")).toBe(TERM_9);
+    expect(
+      mid[10] +
+        " We are also not responsible for leaks from a condition we reported and you chose not to repair.",
+    ).toBe(TERM_11);
+    ROOF_CARE_TERMS.forEach((line, i) => {
+      if (i !== 8 && i !== 10) expect(line, `term ${i + 1}`).toBe(mid[i]);
+    });
     expect(before[10]).toBe(
       "The plan is not a warranty or insurance and does not cover replacing the roof. An inspection is a visual check on the day of the visit and cannot find every problem. We are not responsible for leaks or for damage from a leak or from a condition we did not find.",
     );
@@ -86,8 +117,15 @@ describe("a plan signed before keeps the words it agreed to", () => {
     expect(old.text).not.toContain("Either party");
     expect(old.text).not.toContain("no guarantee that every problem");
 
+    // A plan signed under the first Dec 1 set, if one ever was, keeps the leak call travel.
+    const mid = agreementEmail(facts("2026-12-01.1"))!;
+    expect(mid.text).toContain("Terms version 2026-12-01.1.");
+    expect(mid.text).toContain("any leak call travel we did not charge");
+    expect(mid.text).not.toContain("you chose not to repair");
+
     const now = agreementEmail(facts(ROOF_CARE_TERMS_VERSION))!;
-    expect(now.text).toContain("Terms version 2026-12-01.1.");
+    expect(now.text).toContain("Terms version 2026-12-01.2.");
+    expect(now.text).not.toContain("leak call");
     expect(now.text).toContain(TERM_9);
     expect(now.text).toContain(TERM_11);
     expect(now.html).toContain("Either party can end the plan in writing.");

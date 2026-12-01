@@ -30,6 +30,7 @@ import {
   ROOF_CARE_TERMS,
   ROOF_CARE_TERMS_VERSION,
 } from "@/lib/roof-care-plan";
+import { ROOF_CARE_TERMS_PAST } from "@/lib/roof-care-terms-history";
 import { closeOutRoofCarePlan } from "@/lib/roof-care-plan.functions";
 import { fakeSupabase } from "@/test/fake-supabase";
 
@@ -141,13 +142,22 @@ describe('the agreement says both (owner: "ensure it makes it into the service a
     // (Nov 24, later: version 2026-11-24.2. The fourth term no longer says "once".)
     // (Dec 1: version 2026-12-01.1. Term 9 says "Either party", and the last term says there is
     // no guarantee that every problem will be found. roof-care-terms-dec01.test.ts.)
-    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-01.1");
+    // (Dec 1, later: version 2026-12-01.2. Term 9 no longer names leak call travel, and the last
+    // term names a leak from a condition we reported. The same test file.)
+    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-01.2");
     expect(ROOF_CARE_TERMS).toHaveLength(11);
     expect(ROOF_CARE_TERMS.join(" ")).not.toMatch(/\$\s?\d/);
   });
 
-  it("the refund term names the leak call travel and the storm inspection", () => {
-    expect(ROOF_CARE_TERMS[8]).toContain("and any leak call travel we did not charge.");
+  it("the refund term named the leak call travel, and names the storm inspection", () => {
+    // Dec 1, 2026 (owner: "go on 1 and 2"): Roof Guard has had no free leak calls since Nov 30,
+    // so the words take nothing off and term 9 dropped them in version 2026-12-01.2. Every set
+    // that was in use from that evening until then names them, and is filed word for word.
+    for (const v of ["2026-11-19.2", "2026-11-24.2", "2026-12-01.1"])
+      expect(ROOF_CARE_TERMS_PAST[v]![8], v).toContain(
+        "and any leak call travel we did not charge.",
+      );
+    expect(ROOF_CARE_TERMS[8]).not.toMatch(/leak call/i);
     expect(ROOF_CARE_TERMS[8]).toContain("A storm inspection counts as an inspection done.");
   });
 

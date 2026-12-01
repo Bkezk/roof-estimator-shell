@@ -1308,13 +1308,15 @@ describe("the terms (owner, Nov 18: “i like all 10 you came up with”)", () =
     // (Nov 24, later: version 2026-11-24.2. The fourth term no longer says "once".)
     // (Dec 1: version 2026-12-01.1. Term 9 says "Either party", and the last term says there is
     // no guarantee that every problem will be found. roof-care-terms-dec01.test.ts.)
-    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-01.1");
+    // (Dec 1, later: version 2026-12-01.2. Term 9 no longer names leak call travel, and the last
+    // term names a leak from a condition we reported. The same test file.)
+    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-01.2");
     expect(ROOF_CARE_TERMS.join(" ")).not.toMatch(/\$\s?\d/);
     expect(ROOF_CARE_TERMS[1]).toBe(
       "The yearly price is paid in full before the plan starts. We send one invoice for the year.",
     );
     expect(ROOF_CARE_TERMS[10]).toBe(
-      "The plan is not a warranty or insurance and does not cover replacing the roof. An inspection is a visual check on the day of the visit, and there is no guarantee that every problem will be found. We are not responsible for leaks, or for consequential damage from leaks, from a condition that we did not discover.",
+      "The plan is not a warranty or insurance and does not cover replacing the roof. An inspection is a visual check on the day of the visit, and there is no guarantee that every problem will be found. We are not responsible for leaks, or for consequential damage from leaks, from a condition that we did not discover. We are also not responsible for leaks from a condition we reported and you chose not to repair.",
     );
   });
   it("no plan is started without the tick", async () => {

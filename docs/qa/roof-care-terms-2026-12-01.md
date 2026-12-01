@@ -1,11 +1,14 @@
 # Roof Care: terms 9 and 11 reworded, Dec 1, 2026
 
+Two changes on the one day. The terms in use are version `2026-12-01.2`: section "Later that
+day" at the foot of this page has the words as they now stand.
+
 The owner: "lets update the terms of the plan. for number 9 'either of us' should be replaced
 with Either Party. on number 11 figure out a way to add there is no guarantee every problem will
 be found and we are not responsible for leaks or consequential damage from leaks from a
 condition that we did not discover."
 
-The terms are now version `2026-12-01.1`. Two of the eleven changed. The other nine are word
+The terms became version `2026-12-01.1`. Two of the eleven changed. The other nine are word
 for word as they were.
 
 ## Term 9
@@ -67,3 +70,37 @@ version, which `2026-12-01.1` does. No database change was needed.
   set before was filed unchanged (its fingerprint from when it was in use).
 - The local public page was opened and its terms read off the screen: eleven terms, term 9 and
   term 11 in the new words, none of the old words left.
+
+## Later that day: "go on 1 and 2"
+
+He was shown both terms and two things to decide, each with its solution, and said "go on 1 and
+2". The terms are now version `2026-12-01.2`. Terms 9 and 11 changed again; the other nine are
+as they were.
+
+1. Term 11 gained a last sentence, for a leak from a problem we found and reported:
+   "The plan is not a warranty or insurance and does not cover replacing the roof. An inspection
+   is a visual check on the day of the visit, and there is no guarantee that every problem will
+   be found. We are not responsible for leaks, or for consequential damage from leaks, from a
+   condition that we did not discover. We are also not responsible for leaks from a condition we
+   reported and you chose not to repair."
+2. Term 9 no longer takes leak call travel off a refund:
+   "Either party can end the plan in writing. We refund the share for inspections not yet done,
+   less any minor repairs the plan has already covered. A storm inspection counts as an
+   inspection done. A year paid by card is refunded less the card processing fee on the amount
+   refunded."
+
+The set of the morning, `2026-12-01.1`, is filed word for word too. It was pushed and may have
+been published for some hours, so it is kept like every set that was in use.
+
+**Kept in mind.** The refund's arithmetic was not changed: it still takes off the travel of free
+leak calls a plan used (`refundLines` in `src/lib/roof-care-plan.ts`, and the database's refund).
+That is nothing while the Setup box "Roof Guard: leak calls per year" is 0, as it has been since
+Nov 30. If that box is ever typed above 0 again, a refund would take off travel that the terms
+no longer name: term 9 must say so again first, in a new version. He was told, and offered a
+one-line warning beside the box.
+
+Proof: `src/lib/roof-care-terms-dec01.test.ts` now has eleven tests, with the two terms word for
+word as above. Six of them fail on the morning's terms. The history test knows the new set's
+fingerprint and that the morning's set was filed unchanged. The older test that said the refund
+term names the leak call travel now says which filed sets name it and that the set in use does
+not. The local public page was opened again and the terms read off the screen.
