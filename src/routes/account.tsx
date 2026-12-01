@@ -43,6 +43,7 @@ import {
   saveTopGap,
   stepTopGap,
 } from "@/lib/top-gap";
+import { NavDotChoices } from "@/components/nav-dot-choices";
 import { NoticeChoices } from "@/components/notice-choices";
 import { NOTIFICATIONS_QUERY_KEY } from "@/components/notifications-bell";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -125,8 +126,13 @@ function AccountPage() {
             devices.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-4">
           <ThemeToggle variant="account" />
+          {/* Menu dots (owner, Dec 1, 2026: "individual users should have the option to customize
+              the nav bar by putting a small colored dot by whichever nav menu option they want,
+              this should be under my account and appearance"). The person's own; it saves at
+              the tap, as the theme does. */}
+          <NavDotChoices />
         </CardContent>
       </Card>
       <Card>
