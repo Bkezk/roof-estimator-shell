@@ -6,6 +6,9 @@
  * gutters and downspouts change 'leaves' to drains from and chang 'the way it should' to as
  * designed."
  *
+ * Later that day he asked for the Roof Care plans line to fit on two lines of the sheet and
+ * picked "... built in. See the other side." of three shorter versions.
+ *
  * None of the "says" tests pass on the code before.
  */
 import { describe, expect, it } from "vitest";
@@ -27,7 +30,7 @@ describe("the back of the sheet: the owner's words", () => {
   });
   it("Roof Care plans: preventative maintenance", () => {
     expect(line("Roof Care maintenance plan")).toBe(
-      "Two inspections a year with preventative maintenance built in. See the other side of this sheet.",
+      "Two inspections a year with preventative maintenance built in. See the other side.",
     );
   });
   it("gutters and downspouts: drains from the roof as designed", () => {

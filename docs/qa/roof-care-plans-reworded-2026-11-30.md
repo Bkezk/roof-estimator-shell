@@ -87,7 +87,7 @@ his own words for four of them:
 - **Roof inspections:** "A full look at the roof, with a photo report and a list of
   recommendations."
 - **Roof Care plans:** "Two inspections a year with preventative maintenance built in. See the
-  other side of this sheet."
+  other side." Shortened the same day so it prints on two lines (he picked it of three).
 - **Gutters & downspouts:** "Cleaned, repaired or replaced, so water drains from the roof as
   designed."
 

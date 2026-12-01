@@ -148,7 +148,7 @@ const SERVICE_WORDS: Readonly<Record<string, SheetService>> = {
   },
   "roof care maintenance plan": {
     title: "Roof Care plans",
-    line: "Two inspections a year with preventative maintenance built in. See the other side of this sheet.",
+    line: "Two inspections a year with preventative maintenance built in. See the other side.",
   },
   "gutters and downspouts": {
     title: "Gutters & downspouts",
