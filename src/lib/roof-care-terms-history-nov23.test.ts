@@ -31,7 +31,8 @@ const EVERY_VERSION: readonly [string, string][] = [
   ["2026-11-20.1", mark(ROOF_CARE_TERMS_PAST["2026-11-20.1"] ?? [])],
   ["2026-11-23.1", mark(ROOF_CARE_TERMS_PAST["2026-11-23.1"] ?? [])],
   ["2026-11-24.1", mark(ROOF_CARE_TERMS_PAST["2026-11-24.1"] ?? [])],
-  ["2026-11-24.2", "f1d3af5d6c50850d"],
+  ["2026-11-24.2", mark(ROOF_CARE_TERMS_PAST["2026-11-24.2"] ?? [])],
+  ["2026-12-01.1", "29bf829b4dc43f6e"],
 ];
 
 const facts = (terms_version: string): PlanEmailFacts => ({
@@ -66,7 +67,9 @@ describe("every set of terms that was in use is kept", () => {
     expect(before[before.length - 1]).toBe(
       "The plan is not a warranty and does not cover replacing the roof.",
     );
-    expect(ROOF_CARE_TERMS[ROOF_CARE_TERMS.length - 1]).toBe(
+    // (Dec 1: read from the filed Nov 24 set. The set in use words this term anew.)
+    const nov24 = ROOF_CARE_TERMS_PAST["2026-11-24.2"]!;
+    expect(nov24[nov24.length - 1]).toBe(
       "The plan is not a warranty or insurance and does not cover replacing the roof. An inspection is a visual check on the day of the visit and cannot find every problem. We are not responsible for leaks or for damage from a leak or from a condition we did not find.",
     );
   });
@@ -76,16 +79,33 @@ describe("every set of terms that was in use is kept", () => {
     expect(mark(before)).toBe("4696c80dfb0d5de4");
     // Nov 24, later (owner: "more than once but recorded and remove that line"; asked which
     // line, he chose to drop only the word "once"): the fourth term alone changed.
-    expect(ROOF_CARE_TERMS).toHaveLength(before.length);
-    ROOF_CARE_TERMS.forEach((line, i) => {
+    // (Dec 1: the set that dropped the word is itself filed now, as 2026-11-24.2.)
+    const after = ROOF_CARE_TERMS_PAST["2026-11-24.2"]!;
+    expect(after).toHaveLength(before.length);
+    after.forEach((line, i) => {
       if (i !== 3) expect(line).toBe(before[i]);
     });
     expect(before[3]).toBe(
       "The price is an estimate until we measure the roof. If the roof's size is different, the price is corrected once.",
     );
-    expect(ROOF_CARE_TERMS[3]).toBe(
+    expect(after[3]).toBe(
       "The price is an estimate until we measure the roof. If the roof's size is different, the price is corrected.",
     );
+    expect(ROOF_CARE_TERMS[3]).toBe(after[3]);
+  });
+  it("the second Nov 24 set was filed word for word when terms 9 and 11 were reworded", () => {
+    // Its fingerprint as this test knew it while it was the set in use.
+    const before = ROOF_CARE_TERMS_PAST["2026-11-24.2"]!;
+    expect(mark(before)).toBe("f1d3af5d6c50850d");
+    // Dec 1 (owner: "for number 9 'either of us' should be replaced with Either Party. on
+    // number 11 figure out a way to add there is no guarantee every problem will be found
+    // ..."): terms 9 and 11 alone changed.
+    expect(ROOF_CARE_TERMS).toHaveLength(before.length);
+    ROOF_CARE_TERMS.forEach((line, i) => {
+      if (i !== 8 && i !== 10) expect(line).toBe(before[i]);
+    });
+    expect(ROOF_CARE_TERMS[8]).not.toBe(before[8]);
+    expect(ROOF_CARE_TERMS[10]).not.toBe(before[10]);
   });
   it("each earlier version is on file, with words, and none has been dropped", () => {
     const past = EVERY_VERSION.slice(0, -1).map(([v]) => v);

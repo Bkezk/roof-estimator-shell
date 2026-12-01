@@ -59,7 +59,9 @@ describe("the agreement", () => {
     // not responsible for a leak or for a condition we did not find; owner: "the shorter
     // version looks fine".)
     // (Nov 24, later: version 2026-11-24.2. The fourth term no longer says "once".)
-    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-11-24.2");
+    // (Dec 1: version 2026-12-01.1. Term 9 says "Either party", and the last term says there is
+    // no guarantee that every problem will be found. roof-care-terms-dec01.test.ts.)
+    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-01.1");
     expect(ROOF_CARE_TERMS[6]).toBe(
       "You give us access to the roof on the agreed day. The first visit in a plan year that we cannot do because we could not get on the roof is rescheduled at no charge. After that, the return trip is charged at our trip rate, and what is left of the plan's minor repairs amount is used toward it first.",
     );

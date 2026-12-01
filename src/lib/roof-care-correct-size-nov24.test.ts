@@ -83,6 +83,7 @@ import {
   type SizeCorrected,
   type SizeOffer,
 } from "@/lib/roof-care-plan.functions";
+import { ROOF_CARE_TERMS_PAST } from "@/lib/roof-care-terms-history";
 import { fakeSupabase } from "@/test/fake-supabase";
 
 const read = (p: string) => readFileSync(p, "utf8");
@@ -595,7 +596,10 @@ describe("the email", () => {
 
 describe("the terms and the public page no longer say once", () => {
   it("the fourth term, in a new version", () => {
-    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-11-24.2");
+    // (Dec 1: that version is filed now. The set in use is 2026-12-01.1, with the same fourth
+    // term.)
+    expect(ROOF_CARE_TERMS_PAST["2026-11-24.2"]![3]).toBe(ROOF_CARE_TERMS[3]);
+    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-01.1");
     expect(ROOF_CARE_TERMS[3]).toBe(
       "The price is an estimate until we measure the roof. If the roof's size is different, the price is corrected.",
     );

@@ -123,7 +123,9 @@ describe("the terms the customer agrees to", () => {
     // not responsible for a leak or for a condition we did not find; owner: "the shorter
     // version looks fine".)
     // (Nov 24, later: version 2026-11-24.2. The fourth term no longer says "once".)
-    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-11-24.2");
+    // (Dec 1: version 2026-12-01.1. Term 9 says "Either party", and the last term says there is
+    // no guarantee that every problem will be found. roof-care-terms-dec01.test.ts.)
+    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-01.1");
     expect(ROOF_CARE_TERMS).toHaveLength(11);
     expect(ROOF_CARE_TERMS[1]).toBe(
       "The yearly price is paid in full before the plan starts. We send one invoice for the year.",
@@ -136,7 +138,7 @@ describe("the terms the customer agrees to", () => {
     // Nov 19, later, the owner's "ensure it makes it into the service agreement": the leak call
     // travel and the storm inspection are named too.
     expect(ROOF_CARE_TERMS[8]).toBe(
-      "Either of us can end the plan in writing. We refund the share for inspections not yet done, less any minor repairs the plan has already covered and any leak call travel we did not charge. A storm inspection counts as an inspection done. A year paid by card is refunded less the card processing fee on the amount refunded.",
+      "Either party can end the plan in writing. We refund the share for inspections not yet done, less any minor repairs the plan has already covered and any leak call travel we did not charge. A storm inspection counts as an inspection done. A year paid by card is refunded less the card processing fee on the amount refunded.",
     );
     expect(ROOF_CARE_TERMS.join(" ")).not.toMatch(/two halves|half of the yearly/);
     expect(ROOF_CARE_TERMS.join(" ")).not.toMatch(/\$\s?\d/);

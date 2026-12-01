@@ -867,9 +867,14 @@ want of access, and term 8 bill a storm inspection beyond the one the plan inclu
 
 Version 2026-11-24.1 (Nov 24) changed the last term: an inspection is a visual check on the day,
 and we are not responsible for a leak or a condition we did not find
-(`docs/qa/roof-care-disclaimer-2026-11-24.md`). The set now in use is version 2026-11-24.2 (Nov
+(`docs/qa/roof-care-disclaimer-2026-11-24.md`). Version 2026-11-24.2 (Nov
 24, late): term 4 no longer says the price is corrected "once", because a size can be corrected
 more than once and each correction is recorded (`docs/qa/roof-care-correct-size-2026-11-24.md`).
+
+The set now in use is version 2026-12-01.1 (Dec 1, at the owner's word): term 9 says "Either
+party can end the plan in writing", and the last term says there is no guarantee that every
+problem will be found and that we are not responsible for leaks, or for consequential damage
+from leaks, from a condition that we did not discover (`docs/qa/roof-care-terms-2026-12-01.md`).
 
 ## Correcting a roof size (Nov 24)
 
@@ -977,4 +982,5 @@ lines is history; this is what the plans say now. Record:
 - The number of free leak calls is still a box on the Roof Care Setup page and is 0. The
   price counts two drives fewer for Roof Guard. With the box above 0 again the plan says "No trip
   charge on N leak calls a year" and the trips are counted as before.
-- The terms are unchanged (version `2026-11-24.2`).
+- The terms were not changed that day (version `2026-11-24.2`). Terms 9 and 11 were reworded
+  on Dec 1 (version `2026-12-01.1`); term 9 still names the leak call travel.
