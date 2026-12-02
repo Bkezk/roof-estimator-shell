@@ -63,6 +63,7 @@ import {
   invoicePageKey,
   money,
   oneInvoiceKey,
+  sayTicketSettled,
   ticketInvoicesKey,
 } from "@/components/service/invoice-utils";
 import { InvoiceStatusBadge } from "@/components/service/invoice-editor";
@@ -301,6 +302,8 @@ function InvoiceCard({ job }: { job: ServiceJobWithTech }) {
     refreshLists();
     refreshTicket();
     toast.success(`Invoice #${invoiceLabel(r.invoice)} ${what}`);
+    // A ticket that had closed by itself is back to Invoiced (Dec 2, 2026): said.
+    sayTicketSettled(r.ticket);
     void navigate({ to: "/service/invoices", search: { id: r.invoice.id } });
   };
   const make = useMutation({
@@ -319,9 +322,11 @@ function InvoiceCard({ job }: { job: ServiceJobWithTech }) {
   });
   const remove = useMutation({
     mutationFn: (v: { id: string; label: string }) => deleteFn({ data: { id: v.id } }),
-    onSuccess: async (_r, { id: deletedId, label: deleted }) => {
+    onSuccess: async (gone, { id: deletedId, label: deleted }) => {
       setConfirmDelete(false);
       toast.success(`Draft invoice #${deleted} deleted; its number is free for the next invoice`);
+      // The ticket's other invoices are all paid: it closed by itself (Dec 2, 2026). Said.
+      sayTicketSettled(gone?.ticket);
       // Owner (Oct 1): deleting "6000.2" looked as if "6000" were gone too. Show the ticket's
       // remaining live invoice when there is one; an empty ticket offers "Make the invoice".
       qc.removeQueries({ queryKey: invoiceKey(job.id) });

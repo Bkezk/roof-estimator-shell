@@ -38,6 +38,7 @@ import {
   isFieldOnly,
   isOffice,
   managesTickets,
+  type AccessLike,
 } from "@/lib/access";
 import {
   instructionsPatch,
@@ -1126,8 +1127,39 @@ export const setServiceStage = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     z.object({ id: z.string().uuid(), stage: z.enum(SERVICE_STAGES) }).parse(d),
   )
-  .handler(async ({ data, context }): Promise<void> => {
-    const p = await serviceWrite(context);
+  .handler(({ data, context }): Promise<void> => stageMove()({ data, context }));
+
+/**
+ * A stage move the site makes by itself, not a person by hand (owner, Dec 2, 2026: a ticket
+ * closes by itself when its last invoice is paid; lib/ticket-auto-close.ts). `by` is the person
+ * whose action brought it about (who recorded the payment): the names on the ticket are theirs.
+ * `write` is the door the stage goes through (the database function that checks the invoices
+ * itself), in place of a person's plain update.
+ */
+export interface OwnStageMove {
+  by: AccessLike & { full_name: string | null; email: string };
+  write: () => Promise<void>;
+}
+
+/**
+ * The one body of a stage move: setServiceStage's handler (a person's move: `own` left out),
+ * and the site's own move (moveTicketStageBySite below). Everything a hand move does happens
+ * for both: the deleted refusal, the inspection and Roof Care rules, the clocks stopped before
+ * the write, the follow-ups and the step notices after it. Only two things differ for the
+ * site's move: nobody's role is asked (it is not a person's choice; the database function
+ * behind `own.write` decides from the invoices), and the stage is written through that door.
+ * The role check of a hand move is not loosened for anything else.
+ */
+const stageMove =
+  (own?: OwnStageMove) =>
+  async ({
+    data,
+    context,
+  }: {
+    data: { id: string; stage: ServiceStage };
+    context: Ctx;
+  }): Promise<void> => {
+    const p = own ? own.by : await serviceWrite(context);
     // A failed read is an error, not a stage write with the clock and the reopen rules skipped
     // (Nov 4, bug 15 of the Nov 3 review).
     const { data: prev, error: prevErr } = await context.supabase
@@ -1143,7 +1175,7 @@ export const setServiceStage = createServerFn({ method: "POST" })
     if (deletedStop) throw new Error(deletedStop);
     // A technician: Open / Scheduled / Done; Invoiced and Closed: a manager's (ticket-stage.ts;
     // the database trigger service_jobs_stage_rule says the same).
-    const problem = stageProblem(p, data.stage, prev.stage);
+    const problem = own ? null : stageProblem(p, data.stage, prev.stage);
     if (problem) throw new Error(problem);
     // An inspection ends at Authorized (ticket-stage.ts stagesForType) — the picker knew, the
     // server did not (Nov 4, bug 16). One that has been billed (Nov 16) has every stage.
@@ -1187,23 +1219,30 @@ export const setServiceStage = createServerFn({ method: "POST" })
     // Back to Open / Scheduled from Done (or an office stage): the ticket is reopened, so the
     // first visit's close-out stamp goes with the move (ticket-stage.ts reopensTicket, Oct 21).
     const reopened = reopensTicket(prev.stage, data.stage);
-    const { data: row, error } = await context.supabase
-      .from("service_jobs")
-      .update({
-        stage: data.stage,
-        updated_by_name: nameOf(p),
-        ...(reopened ? { completed_at: null } : {}),
-        // A stopped clock's technician is no longer en route / on site here.
-        ...(stopped ? { field_status: null } : {}),
-      })
-      .eq("id", data.id)
-      .select("*")
-      .maybeSingle();
+    // The site's own move goes through its door, and the row is read back as it now is.
+    if (own) await own.write();
+    const { data: row, error } = own
+      ? await context.supabase.from("service_jobs").select("*").eq("id", data.id).maybeSingle()
+      : await context.supabase
+          .from("service_jobs")
+          .update({
+            stage: data.stage,
+            updated_by_name: nameOf(p),
+            ...(reopened ? { completed_at: null } : {}),
+            // A stopped clock's technician is no longer en route / on site here.
+            ...(stopped ? { field_status: null } : {}),
+          })
+          .eq("id", data.id)
+          .select("*")
+          .maybeSingle();
     if (error) throw new Error(error.message);
     if (!row)
       throw new Error(
         "Only the assigned technician, the office or an admin can change this ticket",
       );
+    // The door did not move it (the invoices changed in the same moment): said, not passed over.
+    if (own && row.stage !== data.stage)
+      throw new Error("the ticket's invoices changed a moment ago. Reload the page");
     // A reopen tells the technician "reopened", not "assigned to you" (Oct 21, the eighth audit):
     // the timer closed at Done starts again here, and the notice should say why.
     await syncTicketFollowup(
@@ -1230,7 +1269,17 @@ export const setServiceStage = createServerFn({ method: "POST" })
         );
       }
     }
-  });
+  };
+
+/**
+ * The site moves a ticket's stage by itself (lib/ticket-auto-close.server.ts is the only
+ * caller): the same body as a person's move, see stageMove above.
+ */
+export const moveTicketStageBySite = (
+  context: Ctx,
+  data: { id: string; stage: ServiceStage },
+  own: OwnStageMove,
+): Promise<void> => stageMove(own)({ data, context });
 
 /**
  * The Tech Board's drop: assign (or unassign) a technician and a day in one call. Stage moves
