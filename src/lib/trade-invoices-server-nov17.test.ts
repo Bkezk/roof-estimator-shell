@@ -1632,7 +1632,8 @@ describe("in the source: every ticket step sits behind the has-a-ticket check", 
     const readGuard = fn.indexOf("if (ofTicket(inv)) {");
     expect(readGuard).toBeGreaterThan(0);
     expect(read).toBeGreaterThan(readGuard);
-    const end = fn.indexOf("if (!ofTicket(inv)) return;");
+    // Dec 2, 2026: it answers what became of the ticket (ticket-auto-close.ts); a bid's has none.
+    const end = fn.indexOf("if (!ofTicket(inv)) return { ticket: null };");
     expect(end).toBeGreaterThan(read);
     // The invoice itself is deleted or voided before that line: a bid's is voided like any.
     expect(fn.indexOf('.from("invoices").delete()')).toBeLessThan(end);

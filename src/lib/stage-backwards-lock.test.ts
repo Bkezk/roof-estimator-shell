@@ -96,8 +96,11 @@ describe("the picker follows", () => {
 describe("the server", () => {
   const svc = read("src/lib/service.functions.ts");
   it("setServiceStage asks stageProblem with the ticket's current stage", () => {
-    expect(serverFn(svc, "setServiceStage")).toMatch(
-      /const problem = stageProblem\(p, data\.stage, prev\.stage\);\s*if \(problem\) throw new Error\(problem\);/,
+    // Dec 2, 2026: the body is stageMove, shared with the site's own move (a ticket closing by
+    // itself), which alone skips the role check.
+    expect(serverFn(svc, "setServiceStage")).toContain("stageMove()({ data, context })");
+    expect(svc.slice(svc.indexOf("const stageMove ="))).toMatch(
+      /const problem = own \? null : stageProblem\(p, data\.stage, prev\.stage\);\s*if \(problem\) throw new Error\(problem\);/,
     );
   });
   it("saveServiceJob refuses a technician's edit of an Authorized / Invoiced / Closed ticket", () => {

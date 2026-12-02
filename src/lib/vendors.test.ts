@@ -463,7 +463,8 @@ describe("invoices.functions.ts: billing a vendor", () => {
     // manager's to start); getOrCreateInvoice still names no vendor.
     const first = serverFn(src, "getOrCreateInvoice").replace(/\s+/g, " ");
     expect(first).toContain(
-      "return createInvoiceFor( sb, data.job_id, { id: context.userId, name: nameOf(p), manages: managesTickets(p) }, true, );",
+      // Dec 2, 2026: the person is handed on too, for a ticket that closed by itself.
+      "return createInvoiceFor( sb, data.job_id, { id: context.userId, name: nameOf(p), manages: managesTickets(p), who: { id: context.userId, profile: p }, }, true, );",
     );
     expect(first).not.toContain("bill_to_vendor_id");
   });

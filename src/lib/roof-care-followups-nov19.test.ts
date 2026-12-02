@@ -1099,7 +1099,9 @@ describe("10. the yearly minor repairs: how it is made sure of", () => {
       "...(allowanceGone ? { care_allowance_choice: null, care_allowance_plan_id: null } : {}),",
     );
     // A new draft and a rebuilt one both take the plan into account.
-    expect(fn).toContain("return withPlanAllowance(sb, inv); }");
+    // Dec 2, 2026: a new draft on a Closed ticket also asks whether the ticket closed by itself
+    // and goes back to Invoiced (ticket-auto-close.ts), so the made invoice is kept first.
+    expect(fn).toContain("const made = await withPlanAllowance(sb, inv);");
     expect(fn).toContain("return withPlanAllowance(sb, updated);");
     expect(fn).toContain("if (!(await syncPlanLines(sb, inv, made.lines))) return made;");
   });
