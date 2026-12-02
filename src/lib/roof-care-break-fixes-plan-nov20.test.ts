@@ -610,9 +610,13 @@ describe("20. skip an inspection; its ticket is not deleted", () => {
     expect(CARD).toContain(
       '{onSkip && visit.kind !== "storm" && !["done", "skipped", "lost"].includes(state) && (',
     );
+    // Nov 24: `full` is the Care Plan pop-up, where the inspections are listed.
+    // Dec 2, 2026 (owner: "15. go"): this was the one line
+    // "{...(manager && full ? { onSkip: setSkipping, onStormOff: setStormOff } : {})}". The same
+    // people on the same screen are now handed Undo skip with it
+    // (roof-care-unskip-dec02.test.ts), so the line names four things.
     expect(CARD).toContain(
-      // Nov 24: `full` is the Care Plan pop-up, where the inspections are listed.
-      "{...(manager && full ? { onSkip: setSkipping, onStormOff: setStormOff } : {})}",
+      "{...(manager && full ? { onSkip: setSkipping, onStormOff: setStormOff, onUnskip: (x: PlanVisit) => unskip.mutate(x), unskipBusy: unskip.isPending, } : {})}",
     );
   });
 });

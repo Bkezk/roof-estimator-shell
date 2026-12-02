@@ -70,6 +70,8 @@ import {
   firstPickKept,
   firstVisitChoices,
   isSameDayRefusal,
+  SAME_DAY_CHOICE,
+  SAME_DAY_OTHERWISE,
   sameDayClock,
   sameDayLine,
   sameDayOffer,
@@ -148,7 +150,7 @@ import {
   closedOutWords,
   CUSTOMER_ASKED_LABEL,
   CUSTOMER_ASKED_NOTE,
-  DATES_FROM_PAYMENT,
+  datesFromPayment,
   dueWords,
   expiredWords,
   firstVisitWords,
@@ -252,12 +254,17 @@ import {
   SKIP_NOTE,
   SKIP_REASON_NEEDED,
   skippedWords,
+  skipUndoneWords,
+  UNSKIP_LABEL,
+  unskipOffered,
+  unskipWords,
   VISIT_LABEL,
   VISIT_UNBILLED_WORDS,
   visitsDone,
   visitsDoneWords,
   visitState,
   visitUnbilled,
+  whoRecordsIt,
   windowWords,
   type FirstVisit,
   type PayMethod,
@@ -291,6 +298,7 @@ import {
   signUpRoofCare,
   signUpRoofCareFromRequest,
   skipRoofCareVisit,
+  unskipRoofCareVisit,
   type RoofCareOffer,
   type SizeOffer,
 } from "@/lib/roof-care-plan.functions";
@@ -438,6 +446,8 @@ function VisitRow({
   plan,
   onPush,
   onSkip,
+  onUnskip,
+  unskipBusy = false,
   onStormOff,
 }: {
   /** The plan, so the office sees what the inspection answered of its cleaning. */
@@ -449,6 +459,9 @@ function VisitRow({
   onPush: (v: PlanVisit) => void;
   /** A manager's, on a plan in force (Nov 20): skip an inspection, take a storm one off. */
   onSkip?: (v: PlanVisit) => void;
+  /** A manager's, on a plan in force (Dec 2, 2026): undo a skip, on the skipped row itself. */
+  onUnskip?: (v: PlanVisit) => void;
+  unskipBusy?: boolean;
   onStormOff?: (v: PlanVisit) => void;
 }) {
   const state = visitState(visit, today);
@@ -527,6 +540,12 @@ function VisitRow({
           {office && visit.kind === "carried" && state !== "done" && state !== "lost" && (
             <span className="text-muted-foreground">{CARRIED_NO_PUSH}</span>
           )}
+          {/* A skip that was undone (Dec 2, 2026): who and when, on the row. */}
+          {office && skipUndoneWords(visit) && (
+            <span className="text-muted-foreground" data-visit-skip-undone>
+              {skipUndoneWords(visit)}
+            </span>
+          )}
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-1" data-visit-actions>
           {office && state !== "done" && state !== "skipped" && visit.kind !== "carried" && (
@@ -552,6 +571,23 @@ function VisitRow({
               data-action="roof-care-skip"
             >
               {SKIP_LABEL}
+            </Button>
+          )}
+          {/* Dec 2, 2026 (owner: "15. go"): a skip is undone where it was done. Until then the
+              skipped row had no button, and the only way back was restoring its ticket from
+              Deleted, which an inspection skipped before it had a ticket never had. */}
+          {onUnskip && unskipOffered(visit, today) && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              disabled={unskipBusy}
+              onClick={() => onUnskip(visit)}
+              data-action="roof-care-unskip"
+            >
+              {unskipBusy && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+              {UNSKIP_LABEL}
             </Button>
           )}
           {/* A storm inspection added by mistake (Nov 20): a manager's. */}
@@ -864,6 +900,17 @@ export function RoofCareCard({
   // A manager's (Nov 20): skip an inspection, take off a storm inspection added by mistake.
   const [skipping, setSkipping] = useState<PlanVisit | null>(null);
   const [stormOff, setStormOff] = useState<PlanVisit | null>(null);
+  // Undo skip (owner, Dec 2, 2026: "15. go"): one press on the skipped row, a manager's. The
+  // database undoes it (roof_care_unskip); what it answers is said, and a refusal is said loudly.
+  const unskipFn = useServerFn(unskipRoofCareVisit);
+  const unskip = useMutation({
+    mutationFn: (v: PlanVisit) => unskipFn({ data: { visit_id: v.id } }),
+    onSuccess: (r) => {
+      refresh();
+      toast.success(unskipWords(r), { duration: 12_000 });
+    },
+    onError: (e) => toast.error(`Could not undo the skip: ${errText(e)}`, { duration: 20_000 }),
+  });
   const removeFn = useServerFn(removeRoofCareNoAccess);
   const removeNoAccess = useMutation({
     mutationFn: (id: string) => removeFn({ data: { id } }),
@@ -1178,7 +1225,14 @@ export function RoofCareCard({
                   showMoney={office}
                   plan={active.plan}
                   onPush={setPush}
-                  {...(manager && full ? { onSkip: setSkipping, onStormOff: setStormOff } : {})}
+                  {...(manager && full
+                    ? {
+                        onSkip: setSkipping,
+                        onStormOff: setStormOff,
+                        onUnskip: (x: PlanVisit) => unskip.mutate(x),
+                        unskipBusy: unskip.isPending,
+                      }
+                    : {})}
                 />
               ))}
             </ul>
@@ -1853,6 +1907,13 @@ function SizeBalance({
           )}
         </p>
       )}
+      {/* Dec 2, 2026 (owner: "20. go"): someone who sees the refund owed and has no button
+          reads whose it is to record. */}
+      {balance.owed < 0 && whoRecordsIt(manager) && (
+        <p className="text-muted-foreground" data-size-refund-who>
+          {whoRecordsIt(manager)}
+        </p>
+      )}
       {balance.owed < 0 && manager && (
         <div className="space-y-1">
           <p className="text-muted-foreground">{SIZE_REFUND_LEAD}</p>
@@ -2437,6 +2498,12 @@ function CardBackLine({
       <p className={back.sent_back ? "text-muted-foreground" : "font-medium text-destructive"}>
         {cardBackWords(back)}
       </p>
+      {/* Dec 2, 2026 (owner: "20. go"): the same line for card money to send back. */}
+      {!back.sent_back && whoRecordsIt(manager) && (
+        <p className="text-muted-foreground" data-card-back-who>
+          {whoRecordsIt(manager)}
+        </p>
+      )}
       {!back.sent_back && manager && (
         <div className="flex flex-wrap items-center gap-2">
           <Input
@@ -2643,7 +2710,7 @@ function AwaitingPayment({
         )}
         {!short && !renewalOf && (
           <p className="text-muted-foreground" data-awaiting-first>
-            {firstVisitWords(plan.first_visit, plan.first_days)}
+            {firstVisitWords(plan.first_visit, plan.first_days, plan.signed_on)}
           </p>
         )}
       </>
@@ -2977,8 +3044,11 @@ function RenewDialog({
 
 // Counted from the day the payment is received (Nov 19): no inspection before the plan is paid.
 // In the customer's words (Nov 19): they read this screen.
+// Dec 2, 2026 (owner: "go on 1"): the same day inspection stands only for a payment received
+// the day the plan is signed, before noon. The choice says so, and the muted line under it
+// says what happens otherwise (SAME_DAY_CHOICE, SAME_DAY_OTHERWISE in roof-care-same-day.ts).
 const FIRST_WORDS: Record<FirstVisit, string> = {
-  now: "As soon as your payment is received",
+  now: SAME_DAY_CHOICE,
   days: "A set number of days after your payment",
   window: "In the inspection window",
 };
@@ -3504,6 +3574,16 @@ function SignUpDialog({
                           {FIRST_DAYS_NOT_PROMISED}
                         </p>
                       )}
+                      {/* Dec 2, 2026: what happens when the payment is not received today before
+                          noon, read before the choice is picked. */}
+                      {c === "now" && (
+                        <p
+                          className="pl-6 text-sm text-muted-foreground"
+                          data-sign-line="same-day-otherwise"
+                        >
+                          {SAME_DAY_OTHERWISE}
+                        </p>
+                      )}
                     </div>
                   ))}
                   {/* Why the same day inspection is not among the choices, so the technician can
@@ -3530,7 +3610,7 @@ function SignUpDialog({
                       Inspection 1:{" "}
                       {dueWords({ due_from: dates.first.from, due_by: dates.first.to })}. Inspection
                       2: {dueWords({ due_from: dates.second.from, due_by: dates.second.to })}. The
-                      plan renews {longDay(dates.renews)}. {DATES_FROM_PAYMENT}
+                      plan renews {longDay(dates.renews)}. {datesFromPayment(first)}
                     </p>
                   )}
                 </fieldset>

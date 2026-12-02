@@ -18,6 +18,8 @@ import { databaseRpc } from "@/lib/database-rpc";
 import { shortDay } from "@/lib/followup-rules";
 import { notify, serverClient, type Client } from "@/lib/notify.server";
 import { exceptActor } from "@/lib/own-notices.server";
+import type { PublicRequestRow } from "@/lib/public-requests";
+import { requestSizeNotice } from "@/lib/request-size-told";
 import {
   PLAN_CARD_WAIT_MINUTES,
   PLAN_PAY_REMIND_DAYS,
@@ -230,5 +232,87 @@ export async function tellPlanSignedNotPaid(
     await dispatchPlanPayNotices(sb, { planId, actorId });
   } catch (e) {
     console.error(`Plan not paid notice: plan ${planId} —`, errText(e));
+  }
+}
+
+// ── A request whose typed size is far under the map's (owner, Dec 2, 2026) ──────────────────
+
+/**
+ * The one write this needs of public_requests. Its column (size_told_at, 20261202920000) is
+ * newer than the generated types, so the table is reached through a loose cast.
+ */
+type SizeToldWrites = {
+  from: (t: "public_requests") => {
+    update: (v: { size_told_at: string | null }) => {
+      eq: (
+        c: "id",
+        v: string,
+      ) => {
+        is: (
+          c: "size_told_at",
+          v: null,
+        ) => {
+          select: (
+            c: "id",
+          ) => PromiseLike<{ data: { id: string }[] | null; error: { message: string } | null }>;
+        };
+        eq: (c: "size_told_at", v: string) => PromiseLike<{ error: { message: string } | null }>;
+      };
+    };
+  };
+};
+
+/**
+ * Tell the admins and the managers that a public Roof Care request waits for one of them: its
+ * typed roof size is far under the map's, so its plan was not started (owner, Dec 2, 2026:
+ * "13. go"; the words and who is told are request-size-told.ts).
+ *
+ * ONCE for a request, however often Start is pressed: the request is claimed first, as the
+ * other notices are (size_told_at is stamped only where it is still empty), and a send that
+ * fails puts the stamp back so the next press tells. Answers whether they have been told, now
+ * or at an earlier press. Never throws: the refusal the person reads stands either way. Where
+ * the server has no key of its own (the preview) the stamp cannot be written, nothing is sent
+ * and the answer is no.
+ */
+export async function tellRequestSizeNeedsManager(
+  sb: Client,
+  r: Pick<PublicRequestRow, "id" | "reference" | "contact_name" | "company" | "opportunity_id">,
+  sizes: { map: number; typed: number },
+  deps: { send?: typeof notify; now?: Date } = {},
+): Promise<boolean> {
+  try {
+    const admin = await serverClient(sb);
+    const table = () => (admin as unknown as SizeToldWrites).from("public_requests");
+    const stamp = (deps.now ?? new Date()).toISOString();
+    const { data: won, error } = await table()
+      .update({ size_told_at: stamp })
+      .eq("id", r.id)
+      .is("size_told_at", null)
+      .select("id");
+    if (error) {
+      console.error(`Request size notice: ${r.reference} could not be claimed —`, error.message);
+      return false;
+    }
+    // Stamped already: they were told at an earlier press.
+    if (!won?.length) return true;
+    try {
+      const { data: people, error: pErr } = await admin
+        .from("profiles")
+        .select("id, role")
+        .in("role", ["admin", "manager"]);
+      if (pErr) throw new Error(pErr.message);
+      const to = (people ?? []).map((p) => p.id);
+      if (to.length)
+        await (deps.send ?? notify)(to, requestSizeNotice(r, sizes.map, sizes.typed), admin);
+      return true;
+    } catch (e) {
+      console.error(`Request size notice: ${r.reference} —`, errText(e));
+      // Put back for the next press, only where the row still carries this press's stamp.
+      await table().update({ size_told_at: null }).eq("id", r.id).eq("size_told_at", stamp);
+      return false;
+    }
+  } catch (e) {
+    console.error(`Request size notice: ${r.reference} —`, errText(e));
+    return false;
   }
 }
