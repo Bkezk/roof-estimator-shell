@@ -3,6 +3,7 @@
  * tested without the route.
  *
  *   ?id=<uuid>[&closeout=1][&open=history][&from=board&week=YYYY-MM-DD|&from=invoices]
+ *       [&card=paid|back&plan=<uuid>]
  *                             open that ticket (closeout=1, from Today: at its close-out;
  *                             open=history: with its History at this property fold open). `from`
  *                             (owner, Oct 9): where the ticket was opened from, so its Back link
@@ -21,6 +22,12 @@
  *                             list keeps its filters and Back returns to them). An old
  *                             `po=waiting` link (the Owner page's tile until Oct 28) is ignored.
  */
+import {
+  CARD_RETURN_PARAM,
+  CARD_RETURN_PLAN_PARAM,
+  readCardReturn,
+  type CardReturn,
+} from "@/lib/roof-care-card-return";
 import { SERVICE_OPEN_WORK } from "@/lib/work-counts";
 
 /** The ticket stages (SERVICE_STAGES in service.functions.ts; the test checks they agree). */
@@ -74,6 +81,13 @@ export interface ServiceSearch {
   q?: string;
   /** List only: the Type select (one service type). */
   type?: TypeValue;
+  /**
+   * Ticket (`id`): back from a Roof Care plan's card payment page (Dec 2, 2026;
+   * roof-care-card-return.ts). `card`: paid, or left without paying. `plan`: the plan the page
+   * was for. Both or neither. The ticket says one line and takes them out of the address.
+   */
+  card?: CardReturn;
+  plan?: string;
 }
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
@@ -108,6 +122,8 @@ export function parseServiceSearch(s: Record<string, unknown>): ServiceSearch {
   if (typeof id === "string" && id) {
     const from = fromParam(s["from"]);
     const week = s["week"];
+    // Dec 2, 2026: back from a plan's card payment page. Read strictly: both parts or nothing.
+    const back = readCardReturn(s[CARD_RETURN_PARAM], s[CARD_RETURN_PLAN_PARAM]);
     return {
       id,
       ...(isOne(s["closeout"]) ? { closeout: 1 as const } : {}),
@@ -115,6 +131,7 @@ export function parseServiceSearch(s: Record<string, unknown>): ServiceSearch {
       ...(from ? { from } : {}),
       // A week only means something on the way back to the Board.
       ...(from === "board" && typeof week === "string" && YMD.test(week) ? { week } : {}),
+      ...(back ? { card: back.card, plan: back.plan } : {}),
     };
   }
   if (!isOne(s["new"])) {

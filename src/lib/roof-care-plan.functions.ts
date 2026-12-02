@@ -120,6 +120,16 @@ import {
   type PublicRequestRow,
 } from "@/lib/public-requests";
 import { requestSizeTells, sizeSmallerAtRequest } from "@/lib/request-size-told";
+import {
+  QUOTED_BAD,
+  QUOTED_MANAGERS,
+  QUOTED_NOT_CUSTOM,
+  quotedPriceOk,
+  readQuoted,
+  RENEW_QUOTED,
+  SIZE_QUOTED,
+  type PlanQuoted,
+} from "@/lib/roof-care-quoted";
 import { NOT_PLACED_LINE, placedRoughly } from "@/lib/roof-care-locate";
 import { PLAN_KEYS } from "@/lib/roof-care-price";
 import { isTripLine, tripLineSource } from "@/lib/roof-care-no-access";
@@ -382,6 +392,54 @@ export async function skipsUndone(
     // Left out.
   }
   return out;
+}
+
+/**
+ * The plans signed at a quoted price, by plan (roof_care_plans.quoted_price; Dec 2, 2026,
+ * 20261202930000). The column is newer than the generated types, so it is read loose and on its
+ * own. `null`: it could not be read at all (a database from before the column), which the plan's
+ * page reads as "none is quoted" and the two guards below read as "cannot tell".
+ */
+export async function plansQuoted(
+  sb: unknown,
+  planIds: readonly string[],
+): Promise<Map<string, PlanQuoted> | null> {
+  const out = new Map<string, PlanQuoted>();
+  if (!planIds.length) return out;
+  try {
+    const loose = sb as unknown as {
+      from: (t: string) => {
+        select: (c: string) => {
+          in: (
+            c: string,
+            v: string[],
+          ) => Promise<{ data: { id: string; quoted_price?: unknown }[] | null; error: unknown }>;
+        };
+      };
+    };
+    const { data, error } = await loose
+      .from("roof_care_plans")
+      .select("id, quoted_price")
+      .in("id", [...planIds]);
+    if (error || !data) return null;
+    for (const r of data) {
+      const q = readQuoted(r.quoted_price);
+      if (q) out.set(r.id, q);
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A plan signed at a quoted price is never re-priced from the price list (Dec 2, 2026; owner:
+ * "10. go"): Correct the roof size and Renew are refused for it here, each in one sentence that
+ * says what to do, before the database is asked. Nothing is refused when the mark cannot be
+ * read: a database from before the column holds no quoted plan.
+ */
+async function refuseIfQuoted(sb: Sb, planId: string, why: string): Promise<void> {
+  if ((await plansQuoted(sb, [planId]))?.has(planId)) throw new Error(why);
 }
 
 const PLAN_SELECT =
@@ -687,7 +745,8 @@ export async function plansOfSites(
     ? await sizeToldTimes(sb, waitingCorrected)
     : new Map<string, string>();
   // Dec 2, 2026: a skip that was undone, read beside the inspections (skipsUndone never throws).
-  const [{ data: visits, error: vErr }, undone] = await Promise.all([
+  // Dec 2, 2026: the plans signed at a quoted price, read the same way (plansQuoted never throws).
+  const [{ data: visits, error: vErr }, undone, quoted] = await Promise.all([
     sb
       .from("roof_care_visits")
       .select(VISIT_SELECT)
@@ -696,6 +755,10 @@ export async function plansOfSites(
         plans.map((p) => p.id),
       ),
     skipsUndone(
+      sb,
+      plans.map((p) => p.id),
+    ),
+    plansQuoted(
       sb,
       plans.map((p) => p.id),
     ),
@@ -874,6 +937,8 @@ export async function plansOfSites(
       forecast_sent_on: p.forecast_sent_on ?? null,
       // Dollars: for those who see invoices only, as every other amount on the plan.
       page_price: money ? (pagePrices.get(p.id) ?? null) : null,
+      // Dec 2, 2026: signed at a quoted price, and by whom. For those who see invoices.
+      quoted: money ? (quoted?.get(p.id) ?? null) : null,
       card_paid: p.card_paid_on
         ? {
             on: p.card_paid_on,
@@ -957,6 +1022,10 @@ const signUpInput = z.object({
   // A manager or an admin ticked that the typed size is right, though the map shows a roof
   // more than 20% larger (Nov 20). Anyone else's tick is refused by the database.
   size_ok: z.boolean().optional(),
+  // Dec 2, 2026 (owner: "10. go"): the price a manager or an admin quoted for a roof the price
+  // list has no price for. A whole number of dollars. Anyone else's is refused, here and by the
+  // database (roof_care_sign_up_quoted); for a roof with a price of its own it is refused too.
+  quoted_price: z.number().refine(quotedPriceOk, `${QUOTED_BAD}.`).optional(),
   // The ticket the sign-up was opened on (Dec 1, 2026): for the same day inspection, it is not
   // one of the person's "other jobs" today. Checked on the server against the property.
   job_id: z.string().uuid().optional(),
@@ -1049,7 +1118,15 @@ async function signUpPlan(
     if (pErr) throw new Error(pErr.message);
     const answer = readPriceAnswer(priced);
     const now = answer.ready ? answer.plans.find((o) => o.plan === data.plan) : undefined;
-    if (now && now.price !== Math.round(data.shown_price))
+    // Dec 2, 2026 (owner: "10. go"): signed at a quoted price. Only a manager or an admin, and
+    // only a roof the price list itself calls a custom quote: one with a price of its own is
+    // signed at that price. The database's own door asks both again.
+    const quoted = data.quoted_price ?? null;
+    if (quoted != null) {
+      if (!managesTickets(p)) throw new Error(QUOTED_MANAGERS);
+      if (!(answer.ready && answer.custom_quote)) throw new Error(QUOTED_NOT_CUSTOM);
+    }
+    if (quoted == null && now && now.price !== Math.round(data.shown_price))
       throw new Error(priceChangedLine(data.shown_price, now.price));
     // Nov 30 (owner: "go on 16"): the price the page showed them against today's. When the two
     // differ the plan does not start by itself: both are answered, and the office picks one.
@@ -1082,7 +1159,9 @@ async function signUpPlan(
       p_miles: drive.miles,
       // An estimate when the address was placed by its zip or town, or the road router did not
       // answer and the straight line was used.
-      p_estimated: placedRoughly(drive.placed_by) || drive.source === "estimated",
+      // A quoted price is the price: the drive has no part in it, so it is no estimate.
+      p_estimated:
+        quoted == null && (placedRoughly(drive.placed_by) || drive.source === "estimated"),
       p_first: data.first,
       p_days: data.first === "days" ? (data.days ?? 0) : 0,
       p_agreed_by: data.agreed_by,
@@ -1093,20 +1172,26 @@ async function signUpPlan(
       // The database checks it again (Nov 20): saved at the price shown, or not at all.
       p_shown_price: data.shown_price,
     };
-    const { data: planId, error } = from
-      ? await signFromRequest(sb, {
-          p_request: from.request.id,
-          ...signing,
-          // Nov 30: only when the office picked a price, so a page that did not ask sends none.
-          ...(priceChoice ? { p_price_choice: priceChoice } : {}),
-          // Nov 30, 2026: a manager's "the typed size is right" tick in the sign-up window,
-          // which now signs through this door too. The Start button never sends one.
-          ...(data.size_ok ? { p_size_ok: true } : {}),
-        })
-      : await sb.rpc("roof_care_sign_up_await_payment", {
-          ...signing,
-          ...(data.size_ok ? { p_size_ok: true } : {}),
-        });
+    const { data: planId, error } =
+      quoted != null
+        ? await signQuoted(sb, signing, quoted, {
+            request: from?.request.id ?? null,
+            size_ok: data.size_ok === true,
+          })
+        : from
+          ? await signFromRequest(sb, {
+              p_request: from.request.id,
+              ...signing,
+              // Nov 30: only when the office picked a price, so a page that did not ask sends none.
+              ...(priceChoice ? { p_price_choice: priceChoice } : {}),
+              // Nov 30, 2026: a manager's "the typed size is right" tick in the sign-up window,
+              // which now signs through this door too. The Start button never sends one.
+              ...(data.size_ok ? { p_size_ok: true } : {}),
+            })
+          : await sb.rpc("roof_care_sign_up_await_payment", {
+              ...signing,
+              ...(data.size_ok ? { p_size_ok: true } : {}),
+            });
     if (error) throw new Error(error.message);
     if (!planId) throw new Error("The plan was not signed. Reload the page and try again.");
     // Where the agreement and the receipt go. A failure here does not undo the sign-up: the
@@ -1189,6 +1274,31 @@ export class PlanPriceQuestion extends Error {
     super(moved ?? (ask ? carePriceAskWords(ask) : "The price changed. Press again."));
     this.name = "PlanPriceQuestion";
   }
+}
+
+/**
+ * The database's door for a plan at a quoted price (Dec 2, 2026; 20261202930000): the sign-up's
+ * own arguments without the price the screen showed, and the quoted price. With a request, the
+ * door that also ties the request. Newer than the generated types, so called loose.
+ */
+function signQuoted(
+  sb: Sb,
+  signing: Record<string, unknown>,
+  quoted: number,
+  o: { request: string | null; size_ok: boolean },
+): Promise<{ data: string | null; error: { message: string } | null }> {
+  const args: Record<string, unknown> = { ...signing, p_size_ok: o.size_ok, p_quoted: quoted };
+  // A quoted plan has no price of the price list's to compare with.
+  delete args["p_shown_price"];
+  const loose = sb as unknown as {
+    rpc: (
+      fn: string,
+      a: Record<string, unknown>,
+    ) => Promise<{ data: string | null; error: { message: string } | null }>;
+  };
+  return o.request
+    ? loose.rpc("roof_care_sign_up_quoted_from_request", { p_request: o.request, ...args })
+    : loose.rpc("roof_care_sign_up_quoted", args);
 }
 
 /** roof_care_sign_up_from_request (20261125300000): not in the generated types. */
@@ -1791,6 +1901,8 @@ export const roofCareSizeOffer = createServerFn({ method: "GET" })
   .handler(async ({ data, context }): Promise<SizeOffer> => {
     await sizeManager(context);
     if (!(data.sqft > 0)) throw new Error(SIZE_NEEDED);
+    // Dec 2, 2026: a plan signed at a quoted price is not re-priced from the price list.
+    await refuseIfQuoted(context.supabase, data.plan_id, SIZE_QUOTED);
     const { data: answer, error } = await databaseRpc(context.supabase)("roof_care_size_offer", {
       p_plan: data.plan_id,
       p_sqft: data.sqft,
@@ -1837,6 +1949,9 @@ export const correctRoofCareSize = createServerFn({ method: "POST" })
     const p = await sizeManager(context);
     const sb = context.supabase;
     if (!(data.sqft > 0)) throw new Error(SIZE_NEEDED);
+    // Dec 2, 2026: a plan signed at a quoted price is not re-priced from the price list. Asked
+    // before anything is closed or written.
+    await refuseIfQuoted(sb, data.plan_id, SIZE_QUOTED);
     // Nov 26 (the audit of Nov 25, number 1): a card payment page opened before the correction
     // asks for the old price. It is closed before the price changes, so nobody pays the old
     // amount on it. It never throws; a page it could not close still closes by itself.
@@ -2108,6 +2223,8 @@ export const roofCareRenewalOffer = createServerFn({ method: "GET" })
   .validator((d: unknown) => z.object({ plan_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }): Promise<RenewalOffer> => {
     await signedIn(context);
+    // Dec 2, 2026: a plan signed at a quoted price is not renewed at the price list's price.
+    await refuseIfQuoted(context.supabase, data.plan_id, RENEW_QUOTED);
     const { data: answer, error } = await context.supabase.rpc("roof_care_renewal_offer", {
       p_plan: data.plan_id,
     });
@@ -2148,6 +2265,8 @@ export const renewRoofCarePlan = createServerFn({ method: "POST" })
     }): Promise<{ plan_id: string; invoice_id: string | null; started: boolean }> => {
       const p = await signedIn(context);
       const sb = context.supabase;
+      // Dec 2, 2026: a plan signed at a quoted price is not renewed at the price list's price.
+      await refuseIfQuoted(sb, data.plan_id, RENEW_QUOTED);
       const { data: planId, error } = await sb.rpc("roof_care_renew", {
         p_plan: data.plan_id,
         ...(data.choice ? { p_choice: data.choice } : {}),

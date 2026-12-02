@@ -1,8 +1,10 @@
 import { createFileRoute, Navigate, Outlet, useChildMatches } from "@tanstack/react-router";
 
+import { CardReturnLine } from "@/components/roof-care/card-return-line";
 import { ServicePage } from "@/components/service-page";
 import { isFieldOnly } from "@/lib/access";
 import { useAuth } from "@/lib/auth-store";
+import { withoutCardReturn } from "@/lib/roof-care-card-return";
 import { parseServiceSearch } from "@/lib/service-search";
 
 export const Route = createFileRoute("/service")({
@@ -29,24 +31,40 @@ function ServiceRoute() {
   // render them in place of the list.
   const children = useChildMatches();
   const { profile } = useAuth();
+  const navigate = Route.useNavigate();
   if (children.length > 0) return <Outlet />;
   // The Tickets list (and a blank ticket, which the server refuses them) is the office's: a
   // technician-only user's page is My tickets (owner, Oct 21; the pattern of routes/my-work.tsx).
   if (!search.id && isFieldOnly(profile)) return <Navigate to="/service/today" replace />;
   return (
-    <ServicePage
-      id={search.id}
-      isNew={search.new === 1}
-      closeout={search.closeout === 1}
-      from={search.from}
-      account={search.account}
-      site={search.site}
-      opportunity={search.opportunity}
-      stage={search.stage}
-      overdue={search.overdue === 1}
-      q={search.q}
-      tech={search.tech}
-      type={search.type}
-    />
+    <>
+      {/* Back from a Roof Care plan's card payment page (owner, Dec 2, 2026: "6. go"): one line
+          above the ticket or its workflow, whichever this person opens. It reads the marker
+          once, and the marker is then taken out of the address, so a reload says nothing. */}
+      {search.id && (
+        <CardReturnLine
+          key={search.id}
+          jobId={search.id}
+          card={search.card}
+          plan={search.plan}
+          narrow={search.closeout === 1 || isFieldOnly(profile)}
+          onRead={() => void navigate({ search: (prev) => withoutCardReturn(prev), replace: true })}
+        />
+      )}
+      <ServicePage
+        id={search.id}
+        isNew={search.new === 1}
+        closeout={search.closeout === 1}
+        from={search.from}
+        account={search.account}
+        site={search.site}
+        opportunity={search.opportunity}
+        stage={search.stage}
+        overdue={search.overdue === 1}
+        q={search.q}
+        tech={search.tech}
+        type={search.type}
+      />
+    </>
   );
 }
