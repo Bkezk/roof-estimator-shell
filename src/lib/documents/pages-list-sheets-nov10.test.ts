@@ -65,15 +65,29 @@ describe("the sheets of one page", () => {
     expect(sheetInfoPages(infos)).toBe(2);
   });
 
-  it("PDF pages the canvas does not draw are one line and count in full", () => {
+  // Rewritten Dec 2, 2026 (owner: "when you import a document i wasnt able to delete individual
+  // pages"). On Nov 10 the pages the canvas does not draw were ONE line, "28 more pages of
+  // Manual", so none of them could be picked to delete. Each has a line of its own now, marked
+  // as not drawn; the count is the same as it was.
+  it("PDF pages the canvas does not draw have a line each, marked as not drawn, and count in full", () => {
     const long = PDF_PREVIEW_MAX_PAGES + 28;
     const infos = pageSheetInfos([{ pdf: { name: "Manual", pageCount: long } }]);
-    expect(infos).toHaveLength(PDF_PREVIEW_MAX_PAGES + 1);
-    expect(infos.at(-1)).toEqual({ kind: "more", name: "Manual", count: 28 });
-    expect(sheetInfoLabel(infos.at(-1)!)).toBe("28 more pages of Manual");
-    expect(sheetInfoLabel({ kind: "more", name: "Manual", count: 1 })).toBe(
-      "1 more page of Manual",
-    );
+    expect(infos).toHaveLength(long);
+    expect(infos[PDF_PREVIEW_MAX_PAGES - 1]).toEqual({
+      kind: "pdf",
+      name: "Manual",
+      n: PDF_PREVIEW_MAX_PAGES,
+      of: long,
+    });
+    expect(infos[PDF_PREVIEW_MAX_PAGES]).toEqual({
+      kind: "pdf",
+      name: "Manual",
+      n: PDF_PREVIEW_MAX_PAGES + 1,
+      of: long,
+      drawn: false,
+    });
+    expect(infos.filter((s) => s.kind === "pdf" && s.drawn === false)).toHaveLength(28);
+    expect(sheetInfoLabel(infos.at(-1)!)).toBe(`Manual, page ${long} of ${long}`);
     expect(sheetInfoPages(infos)).toBe(long);
   });
 
@@ -120,7 +134,9 @@ describe("the Pages list is wired to the canvas", () => {
   it("each extra sheet has its own row that scrolls to it", () => {
     expect(route).toContain('sheet.kind === "page" ? null : (');
     expect(route).toContain("data-sheet-row={sheet.kind}");
-    expect(route).toContain("scrollToSheet(page.id, k);");
+    // Dec 2, 2026: it read "scrollToSheet(page.id, k);". The pages of an import the canvas
+    // does not draw share one note there, so the line's place is worked out first.
+    expect(route).toContain("scrollToSheet(page.id, sheetDomIndex(sheets, k));");
     expect(route).toContain("{sheetInfoLabel(sheet)}");
   });
 

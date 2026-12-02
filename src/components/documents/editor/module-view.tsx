@@ -43,6 +43,7 @@ import {
   repairListKey,
   repairThumbBox,
 } from "@/lib/documents/pdf-layout";
+import { keptPdfPages } from "@/lib/documents/pdf-kept-pages";
 import { storedInspection } from "@/lib/documents/server-pure";
 import {
   addModule,
@@ -259,8 +260,8 @@ function ModuleBody({ module: m, set }: { module: DocModule; set: Setter }) {
         <div className="flex items-center gap-3 rounded-md bg-neutral-100 px-3 py-4 text-sm text-neutral-700 dark:bg-neutral-100 dark:text-neutral-700">
           <FileText className="h-5 w-5 shrink-0" />
           <span className="flex-1">
-            Inserted PDF: <span className="font-medium">{m.name}</span>, {m.pageCount}{" "}
-            {m.pageCount === 1 ? "page" : "pages"}
+            Inserted PDF: <span className="font-medium">{m.name}</span>, {keptPdfPages(m).length}{" "}
+            {keptPdfPages(m).length === 1 ? "page" : "pages"}
           </span>
           <span className="text-xs text-neutral-500">Prints as its own pages</span>
         </div>

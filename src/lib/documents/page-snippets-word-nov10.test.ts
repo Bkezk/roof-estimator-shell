@@ -200,9 +200,14 @@ describe("an inserted PDF is drawn in the editor", () => {
     const c = src("src/components/documents/editor/page-canvas.tsx");
     expect(c).toContain('if (pdf?.type === "pdf") return ( <PdfSheets');
     const p = src("src/components/documents/editor/pdf-preview.tsx");
-    expect(p).toContain("Array.from({ length: Math.max(1, shown) }, (_, k) => (");
+    // Dec 2, 2026 (one page of an import can be deleted): the sheets are the pages of the file
+    // that are left, each keeping its drawing by its number in the file. They were counted,
+    // "Array.from({ length: Math.max(1, shown) }, (_, k) => (", and kept by their place,
+    // "frames.current[i - 1]?.replaceChildren(canvas);".
+    expect(p).toContain("const drawn = kept.slice(0, Math.max(1, shown));");
+    expect(p).toContain("{drawn.map((n, k) => (");
     expect(p).toContain("style={{ width: SHEET.width, minHeight: SHEET.height }}");
-    expect(p).toContain("frames.current[i - 1]?.replaceChildren(canvas);");
+    expect(p).toContain("frames.current.get(n)?.replaceChildren(canvas);");
   });
   it("the first pages are drawn, the rest counted", () => {
     expect(pdfPreviewPages(3)).toEqual({ shown: 3, more: 0 });

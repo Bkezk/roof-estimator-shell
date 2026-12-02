@@ -79,6 +79,7 @@ import {
   PAGE_BREAK_MIN,
   parsePageBreak,
   savedModuleNamesOnPage,
+  sheetDomIndex,
   sheetInfoLabel,
   type SheetInfo,
   SNIPPET_DRAG_TYPE,
@@ -148,7 +149,10 @@ import {
   EMPTY_EDITOR,
   selectedPageIndex,
 } from "@/components/documents/editor/editor-state";
-import { deletePageWithUndo } from "@/components/documents/editor/delete-page";
+import {
+  deletePageWithUndo,
+  deletePdfPageWithUndo,
+} from "@/components/documents/editor/delete-page";
 import {
   revealModule,
   scrollToPage,
@@ -1219,6 +1223,7 @@ function DocumentTab(props: {
             const chips = savedModuleNamesOnPage(page, props.savedModules);
             const selected = page.id === state.selectedPageId;
             const preview = previews[page.id] ?? false;
+            const sheets = props.sheetsByPage?.[page.id] ?? [];
             return (
               <li key={page.id} className={cn("px-2 py-1.5", selected && "bg-accent/40")}>
                 <div className="flex items-center gap-1">
@@ -1303,22 +1308,41 @@ function DocumentTab(props: {
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>
-                {(props.sheetsByPage?.[page.id] ?? []).map((sheet, k) =>
+                {sheets.map((sheet, k) =>
                   sheet.kind === "page" ? null : (
-                    <button
-                      key={k}
-                      type="button"
-                      data-sheet-row={sheet.kind}
-                      className="flex w-full items-center gap-1.5 py-0.5 pl-4 text-left text-xs text-muted-foreground hover:text-foreground"
-                      title="Go to this page"
-                      onClick={() => {
-                        dispatch({ type: "selectPage", pageId: page.id });
-                        scrollToSheet(page.id, k);
-                      }}
-                    >
-                      <CornerDownRight className="h-3 w-3 shrink-0" />
-                      <span className="truncate">{sheetInfoLabel(sheet)}</span>
-                    </button>
+                    <div key={k} className="flex items-center gap-1 pl-4">
+                      <button
+                        type="button"
+                        data-sheet-row={sheet.kind}
+                        className="flex min-w-0 flex-1 items-center gap-1.5 py-0.5 text-left text-xs text-muted-foreground hover:text-foreground"
+                        title="Go to this page"
+                        onClick={() => {
+                          dispatch({ type: "selectPage", pageId: page.id });
+                          // A page of an import the canvas does not draw goes to the note
+                          // that counts it (editor-helpers.ts sheetDomIndex).
+                          scrollToSheet(page.id, sheetDomIndex(sheets, k));
+                        }}
+                      >
+                        <CornerDownRight className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{sheetInfoLabel(sheet)}</span>
+                      </button>
+                      {/* One page of an imported PDF has the page menu's Delete of its own
+                          (owner, Dec 2, 2026: "when you import a document i wasnt able to
+                          delete individual pages"). */}
+                      {sheet.kind === "pdf" && sheet.moduleId && sheet.page ? (
+                        <PdfPageMenu
+                          filePage={sheet.page}
+                          onDelete={() =>
+                            deletePdfPageWithUndo(
+                              dispatch,
+                              state.pages,
+                              sheet.moduleId ?? "",
+                              sheet.page ?? 0,
+                            )
+                          }
+                        />
+                      ) : null}
+                    </div>
                   ),
                 )}
                 {chips.length ? (
@@ -1352,6 +1376,39 @@ function DocumentTab(props: {
         </ul>
       </div>
     </>
+  );
+}
+
+/**
+ * The page menu on one page of an imported PDF in the Pages list: the same three dots a page has,
+ * holding the same red Delete (owner, Dec 2, 2026). It deletes that one page of the import; the
+ * toast offers Undo (delete-page.ts deletePdfPageWithUndo).
+ */
+function PdfPageMenu(props: { filePage: number; onDelete: () => void }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="h-6 w-6 shrink-0"
+          title="Page menu"
+          data-pdf-page-menu={props.filePage}
+        >
+          <MoreVertical className="h-3.5 w-3.5" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem
+          className="text-destructive"
+          data-action="delete-pdf-page"
+          onClick={props.onDelete}
+        >
+          <Trash2 className="h-4 w-4" /> Delete
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -1433,7 +1490,7 @@ function StartOverPicker(props: {
 // -------------------------------------------------------------------------- Modules tab
 
 /** One stable empty list while the snippets load, so the editor env does not re-memo each render. */
-const EMPTY_SNIPPETS: ReadonlyArray<{ id: string; name: string; module: DocModule }> = [];
+const EMPTY_SNIPPETS: EditorEnv["snippets"] = [];
 
 function ModulesTab(props: {
   savedModules: ReadonlyArray<{
@@ -1521,20 +1578,20 @@ function ModulesTab(props: {
               <li
                 key={s.id}
                 data-snippet={s.page_modules?.length ? "page" : "module"}
-                // A page snippet becomes a new page (its +); only a one-module snippet is dragged.
-                draggable={!s.page_modules?.length}
+                // Every snippet drags onto a page like a tile (owner, Dec 2, 2026: "you should
+                // be able to click and drag to place snippets like the other modules"). Until
+                // then a snippet that holds a whole page did not drag at all: it lands as its
+                // modules in their order where it is dropped (snippet-drop.ts), and its + still
+                // adds it as a new page.
+                draggable
                 onDragStart={(e) => {
-                  if (s.page_modules?.length) return;
                   e.dataTransfer.setData(SNIPPET_DRAG_TYPE, s.id);
                   e.dataTransfer.effectAllowed = "copy";
                 }}
-                className={cn(
-                  "flex items-center gap-1 px-2 py-1 text-sm hover:bg-accent/50",
-                  !s.page_modules?.length && "cursor-grab active:cursor-grabbing",
-                )}
+                className="flex cursor-grab items-center gap-1 px-2 py-1 text-sm hover:bg-accent/50 active:cursor-grabbing"
                 title={
                   s.page_modules?.length
-                    ? `${s.name} — a whole page; its + adds it as a new page`
+                    ? `${s.name}: a whole page. Drag it onto a page to put it there, or use + to add it as a new page`
                     : `${s.name} — drag onto a page`
                 }
               >

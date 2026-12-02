@@ -6,8 +6,10 @@
  * fit a narrow canvas. Clicking a sheet selects it (the Modules tab adds there); a module tile or
  * a saved snippet dragged from the Modules tab drops onto a sheet where the pointer is (owner,
  * Oct 28): a thin line shows the gap it will take while dragging, by the midpoint rule
- * (drop-index.ts). HTML5 drag does not fire on most phones; the tab's + buttons stay the touch
- * path and add to the bottom of the selected page.
+ * (drop-index.ts). A snippet that holds a whole page drags the same way since Dec 2, 2026 and
+ * lands as its modules in their order (snippet-drop.ts).
+ * HTML5 drag does not fire on most phones; the tab's + buttons stay the touch path and add to
+ * the bottom of the selected page (a page snippet's + adds a new page).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -54,9 +56,9 @@ import { displayVariables, pricingSource, storedInspection } from "@/lib/documen
 import { variableLabel } from "@/lib/documents/variables";
 import {
   addModule,
+  addModules,
   addPage,
   canDeletePage,
-  cloneModule,
   type DocModule,
   type DocOptions,
   type DocPage,
@@ -69,6 +71,7 @@ import {
   newPdfModule,
 } from "@/lib/documents/model";
 import { docxModules, readDocx, wordImportToast } from "@/lib/documents/docx-import";
+import { snippetById, snippetModules } from "@/lib/documents/snippet-drop";
 import {
   deleteDocumentAsset,
   listDocumentAssets,
@@ -472,7 +475,11 @@ function PageSheets(props: {
     sheets.map((sheet) => {
       const id = sheet.pdfPages ? sheet.parts[0]?.id : undefined;
       const pm = id ? props.page.modules.find((x) => x.id === id) : undefined;
-      return pm?.type === "pdf" ? { pdf: { name: pm.name, pageCount: pm.pageCount } } : {};
+      // The import itself and the pages of it that are left (Dec 2, 2026): the list then has a
+      // line, with its own Delete, for every one of them (editor-helpers.ts pageSheetInfos).
+      return pm?.type === "pdf"
+        ? { pdf: { id: pm.id, name: pm.name, pageCount: pm.pageCount, keptPages: pm.keptPages } }
+        : {};
     }),
   );
   const infoKey = JSON.stringify(infos);
@@ -500,6 +507,7 @@ function PageSheets(props: {
               key={pdf.id}
               module={pdf}
               pageId={props.page.id}
+              docPage={props.page}
               pageIndex={props.index}
               moduleIndex={pdfAt}
               first={part === 0}
@@ -661,21 +669,23 @@ function Sheet(props: {
         if (!carriesModule(e.dataTransfer)) return;
         e.preventDefault();
         const { at } = dropTarget(e.clientY);
-        let module: DocModule | null;
+        let modules: DocModule[] | null;
         try {
-          module = droppedModule(e.dataTransfer, env.snippets);
+          modules = droppedModules(e.dataTransfer, env.snippets);
         } catch (err) {
           toast.error(errText(err));
           return;
         }
-        if (!module) return;
-        const dropped = module;
+        if (!modules?.length) return;
+        const dropped = modules;
+        // One change to the pages whatever was dropped (a tile, a one-module snippet, a page
+        // snippet's modules in their order), so Undo takes the whole drop back in one step.
         env.dispatch({
           type: "setPages",
-          op: (pages) => addModule(pages, props.index, dropped, at),
+          op: (pages) => addModules(pages, props.index, dropped, at),
         });
         env.dispatch({ type: "selectPage", pageId: props.page.id });
-        window.setTimeout(() => scrollToModule(dropped.id), 50);
+        window.setTimeout(() => scrollToModule(dropped[0]!.id), 50);
       }}
     >
       {drop !== null ? (
@@ -757,25 +767,21 @@ function carriesModule(dt: DataTransfer): boolean {
 }
 
 /**
- * The module a drop carries: a fresh one of a tile's type (a PDF goes through Insert PDF), or a
- * fresh copy (new ids, like the row's +) of the saved snippet whose id the drag names. Null when
- * the drag was not one of ours; throws when the snippet is no longer in the list.
+ * What a drop carries, in the order it lands: a fresh module of a tile's type (a PDF goes
+ * through Insert PDF), or fresh copies (new ids, like the row's +) of what the saved snippet
+ * holds whose id the drag names: its one module, or a page snippet's modules in their order
+ * (owner, Dec 2, 2026: "you should be able to click and drag to place snippets like the other
+ * modules"; snippet-drop.ts). Null when the drag was not one of ours; throws when the snippet
+ * is no longer in the list.
  */
-function droppedModule(dt: DataTransfer, snippets: EditorEnv["snippets"]): DocModule | null {
+function droppedModules(dt: DataTransfer, snippets: EditorEnv["snippets"]): DocModule[] | null {
   const type = dt.getData(MODULE_DRAG_TYPE);
   if (type) {
     if (!(MODULE_TYPES as readonly string[]).includes(type) || type === "pdf") return null;
-    return newModule(type as ModuleType);
+    return [newModule(type as ModuleType)];
   }
   const snippetId = dt.getData(SNIPPET_DRAG_TYPE);
-  if (snippetId) {
-    const snippet = snippets.find((s) => s.id === snippetId);
-    if (!snippet)
-      throw new Error(
-        "That saved snippet is no longer in the list (it may have been deleted). Reload the page and try again.",
-      );
-    return cloneModule(snippet.module);
-  }
+  if (snippetId) return snippetModules(snippetById(snippets, snippetId));
   return null;
 }
 

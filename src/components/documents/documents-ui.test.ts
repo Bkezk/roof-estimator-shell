@@ -98,8 +98,11 @@ describe("the /documents route", () => {
     expect(route).toMatch(/op: \(pages\) => addModule\(pages, i, m\) \}/);
     // The canvas looks a dragged snippet up by its id through the editor env.
     expect(route).toContain("snippets: savedModules.data ?? EMPTY_SNIPPETS,");
+    // Dec 2, 2026: the env's snippets carry a page snippet's modules too, so one of those can be
+    // dropped (snippet-drop.ts). The line read
+    // "snippets: ReadonlyArray<{ id: string; name: string; module: DocModule }>;".
     expect(read("src/components/documents/editor/editor-context.tsx")).toContain(
-      "snippets: ReadonlyArray<{ id: string; name: string; module: DocModule }>;",
+      "snippets: ReadonlyArray<DraggedSnippet & { name: string }>;",
     );
     expect(read("src/lib/documents/editor-helpers.ts")).toContain(
       'export const SNIPPET_DRAG_TYPE = "application/x-jbk-document-snippet";',
@@ -162,10 +165,14 @@ describe("the canvas", () => {
     expect(sheet).toContain("w.getBoundingClientRect()");
     // The drop passes the position; the + buttons keep appending (no `at`).
     expect(sheet).toContain("const { at } = dropTarget(e.clientY);");
-    expect(sheet).toContain("op: (pages) => addModule(pages, props.index, dropped, at),");
+    // Dec 2, 2026 (owner: "you should be able to click and drag to place snippets like the other
+    // modules"): a drop may be several modules, a page snippet's, put in together and in order.
+    // The two lines read "op: (pages) => addModule(pages, props.index, dropped, at)," and
+    // "window.setTimeout(() => scrollToModule(dropped.id), 50);".
+    expect(sheet).toContain("op: (pages) => addModules(pages, props.index, dropped, at),");
     expect(sheet).not.toContain("addModule(pages, props.index, newModule(type as ModuleType))");
     expect(sheet).toContain('env.dispatch({ type: "selectPage", pageId: props.page.id });');
-    expect(sheet).toContain("window.setTimeout(() => scrollToModule(dropped.id), 50);");
+    expect(sheet).toContain("window.setTimeout(() => scrollToModule(dropped[0]!.id), 50);");
     expect(read("src/components/documents/editor/editor-dom.ts")).toContain(
       "export function scrollToModule(moduleId: string)",
     );
@@ -174,10 +181,16 @@ describe("the canvas", () => {
     expect(sheet).toMatch(/data-drop-line[\s\S]{0,200}bg-sky-500 dark:bg-sky-400/);
     expect(sheet).toContain('drop !== null && "ring-2 ring-primary ring-offset-2"');
     // A snippet drop is a fresh copy, looked up by id; a missing one is said out loud.
-    const dropped = canvas.slice(canvas.indexOf("function droppedModule("));
+    // Dec 2, 2026: the function is droppedModules now and hands back a list; the copies and the
+    // sentence for a snippet that is gone moved to snippet-drop.ts (snippetModules, snippetById).
+    // It read "return cloneModule(snippet.module);" with the sentence beside it.
+    const dropped = canvas.slice(canvas.indexOf("function droppedModules("));
     expect(dropped).toContain("const snippetId = dt.getData(SNIPPET_DRAG_TYPE);");
-    expect(dropped).toContain("return cloneModule(snippet.module);");
-    expect(dropped).toContain("That saved snippet is no longer in the list");
+    expect(dropped).toContain("return snippetModules(snippetById(snippets, snippetId));");
+    const rule = read("src/lib/documents/snippet-drop.ts");
+    expect(rule).toContain("[s.module]).map(cloneModule)");
+    expect(rule).toContain("That saved snippet is no longer in the list");
+    expect(rule).toContain("if (!found) throw new Error(SNIPPET_GONE_TEXT);");
     expect(sheet).toContain("toast.error(errText(err));");
     // The + buttons are the touch path (HTML5 drag does not fire on most phones).
     expect(canvas).toContain("HTML5 drag does not fire on most phones");

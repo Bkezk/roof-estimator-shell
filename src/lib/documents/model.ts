@@ -441,7 +441,16 @@ export interface PdfModule extends ModuleBase {
   /** document_assets.id (the PDF library) and what it was called when inserted. */
   assetId: string;
   name: string;
+  /** How many pages the stored file has (never changed by a delete: the file is not rewritten). */
   pageCount: number;
+  /**
+   * Which of the file's pages are still in the document, by their numbers in the file (1 is its
+   * first page), in order (owner, Dec 2, 2026: "when you import a document i wasnt able to
+   * delete individual pages at least i want able to when i uploaded a multipage pdf"). Absent on
+   * a document saved before that day and on an import with nothing deleted: every page shows and
+   * prints, as before. The rule is pdf-kept-pages.ts; the key is never written as undefined.
+   */
+  keptPages?: number[] | undefined;
 }
 
 export type DocModule =
@@ -602,6 +611,8 @@ export const moduleSchema: z.ZodType<DocModule, z.ZodTypeDef, unknown> = z.discr
       assetId: z.string().uuid(),
       name: z.string(),
       pageCount: z.number().int().positive(),
+      // Without this line every save would drop the list (zod strips a key it does not know).
+      keptPages: z.array(z.number().int().positive()).min(1).optional(),
     }),
   ],
 );
@@ -836,6 +847,26 @@ export function addModule(
   const i = at === undefined ? page.modules.length : Math.max(0, Math.min(at, page.modules.length));
   const modules = [...page.modules.slice(0, i), module, ...page.modules.slice(i)];
   return replaceAt(pages, pageIndex, { ...page, modules });
+}
+
+/**
+ * Several modules put on a page at one spot, in their order (owner, Dec 2, 2026: "you should be
+ * able to click and drag to place snippets like the other modules": a snippet that holds a whole
+ * page lands as its modules, one after the other, where it is dropped). `at` absent is the
+ * bottom of the page. A page that is not there, or an empty list, changes nothing: the same
+ * list is handed back, so the editor records no undo step for it.
+ */
+export function addModules(
+  pages: readonly DocPage[],
+  pageIndex: number,
+  modules: readonly DocModule[],
+  at?: number,
+): DocPage[] {
+  const page = pages[pageIndex];
+  if (!page || !modules.length) return pages as DocPage[];
+  const i = at === undefined ? page.modules.length : Math.max(0, Math.min(at, page.modules.length));
+  const next = [...page.modules.slice(0, i), ...modules, ...page.modules.slice(i)];
+  return replaceAt(pages, pageIndex, { ...page, modules: next });
 }
 
 export function updateModule(

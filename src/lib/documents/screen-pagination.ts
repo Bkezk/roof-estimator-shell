@@ -10,6 +10,7 @@
  * box it draws. Pure: no DOM, no React; page-canvas.tsx turns the points into screen pixels.
  */
 import type { DocModule } from "./model";
+import { keptPdfPages } from "./pdf-kept-pages";
 import {
   type LayoutContext,
   layoutModulesWithOwners,
@@ -154,7 +155,8 @@ export function paginatePage(
   const totals: Record<string, number> = {};
   for (const seg of splitAtPdf(modules)) {
     if (seg.kind === "pdf") {
-      sheets.push({ parts: [{ id: seg.module.id }], pdfPages: Math.max(1, seg.module.pageCount) });
+      // The pages of the import that are left (pdf-kept-pages.ts), so the numbers follow a delete.
+      sheets.push({ parts: [{ id: seg.module.id }], pdfPages: keptPdfPages(seg.module).length });
       totals[seg.module.id] = 0;
       continue;
     }
