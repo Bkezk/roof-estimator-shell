@@ -121,8 +121,11 @@ lint 0 errors, types clean, 768 test files and 12,526 tests pass, the build pass
   price of … by …". Correct the roof size and Renew are refused for such a plan, each with what
   to do (`SIZE_QUOTED`, `RENEW_QUOTED`). The rule and the words are `src/lib/roof-care-quoted.ts`;
   the migration is `20261202930000`, run on the live database. A rolled-back trial passed six
-  cases, and in a browser the box, the cents refusal and the three plans at the typed price were
-  seen. No plan was signed: a sign-up tells every admin and manager.
+  cases. Later that evening one plan was signed through the real screen on a temporary
+  property, by check: it was saved at the typed price with the quote and the name kept, its draft
+  invoice was at the same amount, no notice was sent, and Correct the roof size opened with the
+  refusal and a locked size box. The plan and its rows were then removed and the plan counter put
+  back.
 - **An expired plan's owed inspection (11).** Its ticket takes any day once its plan is over; one
   carried from last plan year is refused in words that are true of it (`20261202900000`, patched
   in place). Tried in a rolled-back trial.
