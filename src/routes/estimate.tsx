@@ -1703,7 +1703,15 @@ function EstimatePage() {
     }
     try {
       const { seed, account, bidName: name } = planswiftHandoff;
-      const merged = savedFromPlanSwiftSeed({ ...saved, sectionDefaults }, seed, seedFactories());
+      // The catalog this new bid prices from, when it is loaded: a quantity the import put on a
+      // Non-DL catalog row stays on it only while that row is still there; otherwise it becomes
+      // a line with no price and a note (Dec 2, 2026; lib/planswift/nondl-catalog.ts).
+      const merged = savedFromPlanSwiftSeed(
+        { ...saved, sectionDefaults },
+        seed,
+        seedFactories(),
+        liveAdmin?.nonDl,
+      );
       hydrateSaved(merged, {});
       setBidId(undefined);
       if (account) linkFromTakeoff(account.id, account.label, account.siteId);
