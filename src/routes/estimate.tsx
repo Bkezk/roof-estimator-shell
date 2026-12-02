@@ -160,6 +160,7 @@ import { openBidDraftStore } from "@/lib/bid-draft-store";
 import { bidChangedSince, LOCK_BACK_UNSAVED, lockReturnAction } from "@/lib/bid-lock-return";
 import { PerDiemChartEditor, PerDiemChartView } from "@/components/per-diem-chart";
 import { LaborAdjustDialog } from "@/components/labor-adjust-dialog";
+import { useMarkOthersUnused } from "@/components/bid-siblings-offer";
 import { LostReasonDialog } from "@/components/lost-reason-dialog";
 import { tearOffLaborForSection } from "@/lib/engine/quantities";
 import { buildOrderList, describeOrderQty, orderListTotal, type OrderLine } from "@/lib/order-list";
@@ -1207,6 +1208,14 @@ function EstimatePage() {
   const getOppFn = useServerFn(getOpportunity);
   // The opportunity this tab linked on the first save (linkOpportunity), until the row says so.
   const [linkedOppId, setLinkedOppId] = useState<string | null>(null);
+  // A bid marked Won: the project's other bids are offered as Unused (owner, Dec 2, 2026: "go
+  // on 5 but show the bids that will be marked unused."). When the opportunity then follows
+  // this bid, the "From opportunity" line shows it at once.
+  const others = useMarkOthersUnused({
+    onDone: (done) => {
+      if (done.followed) setLinkedOppId(done.followed.id);
+    },
+  });
   const fromOpportunityId = loadedBid?.opportunity_id ?? linkedOppId;
   const fromOpportunity = useQuery({
     queryKey: ["opportunity", fromOpportunityId],
@@ -2242,6 +2251,8 @@ function EstimatePage() {
   };
   const autoSaveStatus = async (status: BidStatus, reason: string | null, wonOn: string) => {
     if (!bidId || readOnly) return;
+    // Was it Won already? (This also runs when only the won day is typed over.)
+    const wasWon = lastSavedHeader.current?.status === "won";
     try {
       const row = await statusSaveFn({
         data: {
@@ -2272,6 +2283,9 @@ function EstimatePage() {
         void qc.invalidateQueries({ queryKey: ["opportunity", fromOpportunityId] });
         void qc.invalidateQueries({ queryKey: ["opportunity-events", fromOpportunityId] });
       }
+      // It became Won just now: the project's other bids are offered as Unused (owner, Dec 2,
+      // 2026: "go on 5 but show the bids that will be marked unused.").
+      if (status === "won" && !wasWon) others.offer(bidId);
     } catch (e) {
       toast.error(`The status is not saved yet (${errText(e)}) — Save the bid to keep it.`);
     }
@@ -3198,6 +3212,9 @@ function EstimatePage() {
       }
     }
     setSaving(true);
+    // Was the bid Won as last saved? A save that makes it Won (a new bid saved as Won, or a
+    // status whose own save failed) offers the project's other bids as Unused afterwards.
+    const wasWonBeforeSave = !!bidId && lastSavedHeader.current?.status === "won";
     // Send the link only when it changed here (see linkDirty). Cleared now so a pick made while
     // this save is in flight marks it again; restored if the save fails.
     const sendLink = linkDirty.current;
@@ -3266,6 +3283,9 @@ function EstimatePage() {
       );
       // Nov 30, 2026: a status saved with the bid left a Roof Care request's opportunity alone.
       sayOpportunityKept(row);
+      // Dec 2, 2026: this save made the bid Won, so its project's other bids are offered as
+      // Unused (the one popup, components/bid-siblings-offer.tsx).
+      if (row && asBidStatus(row.status) === "won" && !wasWonBeforeSave) others.offer(row.id);
       setDueDateMissing(false);
       if (row?.updated_at) loadedUpdatedAt.current = row.updated_at;
       // The saved row into the bid's own cache (reopening it in this tab shows this save).
@@ -7632,6 +7652,7 @@ function EstimatePage() {
                 </p>
               )}
             </WorkChainLine>
+            {others.dialog}
             {askLost && (
               <LostReasonDialog
                 open

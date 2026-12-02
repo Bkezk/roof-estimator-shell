@@ -126,7 +126,9 @@ describe("closed like a lost bid, for work to do", () => {
       "A draft or submitted bid keeps its due date; clear it only on a won, lost or unused bid",
     );
     // The estimator, the server's save and the due date's own save all ask the one rule.
-    expect(flat("src/lib/bids.functions.ts").match(/bidDueDateProblem\(/g)?.length).toBe(3);
+    // Dec 2, 2026: five, not three: the copy and the import of old bids ask it as well
+    // (owner: "a bid that was able to be created with no due date"; bid-due-date-dec02.test.ts).
+    expect(flat("src/lib/bids.functions.ts").match(/bidDueDateProblem\(/g)?.length).toBe(5);
     expect(flat("src/routes/estimate.tsx")).toContain("const problem = bidDueDateProblem({");
   });
   it("has no won day: marking a won bid Unused clears it, whatever day came with it", () => {

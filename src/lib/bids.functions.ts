@@ -9,6 +9,7 @@ import {
   BID_STATUSES,
   bidMovesOpportunity,
   bidDueDateProblem,
+  importDueProblem,
   bidOfficeToday,
   bidReminderColumns,
   bidStatusStamps,
@@ -29,7 +30,7 @@ import { folderKey, folderOptions, normalizeFolder } from "@/lib/bids-folders";
 import { type BidListRow, bidRoofSystems } from "@/lib/bids-list";
 import { DOCUMENTS_BUCKET, documentImageFolder } from "@/lib/documents/server-pure";
 import { bidDeletedMessage, bidSaveIsStale, bidStaleMessage } from "@/lib/bid-stale-save";
-import { duplicateBidRow } from "@/lib/duplicate-bid";
+import { COPIED_FROM_COLUMN, copiedFromMissing, duplicateBidRow } from "@/lib/duplicate-bid";
 import {
   keptByBid,
   syncOpportunityFromBid,
@@ -595,6 +596,15 @@ const importBidsSchema = z.object({
         status: z.enum(BID_STATUSES),
         /** The legacy file's last-save time; becomes created_at so the list dates read right. */
         createdAt: z.string().datetime().nullable().optional(),
+        /**
+         * The bid's due date (Dec 2, 2026): asked in the import popup for every bid that comes
+         * in as Draft or Submitted. A won or lost one needs none (bidDueDateProblem).
+         */
+        dueDate: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/, "The bid due date must be a day (YYYY-MM-DD)")
+          .nullable()
+          .optional(),
       }),
     )
     .min(1)
@@ -617,11 +627,25 @@ export const importBids = createServerFn({ method: "POST" })
       .maybeSingle();
     const who = (me?.full_name ?? "").trim() || me?.email || null;
     const now = new Date().toISOString();
+    // The one due date rule (owner, Dec 2, 2026: "a bid that was able to be created with no due
+    // date"): an old bid that comes in as Draft or Submitted carries a day like any new bid.
+    // Until then this was the one way a new bid could be saved without one. Nothing is
+    // imported when any of them is missing its day.
+    for (const b of data.bids) {
+      const dueProblem = bidDueDateProblem({
+        isNew: true,
+        dueDate: b.dueDate ?? null,
+        status: b.status,
+        imported: true,
+      });
+      if (dueProblem) throw new Error(importDueProblem(b.name, dueProblem));
+    }
     const rows = data.bids.map((b) => ({
       name: b.name,
       data: b.data as Json,
       grand_total: b.grandTotal,
       status: b.status,
+      due_date: b.dueDate || null,
       created_at: b.createdAt ?? now,
       updated_at: now,
       content_saved_at: now,
@@ -758,6 +782,19 @@ async function bidLeftDraft(
   }
 }
 
+const setBidStatusSchema = z.object({
+  id: z.string().uuid(),
+  status: z.enum(BID_STATUSES),
+  lostReason: z.string().trim().max(300).nullable().optional(),
+  wonOn: WON_ON.nullable().optional(),
+  /**
+   * An Undo (Work Overview's toast; the Nov 13 audit, finding 4): with Draft, the
+   * opportunity's last step is taken back too, when it was this person's own a moment ago
+   * (undoOpportunityFromBid). A plain change to Draft still moves nothing.
+   */
+  undo: z.boolean().optional(),
+});
+
 /**
  * Change a bid's status from the list (Bids page dropdown); stamps who and when like a save, the
  * status stamps (bidStatusStamps), the won day (wonOnColumns: the day the list asked for when
@@ -769,90 +806,86 @@ async function bidLeftDraft(
  */
 export const setBidStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((d) =>
-    z
-      .object({
-        id: z.string().uuid(),
-        status: z.enum(BID_STATUSES),
-        lostReason: z.string().trim().max(300).nullable().optional(),
-        wonOn: WON_ON.nullable().optional(),
-        /**
-         * An Undo (Work Overview's toast; the Nov 13 audit, finding 4): with Draft, the
-         * opportunity's last step is taken back too, when it was this person's own a moment ago
-         * (undoOpportunityFromBid). A plain change to Draft still moves nothing.
-         */
-        undo: z.boolean().optional(),
-      })
-      .parse(d),
-  )
-  .handler(async ({ data, context }) => {
-    const [{ data: me }, { data: cur, error: cErr }] = await Promise.all([
-      context.supabase
-        .from("profiles")
-        .select("full_name, email")
-        .eq("id", context.userId)
-        .maybeSingle(),
-      context.supabase
-        .from("bids")
-        .select("kind, status, submitted_at, won_on, status_changed_at")
-        .eq("id", data.id)
-        .maybeSingle(),
-    ]);
-    if (cErr) throw new Error(cErr.message);
-    if (!cur) throw new Error("Bid not found (it may have been deleted).");
-    // A trade bid with a line missing a number is not sent or won at its short price (owner,
-    // Nov 18, of the audit; trade-bid.ts tradeBidNotReady). Only the bid screen warned before.
-    if ((data.status === "submitted" || data.status === "won") && cur.kind === "trade") {
-      const { data: body, error: bErr } = await context.supabase
-        .from("bids")
-        .select("data")
-        .eq("id", data.id)
-        .maybeSingle();
-      if (bErr) throw new Error(bErr.message);
-      const notReady = tradeBidNotReady(
-        data.status === "won" ? "Not marked Won" : "Not marked Submitted",
-        tradeBidProblems(body?.data),
-      );
-      if (notReady) throw new Error(notReady);
-    }
-    const { data: bid, error } = await context.supabase
+  .validator((d) => setBidStatusSchema.parse(d))
+  .handler(({ data, context }) => setBidStatusWith(context, data));
+
+/**
+ * setBidStatus's own work, as a plain function (Dec 2, 2026): the one way a bid's status is
+ * written outside a full save. Marking a project's other bids Unused calls it once for each
+ * (bid-siblings.functions.ts), so the stamps, the cleared lost reason, the notice of the step
+ * and the hand-back are the same as for a change made by hand.
+ */
+export async function setBidStatusWith(
+  context: Parameters<typeof syncOpportunityFromBid>[0],
+  data: z.infer<typeof setBidStatusSchema>,
+) {
+  const [{ data: me }, { data: cur, error: cErr }] = await Promise.all([
+    context.supabase
+      .from("profiles")
+      .select("full_name, email")
+      .eq("id", context.userId)
+      .maybeSingle(),
+    context.supabase
       .from("bids")
-      .update({
-        status: data.status,
-        lost_reason: data.status === "lost" ? (data.lostReason ?? null) : null,
-        updated_at: new Date().toISOString(),
-        updated_by_name: (me?.full_name ?? "").trim() || me?.email || null,
-        ...bidStatusStamps(cur, data.status),
-        ...wonOnColumns(cur, { status: data.status, wonOn: data.wonOn }, bidOfficeToday()),
-      })
+      .select("kind, status, submitted_at, won_on, status_changed_at")
       .eq("id", data.id)
-      .select("id, name, kind, status, updated_at, updated_by_name, submitted_at, won_on")
-      .single();
-    if (error) throw new Error(error.message);
-    let synced: BidSync | null = null;
-    // Unused moves no opportunity (Dec 1, 2026), so the database is not asked for it; the
-    // notice of the step and the hand-back follow for every change of status.
-    if (asBidStatus(cur.status) !== data.status) {
-      if (bidMovesOpportunity(data.status)) synced = await syncOpportunityFromBid(context, bid.id);
-      await tellBidStep(context, bid, { prevStatus: cur.status }, bid.updated_by_name);
-      await bidLeftDraft(context, bid.id, cur.status, bid.updated_by_name);
-    }
-    // An Undo takes the opportunity back only from a status that could have moved it. An Undo of
-    // Unused takes nothing back (Dec 1, 2026): the opportunity's last step, if it is this
-    // person's own a moment ago, came from the bid that was picked, and it stays.
-    const back =
-      data.undo && data.status === "draft" && bidMovesOpportunity(cur.status)
-        ? await undoOpportunityFromBid(context, bid.id)
-        : null;
-    // The status the opportunity went back to on an Undo; null when nothing moved.
-    // `opportunity_kept` (Nov 30, 2026): a Roof Care request's opportunity was left where it
-    // is by a bid marked Won or Lost, and the page says why.
-    return {
-      ...bid,
-      opportunity_back_to: back?.action === "updated" ? (back.to ?? null) : null,
-      ...(await keptByBid(synced)),
-    };
-  });
+      .maybeSingle(),
+  ]);
+  if (cErr) throw new Error(cErr.message);
+  if (!cur) throw new Error("Bid not found (it may have been deleted).");
+  // A trade bid with a line missing a number is not sent or won at its short price (owner,
+  // Nov 18, of the audit; trade-bid.ts tradeBidNotReady). Only the bid screen warned before.
+  if ((data.status === "submitted" || data.status === "won") && cur.kind === "trade") {
+    const { data: body, error: bErr } = await context.supabase
+      .from("bids")
+      .select("data")
+      .eq("id", data.id)
+      .maybeSingle();
+    if (bErr) throw new Error(bErr.message);
+    const notReady = tradeBidNotReady(
+      data.status === "won" ? "Not marked Won" : "Not marked Submitted",
+      tradeBidProblems(body?.data),
+    );
+    if (notReady) throw new Error(notReady);
+  }
+  const { data: bid, error } = await context.supabase
+    .from("bids")
+    .update({
+      status: data.status,
+      lost_reason: data.status === "lost" ? (data.lostReason ?? null) : null,
+      updated_at: new Date().toISOString(),
+      updated_by_name: (me?.full_name ?? "").trim() || me?.email || null,
+      ...bidStatusStamps(cur, data.status),
+      ...wonOnColumns(cur, { status: data.status, wonOn: data.wonOn }, bidOfficeToday()),
+    })
+    .eq("id", data.id)
+    .select("id, name, kind, status, updated_at, updated_by_name, submitted_at, won_on")
+    .single();
+  if (error) throw new Error(error.message);
+  let synced: BidSync | null = null;
+  // Unused moves no opportunity (Dec 1, 2026), so the database is not asked for it; the
+  // notice of the step and the hand-back follow for every change of status.
+  if (asBidStatus(cur.status) !== data.status) {
+    if (bidMovesOpportunity(data.status)) synced = await syncOpportunityFromBid(context, bid.id);
+    await tellBidStep(context, bid, { prevStatus: cur.status }, bid.updated_by_name);
+    await bidLeftDraft(context, bid.id, cur.status, bid.updated_by_name);
+  }
+  // An Undo takes the opportunity back only from a status that could have moved it. An Undo of
+  // Unused takes nothing back (Dec 1, 2026): the opportunity's last step, if it is this
+  // person's own a moment ago, came from the bid that was picked, and it stays.
+  const back =
+    data.undo && data.status === "draft" && bidMovesOpportunity(cur.status)
+      ? await undoOpportunityFromBid(context, bid.id)
+      : null;
+  // The status the opportunity went back to on an Undo; null when nothing moved.
+  // `opportunity_kept` (Nov 30, 2026): a Roof Care request's opportunity was left where it
+  // is by a bid marked Won or Lost, and the page says why.
+  return {
+    ...bid,
+    opportunity_back_to: back?.action === "updated" ? (back.to ?? null) : null,
+    ...(await keptByBid(synced)),
+  };
+}
 
 /**
  * The bid's due date on its own (owner, Nov 4: Status and the due date save as soon as they
@@ -1052,25 +1085,33 @@ export const duplicateBid = createServerFn({ method: "POST" })
       .select("full_name, email")
       .eq("id", context.userId)
       .maybeSingle();
-    const { data: copy, error: insErr } = await context.supabase
-      .from("bids")
-      .insert({
-        ...duplicateBidRow(
-          source,
-          (me?.full_name ?? "").trim() || me?.email || null,
-          new Date().toISOString(),
-          data.name,
-          data.dueDate,
-        ),
-        // A copy of a trade bid is a trade bid (Nov 16), with the figures the Margin report
-        // reads worked out again from the numbers it copied (a roofing copy gets its figures
-        // at its first save in the estimator, as before).
-        ...tradeCopyColumns(source),
-      })
-      .select()
-      .single();
-    if (insErr) throw new Error(insErr.message);
-    return copy;
+    // The one due date rule (bid-status.ts bidDueDateProblem): a copy is a new bid, and every
+    // path that makes one asks it here as well as in its popup (owner, Dec 2, 2026: "a bid that
+    // was able to be created with no due date").
+    const dueProblem = bidDueDateProblem({ isNew: true, dueDate: data.dueDate, status: "draft" });
+    if (dueProblem) throw new Error(dueProblem);
+    const row = {
+      ...duplicateBidRow(
+        source,
+        (me?.full_name ?? "").trim() || me?.email || null,
+        new Date().toISOString(),
+        data.name,
+        data.dueDate,
+      ),
+      // A copy of a trade bid is a trade bid (Nov 16), with the figures the Margin report
+      // reads worked out again from the numbers it copied (a roofing copy gets its figures
+      // at its first save in the estimator, as before).
+      ...tradeCopyColumns(source),
+    };
+    const insertCopy = (r: typeof row) => context.supabase.from("bids").insert(r).select().single();
+    // Which bid it was copied from (bids.copied_from; Dec 2, 2026): how a project's other bids
+    // are found when one is marked Won (bid-siblings.ts). Newer than the generated types, so
+    // it rides on a loose cast; and when the database does not have the column yet the copy is
+    // made without it, as before, and is found by its name.
+    let made = await insertCopy({ ...row, [COPIED_FROM_COLUMN]: source.id } as typeof row);
+    if (made.error && copiedFromMissing(made.error)) made = await insertCopy(row);
+    if (made.error) throw new Error(made.error.message);
+    return made.data;
   });
 
 /**

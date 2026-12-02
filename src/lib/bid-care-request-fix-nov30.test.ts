@@ -339,7 +339,11 @@ describe("14a. the database", () => {
   const GUARD =
     "if v_to in ('won', 'lost') and exists ( select 1 from public.public_requests q where q.opportunity_id = v_opp.id and q.kind = 'care') then return jsonb_build_object('action', 'unchanged', 'reason', 'care', 'opportunity_id', v_opp.id, 'title', v_opp.title, 'status', v_opp.status, 'wanted', v_to); end if;";
 
-  it("is the last file that writes the function", () => {
+  // Dec 2, 2026: rewritten. This file was the last to write the function; since
+  // 20261202110000_opportunity_follows_its_bid.sql it is the last but one. That file adds one
+  // step of its own (an opportunity follows the bid it names) and keeps this one's step word
+  // for word: bid-siblings-dec02.test.ts reads it and says so.
+  it("is one of the files that write the function, and the one after it keeps its step", () => {
     const writers = readdirSync(DIR)
       .filter((f) => f.endsWith(".sql"))
       .sort()
@@ -348,8 +352,8 @@ describe("14a. the database", () => {
           "function public.sync_opportunity_from_bid(",
         ),
       );
-    expect(writers[writers.length - 1]).toBe(NEW);
-    expect(writers).toContain(OLD);
+    expect(writers).toEqual([OLD, NEW, "20261202110000_opportunity_follows_its_bid.sql"]);
+    expect(body(writers[writers.length - 1]!)).toContain(GUARD);
   });
   it("leaves a Roof Care request's opportunity where it is when the bid would win or lose it", () => {
     expect(now).toContain(GUARD);

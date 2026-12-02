@@ -28,6 +28,31 @@ export function copyBidName(sourceName: string, typed?: string | null): string {
 }
 
 /**
+ * Which bid a copy was made from (bids.copied_from; Dec 2, 2026, owner: "go on 5 but show the
+ * bids that will be marked unused."): the line of copies is how a project's other bids are
+ * found when one of them is marked Won (bid-siblings.ts). Newer than the generated database
+ * types, so it is written and read through loose casts.
+ */
+export const COPIED_FROM_COLUMN = "copied_from";
+
+/**
+ * Is this the database saying it has no `copied_from` column yet (the migration
+ * 20261202100000 not run)? The site and the migration may go live in either order, so a copy
+ * is then made without the column, and a read goes again without it: the copy is found by its
+ * name instead. Any other error is a real one and is said.
+ */
+export function copiedFromMissing(
+  e: { code?: string | null; message?: string | null } | null | undefined,
+): boolean {
+  if (!e) return false;
+  const msg = e.message ?? "";
+  if (!msg.includes(COPIED_FROM_COLUMN)) return false;
+  // 42703: Postgres, "column bids.copied_from does not exist" (a select).
+  // PGRST204: PostgREST, "Could not find the 'copied_from' column of 'bids'" (an insert).
+  return e.code === "42703" || e.code === "PGRST204" || /does not exist|could not find/i.test(msg);
+}
+
+/**
  * The columns a copy takes from its source, and what it resets. `name` = the typed job name;
  * `dueDate` = the day the Bids page's popup asked for (owner, Nov 6, audit finding 2: a copy had
  * no due date and no folder, so it never showed on Work Overview). The folder comes along.

@@ -12,7 +12,7 @@ import { toast } from "sonner";
 
 import { getEngineAdminData, getFastenerLookup } from "@/lib/engine.functions";
 import { getWarrantyData, importBids } from "@/lib/bids.functions";
-import { STATUS_LABELS } from "@/lib/bid-status";
+import { bidDueDateProblem, bidIsClosed, importDueProblem, STATUS_LABELS } from "@/lib/bid-status";
 import { buildBidInput, type SavedBidState } from "@/lib/proposal-bid";
 import { buildEstimateInputs } from "@/lib/engine/bid-builder";
 import { adminForBid } from "@/lib/accessory-families";
@@ -27,6 +27,8 @@ import {
   type BaxConversion,
 } from "@/lib/bax/bax-import";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
@@ -72,10 +74,18 @@ export function ImportBaxDialog(props: { open: boolean; onClose: () => void }) {
   const [prepared, setPrepared] = useState<Prepared[]>([]);
   const [busy, setBusy] = useState<"reading" | "saving" | null>(null);
   const [showWarnings, setShowWarnings] = useState<Record<string, boolean>>({});
+  // The due date of each bid that comes in as Draft or Submitted, by file name (owner, Dec 2,
+  // 2026: "a bid that was able to be created with no due date"). Blank to start: it is asked,
+  // never guessed. A won or lost bid has no box (bid-status.ts bidDueDateProblem).
+  const [due, setDue] = useState<Record<string, string>>({});
+  // Import was pressed with a day missing: the empty boxes turn red.
+  const [dueTried, setDueTried] = useState(false);
 
   const reset = () => {
     setPrepared([]);
     setShowWarnings({});
+    setDue({});
+    setDueTried(false);
     if (fileRef.current) fileRef.current.value = "";
   };
   const close = () => {
@@ -146,12 +156,28 @@ export function ImportBaxDialog(props: { open: boolean; onClose: () => void }) {
       }
     }
     setPrepared(out);
+    setDue({});
+    setDueTried(false);
     setBusy(null);
   };
 
   const importable = prepared.filter((p) => p.conversion && p.payload);
+  /** The rule's answer for one file: the same one importBids gives. */
+  const dueProblemOf = (p: Prepared) =>
+    bidDueDateProblem({
+      isNew: true,
+      dueDate: due[p.fileName] || null,
+      status: p.conversion!.status,
+      imported: true,
+    });
   const doImport = async () => {
     if (importable.length === 0) return;
+    const missing = importable.find((p) => dueProblemOf(p));
+    if (missing) {
+      setDueTried(true);
+      toast.error(importDueProblem(missing.conversion!.name, dueProblemOf(missing)!));
+      return;
+    }
     setBusy("saving");
     try {
       const rows = await importFn({
@@ -162,6 +188,7 @@ export function ImportBaxDialog(props: { open: boolean; onClose: () => void }) {
             grandTotal: p.grandTotal,
             status: p.conversion!.status,
             createdAt: p.conversion!.lastSavedAt,
+            ...(due[p.fileName] ? { dueDate: due[p.fileName] } : {}),
           })),
         },
       });
@@ -232,6 +259,32 @@ export function ImportBaxDialog(props: { open: boolean; onClose: () => void }) {
                             ? ` (what-if ${c!.importInfo.whatIfMarkup}%)`
                             : ""}
                         </p>
+                        {!bidIsClosed(c!.status) && (
+                          <div
+                            className="flex flex-wrap items-center gap-2"
+                            data-field="import-due"
+                          >
+                            <Label htmlFor={`import-due-${p.fileName}`} className="text-xs">
+                              Bid due
+                            </Label>
+                            <Input
+                              id={`import-due-${p.fileName}`}
+                              type="date"
+                              className="h-8 w-[9.5rem] text-xs"
+                              value={due[p.fileName] ?? ""}
+                              onChange={(e) =>
+                                setDue((d) => ({ ...d, [p.fileName]: e.target.value }))
+                              }
+                              aria-invalid={dueTried && !!dueProblemOf(p)}
+                              disabled={busy !== null}
+                            />
+                            {dueTried && dueProblemOf(p) && (
+                              <p className="text-[11px] font-medium text-destructive">
+                                {dueProblemOf(p)}
+                              </p>
+                            )}
+                          </div>
+                        )}
                         {warnings.length > 0 && (
                           <button
                             type="button"
