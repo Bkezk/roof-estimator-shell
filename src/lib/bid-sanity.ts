@@ -8,6 +8,14 @@
  * $3–$60 a sq ft); a Setup page can take them over later.
  */
 
+import {
+  WALL_SYSTEM_FIX,
+  WALL_SYSTEM_WHY,
+  wallsOffLine,
+  wallsOffSystem,
+  type WallOff,
+} from "@/lib/wall-system";
+
 export interface SanityWarning {
   /** The rule. */
   id: string;
@@ -36,6 +44,10 @@ export interface SanityFacts {
   markup: number;
   /** $/man-day typed by hand. */
   perDiemRate: number;
+  /** The bid's Roof System (Dec 2, 2026): for the walls on another system. */
+  roofSystem?: string;
+  /** The walls whose own Roof System does not fit the roof (lib/wall-system.ts). */
+  wallsOff?: WallOff[];
 }
 
 /** The bands (owner, Oct 7: "$3–60 band is good"). */
@@ -65,8 +77,19 @@ const sq = (v: number) => `${fmt(v)} sq ft`;
 /** The facts from a saved bid and the engine's result (null before the estimate has run). */
 export function sanityFactsFromSaved(
   saved: {
-    sections?: ReadonlyArray<{ name?: string; length?: number; width?: number }>;
-    parapets?: ReadonlyArray<{ name?: string; lengthFt?: number; verticalInches?: number }>;
+    sections?: ReadonlyArray<{
+      name?: string;
+      length?: number;
+      width?: number;
+      roofSystem?: string;
+    }>;
+    parapets?: ReadonlyArray<{
+      name?: string;
+      lengthFt?: number;
+      verticalInches?: number;
+      roofSystem?: string;
+    }>;
+    roofSystem?: string;
     curbs?: ReadonlyArray<{
       name?: string;
       widthIn?: number;
@@ -123,6 +146,11 @@ export function sanityFactsFromSaved(
     markupMode: n0(saved.markupMode),
     markup: n0(saved.markup),
     perDiemRate: n0(saved.perDiem),
+    roofSystem: saved.roofSystem ?? "",
+    wallsOff: wallsOffSystem(
+      { roofSystem: saved.roofSystem ?? "", sections: saved.sections ?? [] },
+      saved.parapets ?? [],
+    ),
   };
 }
 
@@ -278,6 +306,16 @@ export function bidSanityWarnings(f: SanityFacts): SanityWarning[] {
       f.perDiemRate,
       `Per diem ${usd(f.perDiemRate)} a man-day`,
       "Over $500 a man-day — a flat total may have been typed as the rate (the Review calculator converts it).",
+    );
+  // A wall on another roof system than its roof (owner, Dec 2, 2026; lib/wall-system.ts). Asked
+  // once for the same walls on the same roof: the key carries both.
+  const off = f.wallsOff ?? [];
+  if (off.length)
+    warn(
+      "wall-system",
+      `${f.roofSystem ?? ""}|${off.map((w) => `${w.name}=${w.wallSystem}`).join(",")}`,
+      wallsOffLine(f.roofSystem ?? "", off),
+      `${WALL_SYSTEM_WHY} ${WALL_SYSTEM_FIX}`,
     );
   return out;
 }

@@ -66,6 +66,13 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { membraneColors } from "@/lib/membrane-colors";
+import {
+  WALL_SYSTEM_FIX,
+  WALL_SYSTEM_WHY,
+  wallOffLine,
+  wallsOffLine,
+  wallsOffSystem,
+} from "@/lib/wall-system";
 
 const usd = (v: number) =>
   "$" + v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -402,12 +409,34 @@ export function ParapetsScreen(p: ParapetsScreenProps) {
   const termLabel =
     TERMINATION_OPTIONS.find((t) => TERMINATION_ID_BY_LABEL[t] === w.termOptionId) ??
     "No Termination";
+  // A wall on another roof system than its roof (owner, Dec 2, 2026; lib/wall-system.ts): said
+  // at the top of the screen and on the wall, never folded away.
+  const wallsOff = wallsOffSystem(
+    { roofSystem: p.bidDefaults.roofSystem, sections: p.sections },
+    parapets,
+  );
+  const thisWallOff = wallsOffSystem(
+    { roofSystem: p.bidDefaults.roofSystem, sections: p.sections },
+    [w],
+  )[0];
   const membraneSummary = `${ps.roofSystem} - ${ATTACHMENT_LABEL[ps.attachment]} - ${
     w.thicknessMil ?? p.sections[0]?.thickness ?? "—"
   }mil - ${w.color ?? p.sections[0]?.color ?? "—"}`;
 
   return (
     <div className="space-y-3">
+      {wallsOff.length > 0 && (
+        <div
+          role="status"
+          className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+          data-walls-off-system
+        >
+          <p className="font-medium">{wallsOffLine(p.bidDefaults.roofSystem, wallsOff)}</p>
+          <p>
+            {WALL_SYSTEM_WHY} {WALL_SYSTEM_FIX}
+          </p>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
           {parapets.length} parapet {parapets.length === 1 ? "wall" : "walls"}
@@ -715,6 +744,14 @@ export function ParapetsScreen(p: ParapetsScreenProps) {
                 {showMembrane ? "Hide Membrane Options" : "Show Membrane Options"}
               </button>
               <span className="text-muted-foreground">{membraneSummary}</span>
+              {thisWallOff && (
+                <span
+                  className="font-medium text-amber-700 dark:text-amber-400"
+                  data-wall-off-system
+                >
+                  {wallOffLine(thisWallOff.wallSystem, p.bidDefaults.roofSystem)}
+                </span>
+              )}
             </div>
             {showMembrane && (
               <div className="mt-2 flex flex-wrap items-end gap-3">

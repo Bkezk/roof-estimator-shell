@@ -23,3 +23,29 @@ his word for the change to the estimator's own formulas:
 
 Proof: `src/lib/engine/duro-tech-wall-tabs-dec02.test.ts`, 6 tests on the job's three walls,
 which fail on the old rule and pass on the new one.
+
+## The wall system warning
+
+The owner, the same evening: "go ahead and build the wall system warning". A wall whose own Roof
+System does not fit its roof is said in three places, from one rule and one set of words
+(`src/lib/wall-system.ts`):
+
+- at the top of the Parapets screen, naming the walls and their system against the bid's, with
+  what each wall prices by its own system and how to change it (Use bid defaults under the
+  wall's Membrane Options);
+- on the wall itself, beside its membrane summary: "This wall is Duro-Last. The bid is Duro-Tech
+  TPO.";
+- in the save's "Are you sure?" and the checks chip beside Save (`lib/bid-sanity.ts`, rule
+  `wall-system`). Save anyway is remembered for the same walls on the same roof; a change of
+  either asks again.
+
+Which differences are said: the old estimating program let a wall run any of its five Duro-Last
+systems (Duro-Last, Duro-Bond, Duro-Tuff, Duro-Roof, Duro-Fleece) whatever the roof was, and
+seven saved bids that day had Duro-Last walls on a Duro-Bond roof. So a wall is said only when it
+and its roof are not both among those five, such as Duro-Last walls on a Duro-Tech TPO roof. A
+wall that matches a section's own Roof System is not said; a wall with no system of its own
+follows the bid. On the live bids of that day exactly one bid would show it: the Duro-Tech 60 mil.
+
+Proof: `src/lib/wall-system-dec02.test.ts`. In a browser on a temporary copy of that bid's walls
+(removed afterwards): the warning at the top named the three walls, the wall's own line showed,
+Use bid defaults on one wall took it off the list, and Save asked about the two left.
