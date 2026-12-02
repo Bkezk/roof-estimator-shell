@@ -73,7 +73,7 @@ import {
   type NonDlResult,
   type NonDlState,
 } from "./nondl";
-import { curbWrapCost, curbWrapRate } from "./curb-wrap";
+import { curbWrapCost, curbWrapRate, duroTechCurbWrapRate } from "./curb-wrap";
 import {
   edgePerimLength,
   edgeSideIndex,
@@ -2166,17 +2166,28 @@ export function buildEstimateInputs(bid: BidInput, admin: EngineAdminData): Buil
   // default when unset). Styles 3/4 are quote-required (warned, $0); curbs without a legacy
   // style (older saved bids) stay manual, exactly as before. An unknown thickness/color bills
   // rate 0 — legacy behavior: the base constants still price.
+  // A Duro-Tech TPO bid's curbs take the scaled Duro-Tech rate (owner, Dec 2, 2026; see
+  // duroTechCurbWrapRate): the old table has Duro-Last's 40/50/60 mil only.
   let curbMaterial = 0;
   {
     const first = bid.sections[0];
+    const duroTech = bid.roofSystem === "Duro-Tech TPO";
     for (const c of bid.curbs) {
       if (c.styleId === undefined || c.quantity <= 0) continue;
       const mil = c.thicknessMil ?? first?.thickness ?? 0;
       const color = c.color ?? first?.color ?? "";
-      const rate = curbWrapRate(mil, color);
+      const rate = duroTech
+        ? duroTechCurbWrapRate(
+            color,
+            familyMembranePrice(admin, "Duro-Tech TPO", String(mil), color),
+            priceMatrixLookup(admin.priceMatrix, 60, "rollGoods", color),
+          )
+        : curbWrapRate(mil, color);
       if (rate === 0) {
         warnings.push(
-          `No curb wrap rate for ${mil}mil ${color} — curb "${c.name}" bills the base constants only (legacy rate 0).`,
+          duroTech
+            ? `No Duro-Tech curb price for ${mil}mil ${color} — curb "${c.name}" bills the base constants only.`
+            : `No curb wrap rate for ${mil}mil ${color} — curb "${c.name}" bills the base constants only (legacy rate 0).`,
         );
       }
       const cost = curbWrapCost({

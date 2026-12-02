@@ -33,6 +33,25 @@ export function curbWrapRate(thickness: number, color: string): number {
 }
 
 /**
+ * A Duro-Tech TPO curb's wrap $/sqft (owner, Dec 2, 2026: "go with B", priced from the Duro-Tech
+ * membrane prices, "Scaled"). The old program knew only Duro-Last, so its table above has no
+ * Duro-Tech row and a 45 mil curb billed the base constants only. A Duro-Tech curb takes the
+ * Duro-Last 60 mil wrap rate of its colour, scaled by what the Duro-Tech membrane at its own mil
+ * costs against the Duro-Last 60 mil roll goods of that colour on today's price list: a Duro-Tech
+ * curb is as much cheaper than a Duro-Last 60 mil curb as its membrane is. The 60 mil row is the
+ * anchor for every Duro-Tech mil (45, 60 and 80). 0 when any of the three numbers is missing.
+ */
+export function duroTechCurbWrapRate(
+  color: string,
+  duroTechPrice: number | null | undefined,
+  duroLast60RollGoods: number | null | undefined,
+): number {
+  const anchor = curbWrapRate(60, color);
+  if (!anchor || !duroTechPrice || !duroLast60RollGoods) return 0;
+  return (anchor * duroTechPrice) / duroLast60RollGoods;
+}
+
+/**
  * Legacy curb style id → labor curb-type name (docs/legacy-money-parity.md §8.1). The legacy
  * app has ONE style selection (`Curb.Style`) driving BOTH the wrap model (curbWrapCost) and the
  * labor multiplier (`lookup_CurbTypes[Style.ID]`); the seeded curb-type names are that table's

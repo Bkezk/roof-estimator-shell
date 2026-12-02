@@ -60,3 +60,23 @@ said "The single row". Every size now counts 21 per 10 ft (`SNAP_FASTENERS_PER_1
 `src/lib/engine/accessories.ts`, changed at his word). On that job's 5" two-piece, 1,530 ft asks
 3,213 instead of 6,426. Saved bids keep the count typed on them. Proof:
 `src/lib/engine/two-piece-fasteners-dec02.test.ts`.
+
+## Duro-Tech curbs
+
+The owner, the same evening, with the 45 mil bid's Check inputs box: why "No curb wrap rate for
+45mil White" on the 45 mil and not on the 60 mil. A curb's wrap is priced from the old program's
+built-in table, which has Duro-Last's 40, 50 and 60 mil only: a 45 mil curb billed its base
+constants and nothing for the wrap, and a 60 mil Duro-Tech curb took Duro-Last's 60 mil rate. He
+was offered a 45 mil row at a price of his, the Duro-Tech membrane prices already on the price
+list, or typing the curb by hand, and said "go with B". Read straight, B would have priced a
+Duro-Tech curb above a Duro-Last 60 mil one, because the built-in rates are about a third of
+today's Duro-Last membrane prices; he was shown both readings on his own bid and picked
+"Scaled".
+
+A curb on a Duro-Tech TPO bid now takes the Duro-Last 60 mil wrap rate of its colour times the
+Duro-Tech price at the curb's mil over the Duro-Last 60 mil roll goods price of that colour, both
+from the price list (`duroTechCurbWrapRate` in `src/lib/engine/curb-wrap.ts`, changed at his
+word). A Duro-Tech mil or colour with no price still bills the base constants and says "No
+Duro-Tech curb price for …". Every other roof system keeps the old table. Proof:
+`src/lib/engine/duro-tech-curbs-dec02.test.ts`, and the job's two curbs worked from the live
+price list came to the same totals he was shown.

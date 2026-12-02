@@ -85,6 +85,12 @@ picker + C/D dims on the Curbs step; styles 3/4 warn quote-required; style-less 
 manual. The color order is the PROVEN BAColor mapping above (§7.2) — the port's original
 White-first assumption was falsified and fixed (60mil White 0.5437 / Gray 0.5625).
 
+Web-only (2026-12-02, owner's word): a curb on a **Duro-Tech TPO** bid does not read this table.
+Its rate is `curbWrapRate(60, color) × DuroTech[mil][color] / DuroLast60RollGoods[color]`, both
+prices from the membrane price list (`duroTechCurbWrapRate`); a missing price gives rate 0 with
+its own warning. The style formulas above are unchanged. See
+`docs/qa/duro-tech-wall-tabs-2026-12-02.md`.
+
 ## 3. Parapet membrane material & WallPlusTopSqFt
 
 - `Parapet.get_WallPlusTopSqFt` (rva 0x419ba) = **`Length × (Vertical + WallTop) / 12`** (wall
