@@ -874,7 +874,7 @@ describe("parapet Height after tabs (legacy frmParapets.Recalculate RemainingHei
 });
 
 describe("Base & Snap Cover pricing (Exceptional Metals two-piece grid)", () => {
-  it('prices bar/cover/corners from the captured admin subscreen; 3" at 42 fasteners/10 ft', () => {
+  it('prices bar/cover/corners from the captured admin subscreen; 3" at 21 fasteners/10 ft', () => {
     expect(ref.twoPiece["3"].priced).toBe(true);
     expect(ref.twoPiece["6"].pricePerFt).toBeCloseTo(3.25, 2);
     const blankEdge = {
@@ -903,7 +903,8 @@ describe("Base & Snap Cover pricing (Exceptional Metals two-piece grid)", () => 
     expect(s3.totalLengthFt).toBe(30);
     expect(s3.coversQty).toBe(30);
     expect(s3.cost).toBeCloseTo(30 * 2.5 + 30 * 3.7 + 2 * 30.6, 2);
-    expect(s3.fastenersNeeded).toBe(Math.ceil((30 / 10) * 42));
+    // One row since Dec 2, 2026 (owner: "The single row"); the old program counted 42.
+    expect(s3.fastenersNeeded).toBe(Math.ceil((30 / 10) * 21));
     // Labor: Round(30 × 0.043 + 2 × 0.2, 4) = 1.69 h.
     expect(s3.hours).toBeCloseTo(1.69, 4);
     expect(r.warnings.length).toBe(0);

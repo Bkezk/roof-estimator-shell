@@ -134,14 +134,19 @@ export const SNAP_TERMINATION_ID: Record<SnapSize, number> = {
   "7": 13,
   "8": 14,
 };
-/** §12.2 fastener densities per 10 ft: sizes 4"/3"/5" → 42; 6"/7"/8" → 63. */
+/**
+ * Base & Snap Cover fasteners per 10 ft: one row, as term bar, fascia and drip edge (21), for
+ * every size (owner, Dec 2, 2026: the counts came up "almost double what they should", then "The
+ * single row"). The old program (§12.2) counted two rows for 3"/4"/5" (42) and three for
+ * 6"/7"/8" (63).
+ */
 export const SNAP_FASTENERS_PER_10FT: Record<SnapSize, number> = {
-  "3": 42,
-  "4": 42,
-  "5": 42,
-  "6": 63,
-  "7": 63,
-  "8": 63,
+  "3": 21,
+  "4": 21,
+  "5": 21,
+  "6": 21,
+  "7": 21,
+  "8": 21,
 };
 
 export interface TwoPieceSizeRef {

@@ -1072,7 +1072,9 @@ attached to nothing).
   InsideCornersPrice + OCQty × OutsideCornersPrice`. Metal Snap Cover checkbox prefills
   `CoversQuantity = GetTotalLength` (ft, editable, unrounded in cost).
 - **Fasteners** (`TwoPieceMetals.Fasteners`): sizes {0,2,3} (4", 3", 5") `Ceil(len/10 × 42)`,
-  others `Ceil(len/10 × 63)`.
+  others `Ceil(len/10 × 63)`. The web counts one row, `Ceil(len/10 × 21)`, for every size since
+  Dec 2, 2026 (owner: the counts came up "almost double what they should", then "The single
+  row"; `SNAP_FASTENERS_PER_10FT` in `src/lib/engine/accessories.ts`).
 - **Labor** `Round(len × LaborFactor + (IC + OC) × CornerLaborFactor, 4)` then `× (1 +
   adj/100)`, `Round 4`. Ref `ref_TwoPieceMetal` (…Price, CoverPrice, InsideCornerPrice,
   OutsideCornerPrice, LaborFactor 0.043 h/ft, CornerLaborFactor 0.2 h/pc, Custom*); only the 3"
@@ -1243,7 +1245,7 @@ feeds the accessory footages above (term bar id 2 by colour; fascia 3/4 by size;
 | Vents | `ref_Vents` (Price, LaborFactor) | yes |
 
 Constants that are code, not data: 1.03 scrap (f32), ten-foot rounding, 21 / 42 / 63 fasteners per
-10 ft, 1 vent per 1,000 sq ft (mechanical only), 1 T-Patch per 250 sq ft, pipe-stack π·(d+¼) and
+10 ft (the web: 21 for two-piece too since Dec 2, 2026), 1 vent per 1,000 sq ft (mechanical only), 1 T-Patch per 250 sq ft, pipe-stack π·(d+¼) and
 17"/11" strap bands, 2 sealant beads per stack ÷ 10 ft, 0.25 h open-stack adder and the ×1.5 (>12")
 / ×2 (>18") size factors, drain 1 tube each, washers ¼ tube each, 350 LF strip mastic per pail,
 12 LF per caulk tube, adhesive cost rounded to whole dollars, box counts `Ceil`.

@@ -49,3 +49,14 @@ follows the bid. On the live bids of that day exactly one bid would show it: the
 Proof: `src/lib/wall-system-dec02.test.ts`. In a browser on a temporary copy of that bid's walls
 (removed afterwards): the warning at the top named the three walls, the wall's own line showed,
 Use bid defaults on one wall took it off the list, and Save asked about the two left.
+
+## Two-piece fasteners: one row
+
+The owner, the same evening: the two-piece compression fasteners on Base & Snap Cover "are coming
+up almost double what they should". The footage matched the PlanSwift sheet; the rate was the
+old program's, 42 per 10 ft for 3" to 5" (two rows) and 63 for 6" to 8" (three rows), where term
+bar, fascia and drip edge count one row, 21. He was asked what the 6" to 8" sizes should be and
+said "The single row". Every size now counts 21 per 10 ft (`SNAP_FASTENERS_PER_10FT` in
+`src/lib/engine/accessories.ts`, changed at his word). On that job's 5" two-piece, 1,530 ft asks
+3,213 instead of 6,426. Saved bids keep the count typed on them. Proof:
+`src/lib/engine/two-piece-fasteners-dec02.test.ts`.
