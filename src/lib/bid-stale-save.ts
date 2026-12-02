@@ -51,9 +51,26 @@ export function staleSavedAtText(at: string, now: Date = new Date(), tz: string 
  * stamp it is refused on purpose, saying so). Nothing is written: the tab keeps its edits, and
  * the bid can be restored from the Bids list's recently deleted bin and saved again.
  */
-export function bidDeletedMessage(deletedAt: string, now?: Date): string {
-  return `Not saved: this bid was deleted at ${staleSavedAtText(deletedAt, now)}. Restore it from the Bids list (Recently deleted), then save again — your changes are still here.`;
+export function bidDeletedMessage(
+  deletedAt: string,
+  now?: Date,
+  /** "trade" for a trade bid (Dec 2, 2026; owner: "20. go"): its bin is on Trade Bids. */
+  kind?: string | null,
+): string {
+  return `Not saved: this bid was deleted at ${staleSavedAtText(deletedAt, now)}. Restore it from the ${deletedBidList(kind)} (Recently deleted), then save again — your changes are still here.`;
 }
+
+/**
+ * Which list holds a deleted bid's Restore: a roofing bid's is the Bids list (Project Bids in
+ * the menu), a trade bid's the Trade Bids list. The message used to send a trade bid's owner to
+ * the Bids list, where a trade bid is never shown (the audit, Dec 2, 2026).
+ */
+export const deletedBidList = (kind?: string | null): string =>
+  kind === "trade" ? "Trade Bids list" : "Bids list";
+
+/** Is this the server's "this bid was deleted" refusal of a save? */
+export const isBidDeletedMessage = (message: string | null | undefined): boolean =>
+  (message ?? "").startsWith("Not saved: this bid was deleted");
 
 /**
  * The message a stale save gets. `me` is the saver's own display name: when the newer save was

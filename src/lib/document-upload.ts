@@ -204,11 +204,15 @@ export function uploadedLine(
   return `${UPLOADED_WORD}${when}${by}`;
 }
 
-/** What the Delete question says under its title. */
+/**
+ * What the Delete question says under its title. Dec 2, 2026 (owner: "9. go"): a made document
+ * "goes to the bin" no more, there was no bin on any screen: it names Recently deleted, which
+ * the Documents list of its ticket or bid now has (document-deleted.ts).
+ */
 export function deleteLine(title: string, uploaded: boolean): string {
   return uploaded
     ? `"${title}" is removed, and its file with it. A share link it had stops working.`
-    : `"${title}" goes to the bin. A share link it had stops working.`;
+    : `"${title}" is deleted. It can be restored from Recently deleted in the Documents list of its ticket or bid. A share link it had stops working until then.`;
 }
 
 /** The server's own sentences, shown as they are; anything else is said to have failed loudly. */

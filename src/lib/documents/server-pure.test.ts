@@ -145,8 +145,10 @@ describe("saving", () => {
     expect(documentStaleMessage(null, "2026-10-26T14:07:00Z", null, now)).toContain(
       "someone saved this document",
     );
+    // Dec 2, 2026: rewritten. The Documents list had no Restore; the sentence names where it
+    // now is (owner: "9. go"; lib/document-deleted.ts).
     expect(documentDeletedMessage("2026-10-26T14:07:00Z", now)).toBe(
-      "Not saved: this document was deleted at 10:07 AM. Restore it from the Documents list, then save again — your changes are still here.",
+      "Not saved: this document was deleted at 10:07 AM. Restore it from Recently deleted in the Documents list of its ticket or bid, then save again. Your changes are still here.",
     );
   });
   it("a save is stale when the row's version moved on", () => {

@@ -4,6 +4,7 @@
  */
 import { INSPECTION_REPORT_TEMPLATE } from "./defaults";
 import { DEFAULT_OPTIONS, type DocOptions } from "./model";
+import { noReportTemplate } from "./report-templates";
 
 /**
  * What an inspection report is generated with: pictures and their marks, no prices, the findings
@@ -26,5 +27,8 @@ export function findInspectionTemplate<T extends { name: string; kind: string }>
   return templates.find((t) => t.kind === "ticket" && t.name.trim().toLowerCase() === want) ?? null;
 }
 
-/** The message when an install has no such template (Admin › Documents seeds it on the next list). */
-export const NO_INSPECTION_TEMPLATE = `There is no "${INSPECTION_REPORT_TEMPLATE}" template (Setup › Documents)`;
+/**
+ * The message when a database has no such template (the office deleted it before Dec 2, 2026;
+ * since then the delete is refused: report-templates.ts). It says what to do.
+ */
+export const NO_INSPECTION_TEMPLATE = noReportTemplate(INSPECTION_REPORT_TEMPLATE);

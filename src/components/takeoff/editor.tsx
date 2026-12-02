@@ -73,6 +73,7 @@ import {
   type TakeoffSetup,
 } from "@/lib/takeoff/model";
 import { spreadScale } from "@/lib/takeoff/scale-spread";
+import { bidButtonsOffLine } from "@/lib/takeoff/update-bid-ready";
 import { CUTOUT_PROBLEM_TEXT, cutoutProblem } from "@/lib/takeoff/geometry";
 import {
   AlertDialog,
@@ -503,6 +504,12 @@ function LoadedEditor({ row }: { row: TakeoffWithBid }) {
       ? originQ.data.bid
       : null;
   const actions = bidActions({ locked, originBid });
+  // Why the bid button is grey, said on the page (owner, Dec 2, 2026: "20. go").
+  const bidOffLine = bidButtonsOffLine({
+    hasArea: canCreateBid,
+    create: !!actions.createBid,
+    update: !!actions.updateBid,
+  });
   const [confirmUpdate, setConfirmUpdate] = useState(false);
   const updateChanges = useMemo(() => {
     if (!confirmUpdate || !originQ.data) return [];
@@ -1049,6 +1056,13 @@ function LoadedEditor({ row }: { row: TakeoffWithBid }) {
           )}
         </div>
       </div>
+      {/* Owner, Dec 2, 2026 ("20. go"): why the bid button is grey, in words on the page. The
+          reason was only a hover tip, and an iPad has no hover. */}
+      {bidOffLine && (
+        <p className="text-right text-xs text-muted-foreground" data-note="bid-button-off">
+          {bidOffLine}
+        </p>
+      )}
 
       {stale && (
         <div

@@ -99,6 +99,8 @@ import {
   UPLOAD_NOT_RESTORED,
 } from "./document-upload";
 import { removeUploadedFile, uploadedPdfBytes } from "./document-upload.server";
+import { type DeletedDocument, deletedToList } from "./document-deleted";
+import { templateDeleteRefusal, templateRenameRefusal } from "./documents/report-templates";
 
 type Client = SupabaseClient<Database>;
 type Ctx = { supabase: Client; userId: string };
@@ -263,6 +265,11 @@ export const saveDocumentTemplate = createServerFn({ method: "POST" })
       updated_by_name: me.name,
     };
     if (data.id) {
+      // The two templates the ticket's report buttons find by name keep their name (owner,
+      // Dec 2, 2026: "14 go"; documents/report-templates.ts). Their pages change freely.
+      const saved = await templateRow(sb, data.id);
+      const renamed = templateRenameRefusal(saved, data.name);
+      if (renamed) throw new Error(renamed);
       const { data: row, error } = await sb
         .from("document_templates")
         .update(patch)
@@ -307,6 +314,18 @@ export const deleteDocumentTemplate = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<{ ok: true }> => {
     const me = await whoami(context);
     documentsOnly(me.profile);
+    // The two templates the ticket's report buttons use are not deleted (owner, Dec 2, 2026:
+    // "14 go"; documents/report-templates.ts): the button on every ticket would stop working,
+    // and a shipped template that was removed is never seeded again.
+    const { data: row, error: rErr } = await context.supabase
+      .from("document_templates")
+      .select("kind, name")
+      .eq("id", data.id)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (rErr) throw err(rErr, "Could not read the template");
+    const refused = row ? templateDeleteRefusal(row) : null;
+    if (refused) throw new Error(refused);
     const { error } = await context.supabase
       .from("document_templates")
       .update({ deleted_at: new Date().toISOString(), is_default: false, updated_by_name: me.name })
@@ -1558,6 +1577,47 @@ export const deleteDocument = createServerFn({ method: "POST" })
     // any list or share link points at a file that is gone. A made document keeps its files.
     if (gone) await removeUploadedFile(context.supabase, gone);
     return { ok: true };
+  });
+
+/**
+ * The deleted documents of one ticket or one bid, newest first (owner, Dec 2, 2026: "9. go"):
+ * the folded "Recently deleted" at the foot of its Documents list, each with Restore. Made
+ * documents only: an uploaded PDF was removed with its file and cannot be brought back, so it
+ * is not listed (document-deleted.ts deletedToList). Read under the documents' own RLS, the
+ * same people who may delete there.
+ */
+export const listDeletedDocuments = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) =>
+    z
+      .object({
+        bidId: z.string().uuid().optional(),
+        serviceJobId: z.string().uuid().optional(),
+      })
+      .refine((v) => !v.bidId !== !v.serviceJobId, "One ticket or one bid")
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<DeletedDocument[]> => {
+    await whoami(context);
+    const sb = context.supabase;
+    const columns = "id, title, deleted_at" as const;
+    const read = (withSource: boolean) => {
+      let q = sb
+        .from("documents")
+        // `source` (uploaded or made) is newer than the generated types: a loose cast.
+        .select((withSource ? `${columns}, ${DOCUMENT_SOURCE_COLUMN}` : columns) as typeof columns)
+        .not("deleted_at", "is", null)
+        .order("deleted_at", { ascending: false })
+        .limit(50);
+      if (data.bidId) q = q.eq("bid_id", data.bidId);
+      if (data.serviceJobId) q = q.eq("service_job_id", data.serviceJobId);
+      return q;
+    };
+    let { data: rows, error } = await read(true);
+    // A database that does not have the column yet: every document is a made one.
+    if (error && sourceColumnMissing(error)) ({ data: rows, error } = await read(false));
+    if (error) throw err(error, "Could not read the deleted documents");
+    return deletedToList(rows ?? []);
   });
 
 export const restoreDocument = createServerFn({ method: "POST" })

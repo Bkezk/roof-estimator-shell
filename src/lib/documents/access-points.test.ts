@@ -199,8 +199,9 @@ describe("the opportunity's linked bid", () => {
     );
     expect(card).toContain("<DocumentsList bidId={opp.bid_id!} compact />");
     expect(card).toMatch(/Documents\s*<\/h3>/);
-    // BidCard itself renders only with a linked bid.
-    expect(opportunities).toMatch(/opp\.bid_id \? \(\s*<BidCard opp=\{opp\} \/>/);
+    // BidCard itself renders only with a linked bid. Dec 2, 2026: rewritten, a linked bid that
+    // is on file (hasLiveBid): a deleted one is no bid (owner: "8. go").
+    expect(opportunities).toMatch(/hasLiveBid\(opp\) \? \(\s*<BidCard opp=\{opp\} \/>/);
     expect((opportunities.match(/<DocumentsList/g) ?? []).length).toBe(1);
   });
 });

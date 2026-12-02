@@ -290,9 +290,11 @@ describe("telling an uploaded PDF from a made document", () => {
     expect(uploadedLine({ uploaded_at: "not a date" })).toBe("Uploaded");
   });
 
-  it("deleting says the truth of each: a made document goes to the bin, an uploaded one goes with its file", () => {
+  // Dec 2, 2026, later: rewritten. "goes to the bin" named a bin no screen had (owner: "9. go");
+  // the sentence names Recently deleted, which the Documents list now has (document-deleted.ts).
+  it("deleting says the truth of each: a made document can be restored, an uploaded one goes with its file", () => {
     expect(deleteLine("Proposal", false)).toBe(
-      '"Proposal" goes to the bin. A share link it had stops working.',
+      '"Proposal" is deleted. It can be restored from Recently deleted in the Documents list of its ticket or bid. A share link it had stops working until then.',
     );
     expect(deleteLine("Lien waiver", true)).toBe(
       '"Lien waiver" is removed, and its file with it. A share link it had stops working.',

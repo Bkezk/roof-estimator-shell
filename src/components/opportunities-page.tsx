@@ -63,6 +63,8 @@ import {
 } from "lucide-react";
 
 import { bidLink } from "@/lib/bid-kind";
+import { opportunityAssignees } from "@/lib/opportunity-assignee";
+import { bidWasDeleted, deletedBidLine, hasLiveBid } from "@/lib/opportunity-bid-gone";
 import { useAuth } from "@/lib/auth-store";
 import {
   canAccess,
@@ -641,7 +643,8 @@ function OppListRow({
             </Badge>
           )}
           {/* The linked bid's status (owner, Oct 12: the bid drives the opportunity). */}
-          {o.bid_id && (
+          {/* Dec 2, 2026 (owner: "8. go"): a deleted bid is no bid, so it has no chip. */}
+          {hasLiveBid(o) && (
             <Badge variant="outline" className="px-1.5 py-0 text-[11px]" data-chip="bid">
               Bid: {BID_STATUS_LABELS[asBidStatus(o.bid_status)]}
             </Badge>
@@ -879,8 +882,13 @@ function OppEditor({ opp }: { opp: OpportunityWithNames | null }) {
     staleTime: 5 * 60_000,
   });
   const assigneeOptions = useMemo(() => {
-    const all = [...(people.data ?? [])].sort((a, b) => a.name.localeCompare(b.name));
-    // Keep the current assignee listed even if they are no longer on the list.
+    // Never a technician-only person (owner, Dec 2, 2026: "19. go but it should be technicians
+    // only not others who have a tech check with other roles"; lib/opportunity-assignee.ts).
+    const all = opportunityAssignees(people.data ?? []).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+    // Keep the current assignee listed even if they are no longer on the list: an opportunity
+    // already with a technician-only person shows them, so it can be handed to somebody else.
     if (opp?.assignee_id && !all.some((t) => t.id === opp.assignee_id))
       all.unshift({ id: opp.assignee_id, name: opp.assignee_name ?? "Former assignee" });
     return assigneeChoices(all, {
@@ -1398,7 +1406,9 @@ function OppEditor({ opp }: { opp: OpportunityWithNames | null }) {
               // (owner, Oct 12: its status, total, when submitted, and the one-way rule).
               // Nov 23: not while no customer is on it (a request from a public page nobody has
               // answered yet): a bid or a ticket for nobody is started by mistake.
-              (opp.bid_id ? (
+              // Dec 2, 2026 (owner: "8. go"): a linked bid that was deleted counts as no bid,
+              // so Start a bid is offered again; the line under the header says which bid went.
+              (hasLiveBid(opp) ? (
                 <BidCard opp={opp} />
               ) : !opp.account_id ? null : (
                 <Button asChild variant="outline">
@@ -1453,6 +1463,11 @@ function OppEditor({ opp }: { opp: OpportunityWithNames | null }) {
         {/* Owner, Nov 13: what came of it, in one line — its inspection, the repair ticket or the
             bid after it — each part a link. Nothing while nothing was started from it. */}
         {opp && <WorkChainLine kind="opportunity" id={opp.id} />}
+        {opp && bidWasDeleted(opp) && (
+          <p className="text-xs text-muted-foreground" data-note="bid-deleted">
+            {deletedBidLine(opp.bid_name, opp.bid_kind)}
+          </p>
+        )}
         {/* Owner, Nov 25: a ticket made on its own joins this opportunity's job here. Shown only
             while the customer has an open ticket to link, or one is linked (link-ticket.tsx). */}
         {opp && !deleted && !!opp.account_id && dispatchesTickets(profile) && (

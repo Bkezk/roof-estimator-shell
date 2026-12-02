@@ -110,6 +110,13 @@ import {
   newPage,
 } from "@/lib/documents/model";
 import type { ImageSize } from "@/lib/documents/pdf-layout";
+import { reportTemplateNote, templateRenameRefusal } from "@/lib/documents/report-templates";
+import {
+  DOCUMENT_DELETED_BANNER,
+  DOCUMENT_RESTORED_TOAST,
+  isDocumentDeletedMessage,
+  RESTORE,
+} from "@/lib/document-deleted";
 import { flaggedItemsNotShown, notOnPageNote, storedInspection } from "@/lib/documents/server-pure";
 import { sampleVariables, type VariableDef, variableDefs } from "@/lib/documents/variables";
 import {
@@ -122,6 +129,7 @@ import {
   REFRESH_FINDINGS_NOTE,
   refreshDocumentVariables,
   restoreDocumentRevision,
+  restoreDocument,
   saveDocument,
   saveDocumentTemplate,
   saveSavedModule,
@@ -326,6 +334,23 @@ function DocumentEditor(props: { bundle: DocumentBundle; reload: () => Promise<v
     setLoadKey((k) => k + 1);
   }, [props]);
 
+  // A deleted document says so, with Restore (owner, Dec 2, 2026: "9. go"). Before, the editor
+  // opened it like any other and refused only at Save, sending people to a Restore no screen
+  // had. Also set when a save is refused because it was deleted while open here. Restoring
+  // does not read the document again, so what was typed stays.
+  const [deleted, setDeleted] = useState(!!doc.deleted_at);
+  useEffect(() => setDeleted(!!doc.deleted_at), [doc.id, doc.deleted_at]);
+  const restoreFn = useServerFn(restoreDocument);
+  const restore = useMutation({
+    mutationFn: () => restoreFn({ data: { id: doc.id } }),
+    onSuccess: () => {
+      setDeleted(false);
+      toast.success(DOCUMENT_RESTORED_TOAST);
+      void qc.invalidateQueries({ queryKey: ["documents"] });
+    },
+    onError: (e) => toast.error(`The document was not restored: ${errText(e)}`),
+  });
+
   const saveFn = useServerFn(saveDocument);
   const save = useMutation({
     mutationFn: () => saveFn({ data: buildSavePayload(state, doc.id, version) }),
@@ -337,6 +362,7 @@ function DocumentEditor(props: { bundle: DocumentBundle; reload: () => Promise<v
     },
     onError: (e) => {
       const msg = errText(e);
+      if (isDocumentDeletedMessage(msg)) setDeleted(true);
       toast.error(msg, {
         duration: 15_000,
         ...(msg.startsWith("Not saved")
@@ -358,6 +384,7 @@ function DocumentEditor(props: { bundle: DocumentBundle; reload: () => Promise<v
       void qc.invalidateQueries({ queryKey: ["documents"] });
       return true;
     } catch (e) {
+      if (isDocumentDeletedMessage(errText(e))) setDeleted(true);
       toast.error(errText(e), {
         duration: 15_000,
         action: { label: "Reload", onClick: () => void reload() },
@@ -436,6 +463,29 @@ function DocumentEditor(props: { bundle: DocumentBundle; reload: () => Promise<v
       onOpenRevisions={() => setRevisionsOpen(true)}
       onDelete={actions.confirmDelete}
       leaveFreelyRef={leaveFreely}
+      banner={
+        deleted ? (
+          <div
+            role="status"
+            data-banner="document-deleted"
+            className="flex flex-wrap items-center gap-3 border-b border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
+          >
+            <Trash2 className="h-4 w-4 shrink-0 text-destructive" aria-hidden />
+            <span className="min-w-0 flex-1 font-medium">{DOCUMENT_DELETED_BANNER}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-action="restore-document"
+              disabled={restore.isPending}
+              onClick={() => restore.mutate()}
+            >
+              {restore.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {RESTORE}
+            </Button>
+          </div>
+        ) : null
+      }
       headerExtra={
         <>
           <Button
@@ -548,11 +598,18 @@ function TemplateEditor(props: { template: TemplateRow | null; kind: DocKind }) 
   const dirty =
     state.dirty || description !== savedDescription || (!template && state.title.trim() !== "");
   const saveFn = useServerFn(saveDocumentTemplate);
+  // The two templates the ticket's report buttons find by name keep their name (owner, Dec 2,
+  // 2026: "14 go"; lib/documents/report-templates.ts). Asked here before the server is, with
+  // the same sentence; the line under the description says so before anything is typed.
+  const reportNote = template ? reportTemplateNote(template) : null;
   const save = useMutation({
-    mutationFn: () =>
-      saveFn({
+    mutationFn: async () => {
+      const renamed = template ? templateRenameRefusal(template, state.title) : null;
+      if (renamed) throw new Error(renamed);
+      return saveFn({
         data: buildTemplatePayload(state, { id: template?.id, kind: props.kind, description }),
-      }),
+      });
+    },
     onSuccess: (row) => {
       dispatch({ type: "markSaved" });
       setSavedDescription(description);
@@ -624,6 +681,11 @@ function TemplateEditor(props: { template: TemplateRow | null; kind: DocKind }) 
             </span>
             {" · "}The chips show sample values; a document fills them from its record.
           </div>
+          {reportNote ? (
+            <p className="text-xs text-muted-foreground" data-note="report-template">
+              {reportNote}
+            </p>
+          ) : null}
         </div>
       }
     />
@@ -687,6 +749,8 @@ function EditorShell(props: {
   /** Set true before leaving on purpose (the document was deleted): the leave dialog stays away. */
   leaveFreelyRef?: React.MutableRefObject<boolean> | undefined;
   headerExtra?: React.ReactNode;
+  /** A line across the page under the header (a deleted document's banner, Dec 2, 2026). */
+  banner?: React.ReactNode;
   /** Mode-specific content under the Title on the Document tab (the template picker). */
   documentTab?: React.ReactNode;
 }) {
@@ -994,6 +1058,7 @@ function EditorShell(props: {
             {props.headerExtra}
           </div>
         </div>
+        {props.banner}
 
         {/* Body */}
         <div className="flex min-h-0 flex-1 items-stretch">

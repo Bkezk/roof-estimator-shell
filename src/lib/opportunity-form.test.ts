@@ -192,7 +192,9 @@ describe("the opportunity page (owner, Oct 1)", () => {
     expect(page).not.toContain('status === "quoted"');
     expect(header).toContain("Start a bid");
     expect(header).toContain("search={bidPrefillFromOpportunity(opp)}");
-    expect(header).toMatch(/opp\.bid_id \?/);
+    // Dec 2, 2026: rewritten. A linked bid that is on file (hasLiveBid): a deleted one is no
+    // bid, so Start a bid comes back (owner: "8. go"; lib/opportunity-bid-gone.ts).
+    expect(header).toMatch(/hasLiveBid\(opp\) \?/);
     // Owner, Oct 12: the linked bid is a small card (BidCard: name, status, total, when
     // submitted, the one-way rule) in the header's place.
     expect(header).toContain("<BidCard opp={opp} />");

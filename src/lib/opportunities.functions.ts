@@ -43,6 +43,8 @@ import { addDays } from "@/lib/my-work";
 import { OPEN_OPP_STATUSES } from "@/lib/work-counts";
 import { localYmd as easternYmd } from "@/lib/tasks";
 import { oppStatusFromBid } from "@/lib/bid-status";
+import { assigneeFieldOnlyProblem, fieldOnlyIdsOf } from "@/lib/opportunity-assignee";
+import { LINKED_TO_ANOTHER_BID, linkBidAnswer } from "@/lib/opportunity-bid-gone";
 
 export type OpportunityRow = Database["public"]["Tables"]["crm_opportunities"]["Row"];
 export const OPP_STATUSES = ["open", "contacted", "quoted", "won", "lost", "no_response"] as const;
@@ -81,6 +83,11 @@ export type OpportunityWithNames = OpportunityRow & {
   bid_grand_total: number | null;
   /** When the linked bid was first submitted (bids.submitted_at), if it was. */
   bid_submitted_at: string | null;
+  /**
+   * The linked bid is deleted (owner, Dec 2, 2026: "8. go"; opportunity-bid-gone.ts): it then
+   * counts as no bid, "Start a bid" is offered again and one line says which bid went.
+   */
+  bid_deleted?: boolean;
   /**
    * The open follow-up's snoozed_until when it is on hold (owner, Oct 13): the list row, the
    * header and the Customers strip read "on hold until …" instead of Overdue until that day
@@ -149,11 +156,64 @@ export async function assertLiveOpportunity(sb: SupabaseClient<Database>, id: st
 export interface AssigneeOption {
   id: string;
   name: string;
+  /**
+   * A technician-only login (owner, Dec 2, 2026: "19. go but it should be technicians only not
+   * others who have a tech check with other roles"; opportunity-assignee.ts): never offered for
+   * an opportunity. The "Also escalate to" picker shows everyone and does not read it.
+   */
+  field_only?: boolean;
 }
 async function userOptions(sb: SupabaseClient<Database>): Promise<AssigneeOption[]> {
-  const { data, error } = await sb.rpc("crm_user_options");
+  const [{ data, error }, fieldOnly] = await Promise.all([
+    sb.rpc("crm_user_options"),
+    fieldOnlyAmong(sb),
+  ]);
   if (error) throw new Error(error.message);
-  return (data ?? []).map((u) => ({ id: u.id, name: (u.full_name ?? "").trim() || u.email }));
+  return (data ?? []).map((u) => ({
+    id: u.id,
+    name: (u.full_name ?? "").trim() || u.email,
+    field_only: fieldOnly.has(u.id),
+  }));
+}
+
+/**
+ * Who is technician-only (access.ts isFieldOnly), among `ids` or everyone ticked Technician.
+ * Read with the server's key where there is one: profiles' row security shows a person only
+ * their own row unless they are an admin. Where there is no key (the preview) the caller's own
+ * read answers, so a person who is not an admin finds nobody there and the list is as before.
+ */
+async function fieldOnlyAmong(sb: SupabaseClient<Database>, ids?: string[]): Promise<Set<string>> {
+  const { serverClient } = await import("@/lib/notify.server");
+  const admin = await serverClient(sb);
+  let q = admin.from("profiles").select("id, role, access, technician").eq("technician", true);
+  if (ids) q = q.in("id", ids);
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return fieldOnlyIdsOf(data ?? []);
+}
+
+/**
+ * Refuse a NEW assignment to a technician-only person (owner, Dec 2, 2026: "19. go"): they
+ * cannot open the customer and have the opportunity on none of their pages. The person it is
+ * already with is left as they are. Called by every write that names an assignee.
+ */
+async function refuseTechnicianOnly(
+  sb: SupabaseClient<Database>,
+  assigneeId: string | null | undefined,
+  currentId: string | null | undefined,
+): Promise<void> {
+  if (!assigneeId || assigneeId === currentId) return;
+  const fieldOnly = await fieldOnlyAmong(sb, [assigneeId]);
+  if (!fieldOnly.has(assigneeId)) return;
+  const { data: people } = await sb.rpc("crm_user_options");
+  const who = (people ?? []).find((u) => u.id === assigneeId);
+  const problem = assigneeFieldOnlyProblem({
+    assigneeId,
+    currentId,
+    fieldOnly,
+    name: who ? (who.full_name ?? "").trim() || who.email : null,
+  });
+  if (problem) throw new Error(problem);
 }
 
 /** The assignee box and the "Also escalate to" picker (Admin › Reminders). */
@@ -271,6 +331,7 @@ async function withNames(sb: SupabaseClient<Database>, rows: OpportunityRow[]) {
       bid_status: bid?.status ?? null,
       bid_grand_total: bid ? Number(bid.grand_total ?? 0) : null,
       bid_submitted_at: bid?.submitted_at ?? null,
+      bid_deleted: !!bid?.deleted_at,
     };
   }) as OpportunityWithNames[];
 }
@@ -284,21 +345,25 @@ interface LinkedBid {
   status: string | null;
   grand_total: number | null;
   submitted_at: string | null;
+  /** Set on a bid in Recently deleted (Dec 2, 2026): the opportunity then has no bid to show. */
+  deleted_at?: string | null;
 }
 /**
  * The linked bids: name, status, total and when first submitted (owner, Oct 12). Before
  * 20261012100000 adds bids.submitted_at the named read fails (42703); then the columns that exist.
+ * A deleted bid is read too, with its deleted_at: the page says it was deleted instead of
+ * showing it as the opportunity's bid (owner, Dec 2, 2026: "8. go").
  */
 async function linkedBids(sb: SupabaseClient<Database>, ids: string[]) {
   const full = await sb
     .from("bids")
-    .select("id, name, kind, status, grand_total, submitted_at")
+    .select("id, name, kind, status, grand_total, submitted_at, deleted_at")
     .in("id", ids);
   if (!full.error) return { data: (full.data ?? []) as LinkedBid[] };
   if (full.error.code !== "42703") throw new Error(full.error.message);
   const { data, error } = await sb
     .from("bids")
-    .select("id, name, status, grand_total")
+    .select("id, name, status, grand_total, deleted_at")
     .in("id", ids);
   if (error) throw new Error(error.message);
   return { data: (data ?? []).map((b) => ({ ...b, submitted_at: null })) as LinkedBid[] };
@@ -480,16 +545,18 @@ export const saveOpportunity = createServerFn({ method: "POST" })
     let oldClose: string | null = null;
     let oldStatus: string | null = null;
     let oldNotes: string | null = null;
+    let oldAssignee: string | null = null;
     if (id) {
       const { data: cur, error: cErr } = await sb
         .from("crm_opportunities")
-        .select("expected_close, status, notes")
+        .select("expected_close, status, notes, assignee_id")
         .eq("id", id)
         .maybeSingle();
       if (cErr) throw new Error(cErr.message);
       oldClose = cur?.expected_close ?? null;
       oldStatus = cur?.status ?? null;
       oldNotes = cur?.notes ?? null;
+      oldAssignee = cur?.assignee_id ?? null;
       const moveProblem = dateMoveProblem({
         profile: p,
         oldYmd: oldClose,
@@ -497,6 +564,8 @@ export const saveOpportunity = createServerFn({ method: "POST" })
       });
       if (moveProblem) throw new Error(moveProblem);
     }
+    // Never newly handed to a technician-only person (owner, Dec 2, 2026: "19. go").
+    await refuseTechnicianOnly(sb, fields.assignee_id, oldAssignee);
     // Any status is the editor's to set (owner, Oct 12; Won / Lost / No response were a
     // manager's from Oct 2): the log says who.
     let expected = fields.expected_close ?? null;
@@ -1031,6 +1100,13 @@ export const setOpportunityAssignee = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<{ id: string; assignee_id: string | null }> => {
     const p = await me(context);
     await assertLiveOpportunity(context.supabase, data.id);
+    // Never newly handed to a technician-only person (owner, Dec 2, 2026: "19. go").
+    const { data: was } = await context.supabase
+      .from("crm_opportunities")
+      .select("assignee_id")
+      .eq("id", data.id)
+      .maybeSingle();
+    await refuseTechnicianOnly(context.supabase, data.assignee_id, was?.assignee_id ?? null);
     const { data: row, error } = await context.supabase
       .from("crm_opportunities")
       .update({ assignee_id: data.assignee_id, updated_by_name: nameOf(p) })
@@ -1131,7 +1207,8 @@ export async function tieOpportunityToBid(
  * "Start a bid" links back (audit, Oct 2: crm_opportunities.bid_id was never written). /estimate
  * calls this once the bid it opened with `?opportunity=<id>` is first saved. The caller must be
  * able to read both the opportunity (its RLS: Customers, Estimate, or the assignee) and the bid
- * (Estimate); an opportunity already linked to another bid keeps that link. The write itself is
+ * (Estimate); an opportunity already linked to another bid keeps that link, unless that bid was
+ * deleted: then the new bid takes its place (Dec 2, 2026). The write itself is
  * the server's (an estimator without Customers access cannot update the opportunity under RLS).
  * Once both links are written the bid drives the opportunity (syncOpportunityFromBid; owner, Oct
  * 12, A), so a bid already Submitted / Won / Lost moves it the moment it is linked.
@@ -1152,10 +1229,27 @@ export const linkBid = createServerFn({ method: "POST" })
     if (bErr) throw new Error(bErr.message);
     if (!opp) throw new Error("Opportunity not found");
     if (!bid) throw new Error("Bid not found");
-    if (opp.bid_id === data.bidId) return { linked: true };
-    if (opp.bid_id) throw new Error("This opportunity is already linked to another bid");
+    // A new bid takes the place of a deleted one (owner, Dec 2, 2026: "8. go";
+    // opportunity-bid-gone.ts): the pointer moves, and the deleted bid goes on naming the
+    // opportunity on its own side, so a restore still says where it came from.
+    let pointerDeleted = false;
+    if (opp.bid_id && opp.bid_id !== data.bidId) {
+      const { data: old, error: dErr } = await sb
+        .from("bids")
+        .select("id, deleted_at")
+        .eq("id", opp.bid_id)
+        .maybeSingle();
+      if (dErr) throw new Error(dErr.message);
+      pointerDeleted = !!old?.deleted_at;
+    }
+    const answer = linkBidAnswer({ pointer: opp.bid_id, bidId: data.bidId, pointerDeleted });
+    if (answer === "linked") return { linked: true };
+    if (answer === "refused") throw new Error(LINKED_TO_ANOTHER_BID);
     // Both sides of the link (tieOpportunityToBid): the opportunity's pointer, then the bid's.
-    const linked = await tieOpportunityToBid(context, data);
+    const linked = await tieOpportunityToBid(
+      context,
+      answer === "replace" && opp.bid_id ? { ...data, replacing: [opp.bid_id] } : data,
+    );
     if (linked) {
       // Owner, Oct 12 (A): the bid drives its opportunity from the moment they are linked — a
       // bid saved as Submitted / Won / Lost before the link moves the opportunity now (a draft
@@ -1362,6 +1456,8 @@ export const assignOpportunity = createServerFn({ method: "POST" })
     if (cur.assignee_id) throw new Error(CLAIM_TAKEN);
     if (!(OPEN_OPP_STATUSES as readonly string[]).includes(cur.status))
       throw new Error("Only an open opportunity can be assigned");
+    // Never handed to a technician-only person (owner, Dec 2, 2026: "19. go").
+    await refuseTechnicianOnly(sb, data.assignee_id, null);
     // The dropped day under the manager date rule (dateMoveProblem), as claimOpportunity.
     const dateKept =
       !!data.date &&

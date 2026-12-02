@@ -72,6 +72,7 @@ import {
   listAssigneeOptions,
   type OppStatus,
 } from "@/lib/opportunities.functions";
+import { opportunityAssignees } from "@/lib/opportunity-assignee";
 import { sayOpportunityKept } from "@/lib/opportunity-move-toast";
 import { assignServiceJob } from "@/lib/service.functions";
 import type { TaskRow } from "@/lib/tasks";
@@ -307,7 +308,8 @@ export function useWorkActions(profile: UserProfile | null): {
     queryFn: () => oppUsersFn(),
     enabled: wanted.includes("opportunity"),
     staleTime: 5 * 60_000,
-    select: (rows): Option[] => rows,
+    // Never a technician-only person (owner, Dec 2, 2026: "19. go"; opportunity-assignee.ts).
+    select: (rows): Option[] => opportunityAssignees(rows).map((r) => ({ id: r.id, name: r.name })),
   });
   const rosters = { ticket: techs, task: users, opportunity: oppUsers } as const;
 
