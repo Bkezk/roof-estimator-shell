@@ -68,6 +68,7 @@ import {
   splitAtPdf,
   contentHeightFor,
 } from "./pdf-layout";
+import { pdfCopyIndices } from "./pdf-kept-pages";
 import {
   displayVariables,
   DOCUMENTS_BUCKET,
@@ -561,7 +562,10 @@ export async function renderDocumentPdf(
       if (seg.kind === "pdf") {
         const asset = assets.get(seg.module.assetId);
         if (!asset) continue;
-        const copied = await pdf.copyPages(asset, asset.getPageIndices());
+        // Only the pages still in the document (owner, Dec 2, 2026: one page of an import can
+        // be deleted; pdf-kept-pages.ts). An import with no list copies every page, as before.
+        const left = pdfCopyIndices(seg.module, asset.getPageCount());
+        const copied = await pdf.copyPages(asset, left);
         for (const p of copied) pdf.addPage(p);
         continue;
       }

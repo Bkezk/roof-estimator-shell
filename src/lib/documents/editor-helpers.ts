@@ -7,6 +7,7 @@
  */
 import type { PhotoMark, Rotation } from "@/lib/photo-annotations";
 
+import { keptPdfPages } from "./pdf-kept-pages";
 import {
   type DocKind,
   type DocModule,
@@ -290,7 +291,11 @@ export const pageDomId = (pageId: string) => `doc-page-${pageId}`;
 export const MODULE_DRAG_TYPE = "application/x-jbk-document-module";
 /** The most pages of an inserted PDF the editor draws (the rest are counted, and all print). */
 export const PDF_PREVIEW_MAX_PAGES = 12;
-/** How many of an inserted PDF's pages the editor draws, and how many it only counts. */
+/**
+ * How many of an inserted PDF's pages the editor draws, and how many it only counts. Since Dec 2,
+ * 2026 the count handed in is the pages that are LEFT (pdf-kept-pages.ts keptPdfPages), so a
+ * page past the twelfth comes onto the canvas when one before it is deleted.
+ */
 export function pdfPreviewPages(pageCount: number): { shown: number; more: number } {
   const n = Math.max(0, Math.floor(pageCount) || 0);
   const shown = Math.min(n, PDF_PREVIEW_MAX_PAGES);
@@ -300,48 +305,100 @@ export function pdfPreviewPages(pageCount: number): { shown: number; more: numbe
 /**
  * One sheet of a page as the canvas lays it out, for the Document tab's Pages list (owner,
  * Nov 10: "when you import something as multiple pages it still only shows two pages total"):
- * the page's first sheet, a sheet its modules ran over onto, one page of an inserted PDF, or
- * the count of an inserted PDF's pages the canvas does not draw.
+ * the page's first sheet, a sheet its modules ran over onto, or one page of an inserted PDF.
+ *
+ * Dec 2, 2026 (owner: "when you import a document i wasnt able to delete individual pages"):
+ * every page of an import that is left has a line of its own, the ones the canvas does not draw
+ * too (`drawn: false`), so each can be deleted from the list. Before, the pages past the first
+ * twelve were one line, "28 more pages of Manual", and none of them could be picked. A PDF
+ * line also says which import it is and which page of the FILE (`moduleId`, `page`): that is
+ * what its Delete takes out (pdf-kept-pages.ts).
  */
 export type SheetInfo =
   | { kind: "page" }
   | { kind: "continued" }
-  | { kind: "pdf"; name: string; n: number; of: number }
-  | { kind: "more"; name: string; count: number };
+  | {
+      kind: "pdf";
+      name: string;
+      /** Which of the import's pages left this is, and of how many are left. */
+      n: number;
+      of: number;
+      /** The import (its module id) and this page's number in the file; given by the canvas. */
+      moduleId?: string | undefined;
+      page?: number | undefined;
+      /** False on a page the canvas counts and does not draw (past PDF_PREVIEW_MAX_PAGES). */
+      drawn?: false | undefined;
+    };
 
 /**
  * The sheets of one page: `flows` are its laid-out sheets in order, each an ordinary sheet or an
- * inserted PDF (`pdf`: its name and page count). The first ordinary sheet is the page itself;
- * later ones are "continued".
+ * inserted PDF (`pdf`: its name, the file's page count, the pages left when some were deleted,
+ * and its module id). The first ordinary sheet is the page itself; later ones are "continued".
  */
 export function pageSheetInfos(
-  flows: ReadonlyArray<{ pdf?: { name: string; pageCount: number } | undefined }>,
+  flows: ReadonlyArray<{
+    pdf?:
+      | {
+          name: string;
+          pageCount: number;
+          keptPages?: readonly number[] | undefined;
+          id?: string | undefined;
+        }
+      | undefined;
+  }>,
 ): SheetInfo[] {
   const out: SheetInfo[] = [];
   let seenPage = false;
   for (const f of flows) {
-    if (!f.pdf) {
+    const pdf = f.pdf;
+    if (!pdf) {
       out.push({ kind: seenPage ? "continued" : "page" });
       seenPage = true;
       continue;
     }
-    const { shown, more } = pdfPreviewPages(f.pdf.pageCount);
-    const of = Math.max(1, f.pdf.pageCount);
-    for (let n = 1; n <= Math.max(1, shown); n++)
-      out.push({ kind: "pdf", name: f.pdf.name, n, of });
-    if (more > 0) out.push({ kind: "more", name: f.pdf.name, count: more });
+    const kept = keptPdfPages(pdf);
+    const shown = Math.max(1, pdfPreviewPages(kept.length).shown);
+    kept.forEach((page, k) =>
+      out.push({
+        kind: "pdf",
+        name: pdf.name,
+        n: k + 1,
+        of: kept.length,
+        ...(pdf.id ? { moduleId: pdf.id, page } : {}),
+        ...(k >= shown ? { drawn: false as const } : {}),
+      }),
+    );
   }
   return out;
 }
-/** How many printed pages those sheets are. */
-export const sheetInfoPages = (infos: readonly SheetInfo[]): number =>
-  infos.reduce((t, s) => t + (s.kind === "more" ? s.count : 1), 0);
+/** How many printed pages those sheets are: one each. */
+export const sheetInfoPages = (infos: readonly SheetInfo[]): number => infos.length;
 /** A sheet's line in the Pages list (the page's own first sheet has the page row instead). */
 export function sheetInfoLabel(s: SheetInfo): string {
   if (s.kind === "continued") return "continued";
   if (s.kind === "pdf") return s.of > 1 ? `${s.name}, page ${s.n} of ${s.of}` : s.name;
-  if (s.kind === "more") return `${s.count} more ${s.count === 1 ? "page" : "pages"} of ${s.name}`;
   return "Page";
+}
+/**
+ * Which of a page's sheets on the canvas the k-th line of the Pages list scrolls to. Every line
+ * is a sheet of its own, except the pages of one import the canvas does not draw: they share the
+ * one note under its last drawn sheet ("… has 8 more pages not drawn here").
+ */
+export function sheetDomIndex(infos: readonly SheetInfo[], k: number): number {
+  let at = -1;
+  for (let j = 0; j <= k && j < infos.length; j++) {
+    const s = infos[j]!;
+    const prev = infos[j - 1];
+    const sharesNote =
+      s.kind === "pdf" &&
+      s.drawn === false &&
+      prev?.kind === "pdf" &&
+      prev.drawn === false &&
+      prev.moduleId === s.moduleId &&
+      prev.name === s.name;
+    if (!sharesNote) at++;
+  }
+  return Math.max(0, at);
 }
 /** The total the Pages list shows: every sheet of every page (a page not laid out yet is one). */
 export function totalSheetPages(

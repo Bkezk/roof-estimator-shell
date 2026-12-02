@@ -11,6 +11,7 @@ import type { Editor } from "@tiptap/react";
 import type { SheetInfo } from "@/lib/documents/editor-helpers";
 import type { DocKind, DocModule, DocOptions, DocPage } from "@/lib/documents/model";
 import type { ImageSize, Measure } from "@/lib/documents/pdf-layout";
+import type { DraggedSnippet } from "@/lib/documents/snippet-drop";
 
 import type { DocumentPhoto } from "../document-types";
 import type { EditorAction } from "./editor-state";
@@ -36,8 +37,11 @@ export interface EditorEnv {
   onSavePage?: ((page: DocPage) => void) | undefined;
   /** The canvas reports each page's sheets as laid out (the Pages list shows every one). */
   onSheets?: ((pageId: string, sheets: SheetInfo[]) => void) | undefined;
-  /** The saved snippets the Modules tab lists; a row dragged onto a sheet drops a fresh copy. */
-  snippets: ReadonlyArray<{ id: string; name: string; module: DocModule }>;
+  /**
+   * The saved snippets the Modules tab lists; a row dragged onto a sheet drops a fresh copy:
+   * its one module, or a page snippet's modules in their order (Dec 2, 2026; snippet-drop.ts).
+   */
+  snippets: ReadonlyArray<DraggedSnippet & { name: string }>;
   /**
    * The PDF's text metrics once loaded (screen-measure.ts), so the sheets follow the PDF's own
    * pagination (Nov 6); null until then.

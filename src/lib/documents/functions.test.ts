@@ -217,7 +217,12 @@ describe("types.ts and the share route", () => {
     expect(pdf).toContain('import { drawPhoto } from "@/lib/invoices.server"');
     expect(pdf).not.toContain("drawPhotoMarks");
     expect(pdf).toContain("StandardFonts.HelveticaBoldOblique");
-    expect(pdf).toContain("pdf.copyPages(asset, asset.getPageIndices())");
+    // Dec 2, 2026: one page of an import can be deleted, so the renderer copies the pages that
+    // are left (pdf-kept-pages.ts), not always every page of the file. It read
+    // "pdf.copyPages(asset, asset.getPageIndices())" before.
+    expect(pdf).toContain("const left = pdfCopyIndices(seg.module, asset.getPageCount());");
+    expect(pdf).toContain("pdf.copyPages(asset, left)");
+    expect(pdf).not.toContain("asset.getPageIndices()");
     expect(pdf).not.toContain("widthOfTextAtSize(clean(text), size) *");
   });
   it("global search finds documents by title and opens them in the editor; the pages are gated", () => {
