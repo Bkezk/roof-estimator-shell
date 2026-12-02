@@ -407,6 +407,9 @@ the live database:
   Since Dec 1 that choice is offered only by a technician who has no other unfinished job that
   day, and not past noon (`src/lib/roof-care-same-day.ts`,
   `docs/qa/five-changes-2026-12-01.md`). The office is not offered it.
+  Since Dec 2 the same day inspection stands only when the plan is paid on the day it was signed
+  and not past noon. Any other payment of such a plan puts the first inspection in the inspection
+  window (`docs/qa/second-list-2026-12-02.md`, section 6).
 - Ending a plan refunds a share for the inspections not done: one done, half back.
 - Renewing by itself is offered as a choice at sign-up, with a discount for choosing it. He
   named 5% and asked whether the numbers still work. The worked answer, with the office's own
