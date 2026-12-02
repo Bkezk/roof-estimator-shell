@@ -10,6 +10,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Loader2, Send } from "lucide-react";
 
+import { deleteLine } from "@/lib/document-upload";
 import { emailDefaults } from "@/lib/documents/editor-helpers";
 import {
   createDocumentShareLink,
@@ -50,6 +51,8 @@ export interface DocumentActionTarget {
   title: string;
   /** Has a live share link. */
   shared: boolean;
+  /** A PDF somebody uploaded (Dec 2, 2026): deleting it removes its file too, and says so. */
+  uploaded?: boolean | undefined;
   contacts?: ReadonlyArray<{ name: string; email: string }> | undefined;
 }
 
@@ -164,7 +167,7 @@ export function useDocumentActions(
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this document?</AlertDialogTitle>
             <AlertDialogDescription>
-              "{target.title}" goes to the bin. A share link it had stops working.
+              {deleteLine(target.title, target.uploaded ?? false)}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -89,6 +89,16 @@ import {
   withStoredPricing,
 } from "./documents/server-pure";
 import { type DocumentSource, resolveVariables } from "./documents/variables";
+// An uploaded PDF (owner, Dec 2, 2026): a row of `documents` that is a finished file. Every
+// function below that would open, change or draw a document asks `isUploadedDocument` first.
+import {
+  DOCUMENT_SOURCE_COLUMN,
+  isUploadedDocument,
+  sourceColumnMissing,
+  UPLOAD_NOT_EDITABLE,
+  UPLOAD_NOT_RESTORED,
+} from "./document-upload";
+import { removeUploadedFile, uploadedPdfBytes } from "./document-upload.server";
 
 type Client = SupabaseClient<Database>;
 type Ctx = { supabase: Client; userId: string };
@@ -1082,6 +1092,8 @@ export const getDocument = createServerFn({ method: "POST" })
     await whoami(context);
     const sb = context.supabase;
     const doc = await documentRow(sb, data.id, true);
+    // This is the editor's read. An uploaded PDF never opens there (owner, Dec 2, 2026).
+    if (isUploadedDocument(doc)) throw new Error(UPLOAD_NOT_EDITABLE);
     const [{ label, bidKind }, photos, contacts, template, site] = await Promise.all([
       labelOf(sb, doc),
       ticketPhotos(sb, doc),
@@ -1213,6 +1225,8 @@ async function writeVersion(
   expectVersion: number,
   byName: string | null,
 ): Promise<{ version: number; updated_at: string }> {
+  // An uploaded PDF is a finished file: no save and no restored revision writes over it.
+  if (isUploadedDocument(row)) throw new Error(UPLOAD_NOT_EDITABLE);
   if (row.deleted_at) throw new Error(documentDeletedMessage(row.deleted_at));
   if (documentSaveIsStale(expectVersion, row.version))
     throw new Error(documentStaleMessage(row.updated_by_name, row.updated_at, byName));
@@ -1324,6 +1338,8 @@ export const refreshDocumentVariables = createServerFn({ method: "POST" })
       const me = await whoami(context);
       const sb = context.supabase;
       const row = await documentRow(sb, data.id);
+      // An uploaded PDF has nothing to fill in.
+      if (isUploadedDocument(row)) throw new Error(UPLOAD_NOT_EDITABLE);
       const loaded = await loadSource(sb, {
         kind: row.kind as DocKind,
         bidId: row.bid_id,
@@ -1375,7 +1391,18 @@ export interface DocumentListItem {
   sent_at: string | null;
   shared: boolean;
   recordLabel: string;
+  /**
+   * A PDF somebody uploaded (owner, Dec 2, 2026), not one made here: the lists say "Uploaded",
+   * open its file and never offer the editor. With when it was uploaded and by whom.
+   */
+  uploaded: boolean;
+  uploaded_at: string | null;
+  uploaded_by: string | null;
 }
+
+/** What a list row reads. `source` rides beside it through a loose cast (listDocuments). */
+const DOCUMENT_LIST_COLUMNS =
+  "id, kind, bid_id, service_job_id, title, version, updated_at, updated_by_name, rendered_at, rendered_version, sent_at, share_token, created_at, created_by" as const;
 
 export const listDocuments = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -1391,41 +1418,78 @@ export const listDocuments = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<DocumentListItem[]> => {
     await whoami(context);
     const sb = context.supabase;
-    let q = sb
-      .from("documents")
-      .select(
-        "id, kind, bid_id, service_job_id, title, version, updated_at, updated_by_name, rendered_at, rendered_version, sent_at, share_token",
-      )
-      .is("deleted_at", null)
-      .order("updated_at", { ascending: false })
-      .limit(500);
-    if (data.bidId) q = q.eq("bid_id", data.bidId);
-    if (data.serviceJobId) q = q.eq("service_job_id", data.serviceJobId);
-    if (data.accountId) q = q.eq("account_id", data.accountId);
-    const { data: rows, error } = await q;
+    const read = (withSource: boolean) => {
+      let q = sb
+        .from("documents")
+        .select(
+          // `source` (uploaded or made) is newer than the generated types: a loose cast.
+          (withSource
+            ? `${DOCUMENT_LIST_COLUMNS}, ${DOCUMENT_SOURCE_COLUMN}`
+            : DOCUMENT_LIST_COLUMNS) as typeof DOCUMENT_LIST_COLUMNS,
+        )
+        .is("deleted_at", null)
+        .order("updated_at", { ascending: false })
+        .limit(500);
+      if (data.bidId) q = q.eq("bid_id", data.bidId);
+      if (data.serviceJobId) q = q.eq("service_job_id", data.serviceJobId);
+      if (data.accountId) q = q.eq("account_id", data.accountId);
+      return q;
+    };
+    let { data: rows, error } = await read(true);
+    // A database that does not have the column yet: every document is a made one.
+    if (error && sourceColumnMissing(error)) ({ data: rows, error } = await read(false));
     if (error) throw err(error, "Could not read the documents");
     const bidIds = [...new Set((rows ?? []).map((r) => r.bid_id).filter((x): x is string => !!x))];
     const jobIds = [
       ...new Set((rows ?? []).map((r) => r.service_job_id).filter((x): x is string => !!x)),
     ];
-    const [bids, jobs] = await Promise.all([
+    // Who uploaded each uploaded PDF (a made document's line names its last saver instead).
+    const uploaderIds = [
+      ...new Set(
+        (rows ?? [])
+          .filter((r) => isUploadedDocument(r))
+          .map((r) => r.created_by)
+          .filter((x): x is string => !!x),
+      ),
+    ];
+    const [bids, jobs, uploaders] = await Promise.all([
       bidIds.length
         ? sb.from("bids").select("id, name").in("id", bidIds)
         : Promise.resolve({ data: null }),
       jobIds.length
         ? sb.from("service_jobs").select("id, number").in("id", jobIds)
         : Promise.resolve({ data: null }),
+      uploaderIds.length
+        ? sb.from("profiles").select("id, full_name, email").in("id", uploaderIds)
+        : Promise.resolve({ data: null }),
     ]);
     const bidName = new Map((bids.data ?? []).map((b) => [b.id, b]));
     const jobNumber = new Map((jobs.data ?? []).map((j) => [j.id, j]));
-    return (rows ?? []).map(({ share_token, ...r }) => ({
-      ...r,
-      shared: !!share_token,
-      recordLabel:
-        r.kind === "bid"
-          ? recordLabel("bid", r.bid_id ? bidName.get(r.bid_id) : null)
-          : recordLabel("ticket", r.service_job_id ? jobNumber.get(r.service_job_id) : null),
-    }));
+    const uploaderName = new Map((uploaders.data ?? []).map((p) => [p.id, displayName(p)]));
+    return (rows ?? []).map(({ share_token, created_at, created_by, ...r }) => {
+      const uploaded = isUploadedDocument(r);
+      return {
+        id: r.id,
+        kind: r.kind,
+        bid_id: r.bid_id,
+        service_job_id: r.service_job_id,
+        title: r.title,
+        version: r.version,
+        updated_at: r.updated_at,
+        updated_by_name: r.updated_by_name,
+        rendered_at: r.rendered_at,
+        rendered_version: r.rendered_version,
+        sent_at: r.sent_at,
+        shared: !!share_token,
+        recordLabel:
+          r.kind === "bid"
+            ? recordLabel("bid", r.bid_id ? bidName.get(r.bid_id) : null)
+            : recordLabel("ticket", r.service_job_id ? jobNumber.get(r.service_job_id) : null),
+        uploaded,
+        uploaded_at: uploaded ? created_at : null,
+        uploaded_by: uploaded ? ((created_by && uploaderName.get(created_by)) ?? null) : null,
+      };
+    });
   });
 
 export type DocumentRevisionListRow = Pick<
@@ -1482,12 +1546,17 @@ export const deleteDocument = createServerFn({ method: "POST" })
   .validator(idInput)
   .handler(async ({ data, context }): Promise<{ ok: true }> => {
     const me = await whoami(context);
-    const { error } = await context.supabase
+    const { data: gone, error } = await context.supabase
       .from("documents")
       .update({ deleted_at: new Date().toISOString(), updated_by_name: me.name })
       .eq("id", data.id)
-      .is("deleted_at", null);
+      .is("deleted_at", null)
+      .select("*")
+      .maybeSingle();
     if (error) throw err(error, "The document was not deleted");
+    // An uploaded PDF's file goes with it (owner, Dec 2, 2026): the row first, so nothing in
+    // any list or share link points at a file that is gone. A made document keeps its files.
+    if (gone) await removeUploadedFile(context.supabase, gone);
     return { ok: true };
   });
 
@@ -1496,6 +1565,9 @@ export const restoreDocument = createServerFn({ method: "POST" })
   .validator(idInput)
   .handler(async ({ data, context }): Promise<{ ok: true }> => {
     const me = await whoami(context);
+    // A deleted uploaded PDF has no file any more: bringing its row back would list nothing.
+    const row = await documentRow(context.supabase, data.id, true);
+    if (isUploadedDocument(row)) throw new Error(UPLOAD_NOT_RESTORED);
     const { error } = await context.supabase
       .from("documents")
       .update({ deleted_at: null, updated_by_name: me.name })
@@ -1508,6 +1580,8 @@ export const restoreDocument = createServerFn({ method: "POST" })
 
 /** Draw the document and store the file for its version; the row remembers which version. */
 async function renderAndStore(sb: Client, row: DocumentRow): Promise<Uint8Array> {
+  // An uploaded PDF is never drawn: its file is what it is, and a missing file is said.
+  if (isUploadedDocument(row)) return uploadedPdfBytes(sb, row);
   const { renderDocumentPdf: render } = await import("@/lib/documents/document-pdf.server");
   const pdf = await render(sb, row);
   const path = documentPdfPath(row.id, row.version);
@@ -1544,6 +1618,8 @@ export async function documentPdfBytes(
   raw: DocumentRow | DbDocumentRow,
 ): Promise<Uint8Array> {
   const row = raw as DocumentRow;
+  // An uploaded PDF (the lists, Email and the share link all come through here): its own file.
+  if (isUploadedDocument(row)) return uploadedPdfBytes(sb, row);
   if (row.pdf_path && row.rendered_version === row.version) {
     const { data, error } = await sb.storage.from(DOCUMENTS_BUCKET).download(row.pdf_path);
     if (!error && data) return new Uint8Array(await data.arrayBuffer());

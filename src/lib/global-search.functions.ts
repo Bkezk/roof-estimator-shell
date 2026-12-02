@@ -10,6 +10,12 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware.hardened";
 import { bidKindLabel } from "@/lib/bid-kind";
 import {
+  DOCUMENT_SOURCE_COLUMN,
+  isUploadedDocument,
+  sourceColumnMissing,
+  UPLOADED_SEARCH_TAG,
+} from "@/lib/document-upload";
+import {
   hitRoute,
   parseGlobalQuery,
   rankHits,
@@ -38,6 +44,10 @@ const joinParts = (...parts: Array<string | null | undefined>) =>
     .map((p) => s(p))
     .filter(Boolean)
     .join(" · ");
+
+/** What a document's result reads; `source` rides beside it through a loose cast. */
+const DOCUMENT_SEARCH_COLUMNS =
+  "id, title, kind, account_id, updated_at, bid_id, service_job_id" as const;
 
 export const globalSearch = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -143,16 +153,40 @@ export const globalSearch = createServerFn({ method: "GET" })
             .limit(SEARCH_LIMIT),
         ),
         // Documents (owner, Oct 26) by title; row security (documents_access) decides who finds them.
-        read("document", () =>
-          sb
-            .from("documents")
-            .select("id, title, kind, account_id, updated_at")
-            .is("deleted_at", null)
-            .or(searchFilter("document", q))
-            .order("updated_at", { ascending: false })
-            .limit(SEARCH_LIMIT),
-        ),
+        // An uploaded PDF (Dec 2, 2026) is found by its name too: `source` says which it is, and
+        // a database that does not have the column yet reads every document as a made one.
+        read("document", async () => {
+          const ask = (withSource: boolean) =>
+            sb
+              .from("documents")
+              .select(
+                (withSource
+                  ? `${DOCUMENT_SEARCH_COLUMNS}, ${DOCUMENT_SOURCE_COLUMN}`
+                  : DOCUMENT_SEARCH_COLUMNS) as typeof DOCUMENT_SEARCH_COLUMNS,
+              )
+              .is("deleted_at", null)
+              .or(searchFilter("document", q))
+              .order("updated_at", { ascending: false })
+              .limit(SEARCH_LIMIT);
+          const first = await ask(true);
+          return first.error && sourceColumnMissing(first.error) ? ask(false) : first;
+        }),
       ]);
+
+    // An uploaded PDF on a bid opens that bid: a trade bid on Trade Bids, never the estimator.
+    const uploadBidIds = [
+      ...new Set(
+        documents
+          .filter((r) => isUploadedDocument(r))
+          .map((r) => s(r["bid_id"]))
+          .filter(Boolean),
+      ),
+    ];
+    const uploadBidKind = new Map<string, string>();
+    if (uploadBidIds.length) {
+      const { data: kinds } = await sb.from("bids").select("id, kind").in("id", uploadBidIds);
+      for (const b of (kinds ?? []) as Row[]) uploadBidKind.set(s(b["id"]), s(b["kind"]));
+    }
 
     // Customer names for the rows that only carry an account id.
     const accountIds = [
@@ -258,14 +292,34 @@ export const globalSearch = createServerFn({ method: "GET" })
         subtitle: [s(r["city"]), s(r["state"])].filter(Boolean).join(", "),
         ...hitRoute("vendor", { id: s(r["id"]) }),
       });
-    for (const r of documents)
+    for (const r of documents) {
+      const uploaded = isUploadedDocument(r);
+      const onBid = s(r["kind"]) === "bid";
       hits.push({
         kind: "document",
         id: s(r["id"]),
         title: s(r["title"]),
-        subtitle: joinParts(nameOf(r), s(r["kind"]) === "bid" ? "Bid document" : "Ticket document"),
-        ...hitRoute("document", { id: s(r["id"]) }),
+        subtitle: joinParts(
+          nameOf(r),
+          uploaded
+            ? onBid
+              ? "Uploaded to a bid"
+              : "Uploaded to a ticket"
+            : onBid
+              ? "Bid document"
+              : "Ticket document",
+        ),
+        // An uploaded PDF says so, and opens its ticket or bid, never the editor.
+        ...(uploaded ? { tag: UPLOADED_SEARCH_TAG } : {}),
+        ...hitRoute("document", {
+          id: s(r["id"]),
+          uploaded,
+          bid_id: s(r["bid_id"]) || null,
+          service_job_id: s(r["service_job_id"]) || null,
+          bid_kind: uploadBidKind.get(s(r["bid_id"])) ?? null,
+        }),
       });
+    }
 
     return { hits: rankHits(hits, q), errors };
   });

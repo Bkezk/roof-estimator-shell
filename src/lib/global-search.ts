@@ -178,7 +178,15 @@ export function searchFilter(kind: SearchKind, q: ParsedQuery): string {
 /** Where a hit opens. Properties and contacts open their customer (the Customers page shows both). */
 export function hitRoute(
   kind: SearchKind,
-  row: { id: string; account_id?: string | null; bid_kind?: string | null },
+  row: {
+    id: string;
+    account_id?: string | null;
+    bid_kind?: string | null;
+    /** A document that is an uploaded PDF, with the ticket or the bid it is kept with. */
+    uploaded?: boolean;
+    bid_id?: string | null;
+    service_job_id?: string | null;
+  },
 ): { to: string; search: Record<string, string> } {
   switch (kind) {
     case "ticket":
@@ -200,6 +208,13 @@ export function hitRoute(
     case "vendor":
       return { to: "/customers", search: { tab: "vendors" } };
     case "document":
+      // An uploaded PDF (owner, Dec 2, 2026) is a finished file: it never opens in the editor.
+      // Its result opens the ticket or the bid it is kept with, where Documents lists it.
+      if (row.uploaded) {
+        if (row.service_job_id) return { to: "/service", search: { id: row.service_job_id } };
+        if (row.bid_id) return bidLink({ id: row.bid_id, kind: row.bid_kind });
+        return { to: "/documents", search: {} };
+      }
       return { to: "/documents", search: { id: row.id } };
   }
 }
