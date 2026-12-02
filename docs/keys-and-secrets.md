@@ -39,8 +39,8 @@ How the two Stripe values are made (Nov 24, 2026, checked against Stripe's own p
 - Bank payments (ACH) are turned on or off in the Stripe account's payment method settings, by
   the owner. No key changes with it. Since Nov 26, 2026 the site follows a bank payment on the
   plan and records it as "Bank payment". No new secret and no new webhook event were added.
-- Stripe Tax is not used: a Roof Care plan is billed as a service with no sales tax. It is not
-  turned on until the owner's accountant says a plan is taxable.
+- Stripe Tax is not used: a Roof Care plan is billed as a service with no sales tax. The owner
+  said on Dec 2, 2026 "we dont need sales tax for that plan", so it stays off.
 
 ## 2. Passwords the owner made up himself
 
