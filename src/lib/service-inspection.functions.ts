@@ -30,6 +30,7 @@ import type { TicketDuplicateAnswer } from "@/lib/ticket-duplicate";
 import { duplicateTicketAsk, noteMadeAnyway } from "@/lib/ticket-duplicate.server";
 import {
   inspectionComplete,
+  inspectionFindings,
   inspectionSchema,
   parseInspection,
   repairTicketText,
@@ -430,7 +431,9 @@ export const saveTicketInspection = createServerFn({ method: "POST" })
  * site and contact (PO #, labor rate as on the inspection), its description and notes prefilled
  * from the Issue items, linked back (from_job_id). Managers and admins only (owner, Oct 1: "The
  * manager creates the tickets"); unassigned. One per inspection: a second call returns the
- * first one (`existing: true`) instead of making another.
+ * first one (`existing: true`) instead of making another. An inspection with no saved checklist
+ * gets one too (owner, Dec 2, 2026): its description is "From inspection #N", with the closing
+ * notes when the ticket has any.
  */
 export const createRepairFromInspection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -477,16 +480,22 @@ export const createRepairFromInspection = createServerFn({ method: "POST" })
       if (already) return { ...already, existing: true };
       if (!inspectionComplete(job.stage))
         throw new Error("The inspection is not done yet; mark it Done first");
-      const ins = parseInspection(job.inspection);
-      if (!ins) throw new Error("The inspection checklist has not been saved on this ticket");
       const dateProblem = ticketDateProblem({ scheduled_date: data.scheduled_date });
       if (dateProblem) throw new Error(dateProblem);
+      // A finished inspection with no saved checklist still gets its repair ticket (owner, Dec
+      // 2, 2026: "go with 1 on the inspection set to done with no checklist saved": the three
+      // buttons are shown anyway, because the office can still move the job on). Until then
+      // this refused when the ticket held no checklist, and a ticket set to Done by hand was a
+      // dead end. Every other rule above and below stands.
+      //
       // The findings note is the ticket's closing_notes since Oct 12 (one notes box); an older
-      // inspection's own notes still win when it has them.
-      const text = repairTicketText(job.number, {
-        items: ins.items,
-        notes: ins.notes.trim() || (job.closing_notes ?? ""),
-      });
+      // inspection's own notes still win when it has them. With no checklist there are no rows:
+      // the description says where the ticket came from, and the closing notes when there are
+      // any (inspection.ts inspectionFindings).
+      const text = repairTicketText(
+        job.number,
+        inspectionFindings(parseInspection(job.inspection), job.closing_notes),
+      );
       // The same ticket made twice (owner, Dec 1, 2026: "if someone makes the same ticket for
       // the same property within 24 hours we need a popup that says are you sure"). Another
       // ticket of this type made for this property in the last 24 hours: nothing is written,

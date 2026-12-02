@@ -78,6 +78,7 @@ import {
   fromInspectionLabel,
   inspectedLine,
   inspectionComplete,
+  inspectionFindings,
   inspectionSummary,
   isFlagged,
   officePreselect,
@@ -92,6 +93,7 @@ import {
   type InspectionGrade,
   type InspectionItem,
 } from "@/lib/inspection";
+import { nextStepBox } from "@/lib/inspection-next-step";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -208,7 +210,9 @@ function InspectionBody({
         </p>
       )}
       <ChecklistSavedLine draft={draft} canEdit={canEdit} />
-      {officeOrAdmin && <OfficeActions job={job} data={draft.data} dirty={!draft.saved} />}
+      {/* The buttons wait only for answers on their way (Dec 2, 2026): a checklist that was never
+          saved is not "still saving", or a finished inspection with none would keep them off. */}
+      {officeOrAdmin && <OfficeActions job={job} data={draft.data} dirty={draft.unsent} />}
     </div>
   );
 }
@@ -724,6 +728,10 @@ const asRepairType = (v: string): RepairType =>
  * From a completed inspection: a repair ticket, a bid, or "No action needed" (the office's
  * choice; owner, Oct 12). Whichever is pressed is recorded on the ticket and shown as
  * "Outcome: Repair ticket #N / Bid <name> / No action needed — by <name>, <date>".
+ *
+ * A finished inspection with no saved checklist is offered the same three (owner, Dec 2, 2026:
+ * "go with 1 on the inspection set to done with no checklist saved"), under one line that says
+ * no checklist was saved. What the box shows is lib/inspection-next-step.ts nextStepBox.
  */
 function OfficeActions({
   job,
@@ -747,7 +755,6 @@ function OfficeActions({
   const [type, setType] = useState<RepairType>("repair");
   // Every ticket has a date (owner, Oct 1): the repair ticket gets its day here.
   const [date, setDate] = useState("");
-  const complete = inspectionComplete(job.stage);
   const inFlight = useRef(false);
   const landedOutcome = (o: OutcomeRecord) => {
     qc.setQueryData<TicketInspection>(inspectionKey(job.id), (old) =>
@@ -831,21 +838,23 @@ function OfficeActions({
     onError: (e) => toast.error(`Could not take it back: ${errText(e)}`),
   });
   const ins = data.inspection;
-  const bidPrefill = ins
-    ? bidPrefillFromInspection(
-        {
-          number: job.number,
-          customer_name: job.customer_name,
-          account_id: job.account_id,
-          site_id: job.site_id,
-          site_name: job.site_name,
-          site: data.site,
-        },
-        // The findings note is the ticket's closing notes (one notes box, Oct 12); an older
-        // inspection's own notes still win when it has them.
-        { items: ins.items, notes: ins.notes.trim() || (job.closing_notes ?? "") },
-      )
-    : null;
+  // A finished inspection with no saved checklist is offered the same three choices (owner, Dec
+  // 2, 2026: "go with 1 on the inspection set to done with no checklist saved"): the bid is
+  // prefilled from the ticket alone, so Create bid is a live link there too.
+  const bidPrefill = bidPrefillFromInspection(
+    {
+      number: job.number,
+      customer_name: job.customer_name,
+      account_id: job.account_id,
+      site_id: job.site_id,
+      site_name: job.site_name,
+      site: data.site,
+    },
+    // The findings note is the ticket's closing notes (one notes box, Oct 12); an older
+    // inspection's own notes still win when it has them (inspection.ts inspectionFindings, the
+    // same rule the repair ticket's text is made from).
+    inspectionFindings(ins, job.closing_notes),
+  );
   // The office's choice, preselected from the technician's recommendation (owner, Nov 13).
   const pre = officePreselect(
     {
@@ -855,13 +864,20 @@ function OfficeActions({
     data.closed_out_by,
   );
   const outcome = data.outcome;
+  // What the box shows (lib/inspection-next-step.ts): the buttons come with Done, with or
+  // without a saved checklist.
+  const box = nextStepBox({
+    stage: job.stage,
+    checklistSaved: ins !== null,
+    outcome: outcome?.outcome ?? null,
+  });
   const outcomeDetail =
     outcome?.outcome === "repair_ticket"
       ? data.created[0]
         ? `#${data.created[0].number}`
         : null
       : outcome?.outcome === "bid"
-        ? (data.bids.at(-1)?.name ?? bidPrefill?.pfName ?? null)
+        ? (data.bids.at(-1)?.name ?? bidPrefill.pfName)
         : null;
   return (
     <div className="space-y-2 rounded-md border border-dashed p-3 text-sm">
@@ -892,14 +908,19 @@ function OfficeActions({
           )}
         </p>
       )}
-      {!complete ? (
+      {box.waits ? (
         <p className="text-muted-foreground">
           When the ticket is Done, a repair ticket or a bid can be started from it — or neither.
         </p>
-      ) : !ins ? (
-        <p className="text-muted-foreground">The checklist has not been saved on this ticket.</p>
       ) : (
         <>
+          {/* Done with no checklist saved (owner, Dec 2, 2026): one line, and the same three
+              buttons under it. Before, this was all the box said, and there was no button. */}
+          {box.noChecklist && (
+            <p className="text-amber-700 dark:text-amber-400" data-line="no-checklist">
+              {box.noChecklist}
+            </p>
+          )}
           <p className="text-muted-foreground">
             Only if the customer wants the work: nothing is created until you press a button.
           </p>
@@ -965,7 +986,7 @@ function OfficeActions({
               <span className="text-muted-foreground">A manager creates the repair ticket.</span>
             )}
             {can("estimate") &&
-              (dirty || !bidPrefill ? (
+              (dirty ? (
                 <Button
                   type="button"
                   variant={pre.bid ? "default" : "outline"}

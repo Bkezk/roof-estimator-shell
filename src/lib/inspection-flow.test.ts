@@ -1210,8 +1210,17 @@ describe("6d. the office's After the inspection panel", () => {
     expect(section).toContain("disabled={dirty || create.isPending || !date}");
     expect(section).toContain("if (inFlight.current || create.isPending) return;");
     // The findings note feeds the bid when the JSON has no notes of its own.
-    expect(section).toContain('notes: ins.notes.trim() || (job.closing_notes ?? "")');
-    expect(inspFn).toContain('notes: ins.notes.trim() || (job.closing_notes ?? ""),');
+    // Rewritten Dec 2, 2026 (owner: "go with 1 on the inspection set to done with no checklist
+    // saved"): the screen and the server each spelled `ins.notes.trim() || (job.closing_notes ??
+    // "")` out, which needed a saved checklist. Both now ask the one rule, which also answers
+    // for no checklist (inspection.ts inspectionFindings; inspection-next-step-dec02.test.ts).
+    expect(section).toContain("inspectionFindings(ins, job.closing_notes),");
+    expect(inspFn).toContain(
+      "inspectionFindings(parseInspection(job.inspection), job.closing_notes),",
+    );
+    expect(read("src/lib/inspection.ts")).toContain(
+      'notes: ins?.notes.trim() || (closingNotes ?? ""),',
+    );
   });
 });
 

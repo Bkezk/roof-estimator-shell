@@ -146,7 +146,10 @@ describe("the screens", () => {
     // The panel lists the bids with their status, and the outcome names the newest bid.
     expect(section).toContain('data-line="created-from-inspection"');
     expect(section).toContain('<Link to="/estimate" search={{ bid: b.id }}');
-    expect(section).toContain("data.bids.at(-1)?.name ?? bidPrefill?.pfName ?? null");
+    // Rewritten Dec 2, 2026: the prefill is made with or without a saved checklist now (owner:
+    // "go with 1 on the inspection set to done with no checklist saved"), so it is never
+    // missing and the line no longer reads `bidPrefill?.pfName ?? null`.
+    expect(section).toContain("data.bids.at(-1)?.name ?? bidPrefill.pfName");
   });
   it("the estimator links on the first save and shows the line under Status", () => {
     const est = read("src/routes/estimate.tsx");
