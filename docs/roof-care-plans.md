@@ -409,7 +409,9 @@ the live database:
   `docs/qa/five-changes-2026-12-01.md`). The office is not offered it.
   Since Dec 2 the same day inspection stands only when the plan is paid on the day it was signed
   and not past noon. Any other payment of such a plan puts the first inspection in the inspection
-  window (`docs/qa/second-list-2026-12-02.md`, section 6).
+  window (`docs/qa/second-list-2026-12-02.md`, section 6). The choice and the plan say so in
+  those words ("The same day, if your payment is received today before noon"; the dead-end fixes
+  of Dec 2, `docs/qa/dead-end-fixes-2026-12-02.md`).
 - Ending a plan refunds a share for the inspections not done: one done, half back.
 - Renewing by itself is offered as a choice at sign-up, with a discount for choosing it. He
   named 5% and asked whether the numbers still work. The worked answer, with the office's own
@@ -953,7 +955,10 @@ What is behind them is in `docs/qa/public-forms-2026-11-21.md`. In short:
   opens starts with a blank roof size. `docs/qa/public-quote-size-range-2026-11-23.md`.
 - **A roof with no price** (over the custom quote size, the largest size range, several
   buildings, or an address the map cannot place) is sent as a request to be called with a
-  custom quote. Nothing is signed, and the office never opens a sign-up from it.
+  custom quote. Nothing is signed by the page. Since Dec 2 the office can sign the plan it
+  then sells: a manager or an admin types "Quoted price for the year" in the sign-up window,
+  and the plan is kept with who quoted it. A quoted plan is never re-priced from the price list
+  (`src/lib/roof-care-quoted.ts`, `docs/qa/dead-end-fixes-2026-12-02.md`).
 - **Limits.** A connection: 20 price questions and 5 requests an hour. Everyone together: 400
   price questions and 60 requests a day. Over a limit the page says to wait or call.
 - **The office's side** (Nov 23, the owner: "i like option A"): every request becomes an
