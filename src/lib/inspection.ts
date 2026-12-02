@@ -557,6 +557,34 @@ export function repairTicketText(
   return { description, notes: clip(lines.join("\n"), NOTES_MAX) };
 }
 
+/**
+ * What a repair ticket or a bid takes from a finished inspection: the checklist's rows and the
+ * findings note. The note is the ticket's closing notes (one notes box since Oct 12); an older
+ * inspection's own notes still win when it has them.
+ *
+ * With no saved checklist (owner, Dec 2, 2026: "go with 1 on the inspection set to done with no
+ * checklist saved": the office still chooses what happens next) there are no rows, and the note
+ * is the ticket's closing notes when it has any. Nothing is made up: with neither, the repair
+ * ticket's description is only "From inspection #N" and its notes stay empty. `checklist` says
+ * whether one was saved, so a bid's notes do not claim "no issues recorded" for a roof nobody
+ * filled a checklist for.
+ */
+export interface InspectionFindings {
+  items: Inspection["items"];
+  notes: string;
+  checklist: boolean;
+}
+export function inspectionFindings(
+  ins: Pick<Inspection, "items" | "notes"> | null,
+  closingNotes: string | null | undefined,
+): InspectionFindings {
+  return {
+    items: ins?.items ?? [],
+    notes: ins?.notes.trim() || (closingNotes ?? ""),
+    checklist: ins !== null,
+  };
+}
+
 /** The ticket and site fields a bid is prefilled from. */
 export interface BidSource {
   number: number;
@@ -592,11 +620,13 @@ export const BID_NOTES_MAX = 1500;
 
 /**
  * "Create bid" from an inspection: the customer (linked profile and site), the job-site address
- * and the inspection's findings as the bid's notes. Only non-empty values are passed.
+ * and the inspection's findings as the bid's notes. Only non-empty values are passed. With
+ * nothing found the notes say so; with no saved checklist (`checklist: false`, Dec 2, 2026)
+ * they say that instead, never "no issues recorded".
  */
 export function bidPrefillFromInspection(
   src: BidSource,
-  ins: Pick<Inspection, "items" | "notes">,
+  ins: Pick<Inspection, "items" | "notes"> & { checklist?: boolean | undefined },
 ): BidPrefill {
   const { notes } = repairTicketText(src.number, ins);
   const name = [src.site_name, src.customer_name].filter((s) => s && s.trim()).join(" — ");
@@ -615,7 +645,11 @@ export function bidPrefillFromInspection(
   put("pfSite", src.account_id ? src.site_id : null);
   put(
     "pfNotes",
-    notes ? clip(notes, BID_NOTES_MAX) : `From inspection #${src.number}: no issues recorded.`,
+    notes
+      ? clip(notes, BID_NOTES_MAX)
+      : ins.checklist === false
+        ? `From inspection #${src.number}: no checklist was saved.`
+        : `From inspection #${src.number}: no issues recorded.`,
   );
   return out;
 }

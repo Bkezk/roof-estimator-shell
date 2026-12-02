@@ -44,6 +44,7 @@ import {
   type InspectionItem,
 } from "@/lib/inspection";
 import { DRAFT_CONFLICT_CHECKLIST, DRAFT_CONFLICT_MS, draftConflict } from "@/lib/draft-conflict";
+import { checklistUnsent } from "@/lib/inspection-next-step";
 import { FIELD_READ, fieldKeys, useAutosave } from "@/components/service/field-utils";
 
 export const inspectionKey = (jobId: string) => ["service-inspection", jobId] as const;
@@ -140,6 +141,14 @@ export interface InspectionDraftState {
   saved: boolean;
   /** The server has an inspection JSON for this ticket (a save landed, now or before). */
   hasRecord: boolean;
+  /**
+   * The answers on the screen are not what the server holds yet (or the read has not started
+   * the draft). Unlike `saved`, a checklist that was never saved and never touched is not
+   * unsent: the office's buttons after a finished inspection wait on this, so they are not kept
+   * off for good when no checklist was ever saved (owner, Dec 2, 2026;
+   * lib/inspection-next-step.ts checklistUnsent).
+   */
+  unsent: boolean;
   state: ReturnType<typeof useAutosave>["state"];
   setItem: (id: string, patch: Partial<InspectionItem>) => void;
   setRecommendRepairs: (on: boolean) => void;
@@ -272,6 +281,7 @@ export function useInspectionDraft(
     grade: draft?.grade ?? null,
     saved: hasRecord && draft !== null && snapshot !== null && sameDraft(draft, snapshot),
     hasRecord,
+    unsent: checklistUnsent(draft, snapshot, sameDraft),
     state: autosave.state,
     setItem: (id, patch) =>
       update({
