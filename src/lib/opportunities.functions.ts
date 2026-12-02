@@ -1065,6 +1065,69 @@ export const listOpportunityTickets = createServerFn({ method: "GET" })
   });
 
 /**
+ * Tie an opportunity and a bid, both sides: the opportunity's pointer (crm_opportunities.bid_id)
+ * and the bid's (bids.opportunity_id; owner, Oct 12: "From opportunity: …" on the Bids page and
+ * in the estimator, and the bid → opportunity sync). The one place the link is written by the
+ * site's own code; linkBid and the bid-siblings follow both call it. The writes are the
+ * server's (an estimator without Customers access cannot update the opportunity under RLS), so
+ * the caller checks first that the person may read both.
+ *
+ * The opportunity's pointer is written only while it is empty. `replacing` (Dec 2, 2026; owner:
+ * "tie the opportunity to the won one") lets it move from one of the named bids: a project's
+ * other bids, being marked Unused as this one is Won. A pointer to any other bid is left, and
+ * the answer is false: nothing was tied.
+ *
+ * Nothing is ever untied here. A bid that named the opportunity goes on naming it; and a bid
+ * the pointer is moved away from is first given the opportunity on its own side when it had
+ * none there (a link from before Oct 12), so it still says where it came from.
+ */
+export async function tieOpportunityToBid(
+  ctx: Ctx,
+  o: { opportunityId: string; bidId: string; replacing?: readonly string[] },
+): Promise<boolean> {
+  const { serverClient } = await import("@/lib/notify.server");
+  const admin = await serverClient(ctx.supabase);
+  const p = await me(ctx);
+  // The bid the pointer names now, when it may be moved from one.
+  let from: string | null = null;
+  if (o.replacing?.length) {
+    const { data: cur, error: cErr } = await admin
+      .from("crm_opportunities")
+      .select("bid_id")
+      .eq("id", o.opportunityId)
+      .maybeSingle();
+    if (cErr) throw new Error(cErr.message);
+    from = cur?.bid_id ?? null;
+    if (from === o.bidId) from = null;
+    else if (from && !o.replacing.includes(from)) return false;
+    if (from) {
+      const { error: kErr } = await admin
+        .from("bids")
+        .update({ opportunity_id: o.opportunityId })
+        .eq("id", from)
+        .is("opportunity_id", null);
+      if (kErr) throw new Error(kErr.message);
+    }
+  }
+  const write = admin
+    .from("crm_opportunities")
+    .update({ bid_id: o.bidId, updated_by_name: nameOf(p) })
+    .eq("id", o.opportunityId);
+  // Only from where it was just read to be: a change by somebody else in between ties nothing.
+  const { data: rows, error } = await (
+    from ? write.eq("bid_id", from) : write.is("bid_id", null)
+  ).select("id");
+  if (error) throw new Error(error.message);
+  if (!rows?.length) return false;
+  const { error: bErr } = await admin
+    .from("bids")
+    .update({ opportunity_id: o.opportunityId })
+    .eq("id", o.bidId);
+  if (bErr) throw new Error(bErr.message);
+  return true;
+}
+
+/**
  * "Start a bid" links back (audit, Oct 2: crm_opportunities.bid_id was never written). /estimate
  * calls this once the bid it opened with `?opportunity=<id>` is first saved. The caller must be
  * able to read both the opportunity (its RLS: Customers, Estimate, or the assignee) and the bid
@@ -1091,25 +1154,9 @@ export const linkBid = createServerFn({ method: "POST" })
     if (!bid) throw new Error("Bid not found");
     if (opp.bid_id === data.bidId) return { linked: true };
     if (opp.bid_id) throw new Error("This opportunity is already linked to another bid");
-    const { serverClient } = await import("@/lib/notify.server");
-    const admin = await serverClient(sb);
-    const p = await me(context);
-    const { data: rows, error } = await admin
-      .from("crm_opportunities")
-      .update({ bid_id: data.bidId, updated_by_name: nameOf(p) })
-      .eq("id", data.opportunityId)
-      .is("bid_id", null)
-      .select("id");
-    if (error) throw new Error(error.message);
-    const linked = !!rows?.length;
-    // The bid side knows its opportunity too (bids.opportunity_id; owner, Oct 12: "From
-    // opportunity: …" on the Bids page and in the estimator, and the bid → opportunity sync).
+    // Both sides of the link (tieOpportunityToBid): the opportunity's pointer, then the bid's.
+    const linked = await tieOpportunityToBid(context, data);
     if (linked) {
-      const { error: bErr } = await admin
-        .from("bids")
-        .update({ opportunity_id: data.opportunityId })
-        .eq("id", data.bidId);
-      if (bErr) throw new Error(bErr.message);
       // Owner, Oct 12 (A): the bid drives its opportunity from the moment they are linked — a
       // bid saved as Submitted / Won / Lost before the link moves the opportunity now (a draft
       // moves nothing; the function answers 'unchanged'). Both links are written first.

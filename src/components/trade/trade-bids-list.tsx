@@ -67,6 +67,7 @@ import { listTradeBids, type TradeBidListRow } from "@/lib/trade-bids.functions"
 import { bidOverdueDays } from "@/lib/work-counts";
 import { TRADE_PROPOSAL_TEMPLATE } from "@/lib/documents/defaults";
 import { DocumentsPanel } from "@/components/documents/documents-panel";
+import { useMarkOthersUnused } from "@/components/bid-siblings-offer";
 import { LostReasonDialog } from "@/components/lost-reason-dialog";
 import { NewTradeBidDialog } from "@/components/trade/new-trade-bid-dialog";
 import {
@@ -186,6 +187,9 @@ export function TradeBidsList() {
   const setStatusFn = useServerFn(setBidStatus);
   const [lostFor, setLostFor] = useState<{ id: string; name: string } | null>(null);
   const [wonFor, setWonFor] = useState<{ id: string; name: string; day: string } | null>(null);
+  // A bid marked Won: the project's other trade bids are offered as Unused (owner, Dec 2,
+  // 2026: "go on 5 but show the bids that will be marked unused."), as on Project Bids.
+  const others = useMarkOthersUnused();
   const setStatus = useMutation({
     mutationFn: (v: {
       id: string;
@@ -196,6 +200,7 @@ export function TradeBidsList() {
     onSuccess: (b, v) => {
       toast.success(`Status: ${STATUS_LABELS[asBidStatus(b.status)]}`);
       sayOpportunityKept(b);
+      if (asBidStatus(b.status) === "won") others.offer(b.id);
       patchRow(b.id, {
         status: b.status,
         lost_reason: v.status === "lost" ? (v.lostReason ?? null) : null,
@@ -728,6 +733,7 @@ export function TradeBidsList() {
         />
       )}
 
+      {others.dialog}
       {lostFor && (
         <LostReasonDialog
           open

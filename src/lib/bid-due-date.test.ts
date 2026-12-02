@@ -256,7 +256,10 @@ describe("1. saveBid (the server)", () => {
     expect(fn).toContain("...(data.dueDate !== undefined ? { due_date: data.dueDate } : {}),");
     // saveBid twice (existing / new) and setBidDueDate once (owner, Nov 4: the due date saves on
     // its own in the estimator, with the same rule).
-    expect(fn.match(/bidDueDateProblem\(\{/g)).toHaveLength(3);
+    // Dec 2, 2026 (owner: "a bid that was able to be created with no due date"): five, not
+    // three. The copy and the import of old bids ask the rule too, so every path that makes a
+    // bid goes through it (bid-due-date-dec02.test.ts).
+    expect(fn.match(/bidDueDateProblem\(\{/g)).toHaveLength(5);
     // The status sync to the opportunity (owner, Oct 12, A: on a change, and on every save of a
     // submitted / won / lost bid that names its opportunity) is untouched by the due-date rule.
     // Nov 30, 2026: the call's answer is now kept (`synced =`), for the sentence the page says

@@ -82,6 +82,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { LostReasonDialog } from "@/components/lost-reason-dialog";
 import { DocumentsPanel } from "@/components/documents/documents-panel";
+import { useMarkOthersUnused } from "@/components/bid-siblings-offer";
 import { ImportBaxDialog } from "@/components/import-bax-dialog";
 import { ImportPlanSwiftDialog } from "@/components/import-planswift-dialog";
 import { Input } from "@/components/ui/input";
@@ -338,6 +339,9 @@ function BidsPage() {
     newName: string;
     dueDate: string;
   } | null>(null);
+  // A bid marked Won: the project's other bids are offered as Unused (owner, Dec 2, 2026: "go
+  // on 5 but show the bids that will be marked unused."; components/bid-siblings-dialog.tsx).
+  const others = useMarkOthersUnused();
   const setStatus = useMutation({
     mutationFn: (v: {
       id: string;
@@ -348,6 +352,7 @@ function BidsPage() {
     onSuccess: (b, v) => {
       toast.success(`Status: ${STATUS_LABELS[asBidStatus(b.status)]}`);
       sayOpportunityKept(b);
+      if (asBidStatus(b.status) === "won") others.offer(b.id);
       patchRows((rows) =>
         patchBidRow(rows, b.id, {
           status: b.status,
@@ -1430,6 +1435,7 @@ function BidsPage() {
           }}
         />
       )}
+      {others.dialog}
       {lostFor && (
         <LostReasonDialog
           open

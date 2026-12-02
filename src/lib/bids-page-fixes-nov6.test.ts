@@ -191,7 +191,11 @@ describe("2. the copy keeps the folder and takes a due date", () => {
     expect(fns).toContain(
       '"The bid due date must be a day (YYYY-MM-DD)"),\n      })\n      .parse(d),',
     );
-    expect(fns).toContain("data.name,\n          data.dueDate,");
+    // Dec 2, 2026: rewritten to read the words, not their indentation. The copy's row is now
+    // built one level out, so that `copied_from` can ride on it (bid-siblings-dec02.test.ts);
+    // the day is handed to duplicateBidRow exactly as before, and the copy now also asks the
+    // one due date rule (bid-due-date-dec02.test.ts).
+    expect(fns.replace(/\s+/g, " ")).toContain("data.name, data.dueDate, ),");
     expect(page).toContain('id="copy-bid-due"');
     expect(page).toContain('dueDate: bid.due_date ?? "",');
     expect(page).toContain('toast.error("Give the copy a due date.");');

@@ -231,6 +231,11 @@ export const BID_NO_DUE_HINT = "No due date — it will not show on Work Overvie
  * due dates existed (`hadDueDate` false) is never blocked — it saves without one and the
  * estimator shows BID_NO_DUE_HINT instead. The estimator and saveBid both call this, so the
  * message is the same on both sides. Null when the save may go ahead.
+ *
+ * Dec 2, 2026 (owner: "the attached screenshot shows a bid that was able to be created with no
+ * due date for some reason im not sure why."): EVERY path that makes a row of `bids` asks this
+ * with `isNew: true` before it inserts: a save, a copy, a trade bid, an old bid brought in from
+ * a file. A test reads the source and fails when one does not (bid-due-date-dec02.test.ts).
  */
 export function bidDueDateProblem(input: {
   /** No row yet: the save that inserts it. */
@@ -241,14 +246,30 @@ export function bidDueDateProblem(input: {
   status: string | null | undefined;
   /** Did the stored row already have a due date? (Clearing one is the case this guards.) */
   hadDueDate?: boolean;
+  /**
+   * An old bid brought in from a Bid-Advantage file ("Import old bids"; Dec 2, 2026). One the
+   * file says is won or lost is the record of a finished job: it needs no day, as a closed bid
+   * may have its day cleared. One that comes in still in play (draft / submitted) needs a day
+   * like any other new bid, or it would never show on Work Overview.
+   */
+  imported?: boolean;
 }): string | null {
   const day = input.dueDate ? input.dueDate : null;
   if (day && !YMD.test(day)) return "The bid due date must be a day (YYYY-MM-DD)";
-  if (input.isNew) return day ? null : BID_DUE_REQUIRED;
+  if (input.isNew)
+    return day || (input.imported && bidIsClosed(input.status)) ? null : BID_DUE_REQUIRED;
   if (input.dueDate === undefined) return null;
   if (!day && input.hadDueDate && !bidIsClosed(input.status)) return BID_DUE_KEEP;
   return null;
 }
+
+/**
+ * The rule's refusal for one bid of an import of several, named so the person knows which:
+ * ""Gym reroof": Give the bid a due date before saving". The import popup and importBids both
+ * say it.
+ */
+export const importDueProblem = (bidName: string, problem: string): string =>
+  `"${bidName}": ${problem}`;
 
 // ---- the "Bid due tomorrow" notice (owner, Oct 12) and the bid reminders (owner, Oct 13) ----
 

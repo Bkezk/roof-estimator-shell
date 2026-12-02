@@ -85,6 +85,7 @@ import {
 } from "@/lib/tasks.functions";
 import { LostReasonDialog } from "@/components/lost-reason-dialog";
 import { AssignSelect, type AssignOption as Option } from "@/components/work-assign-select";
+import { useMarkOthersUnused } from "@/components/bid-siblings-offer";
 import { BidStatusSelect, BidWonDialog } from "@/components/work-bid-status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -392,6 +393,12 @@ export function useWorkActions(profile: UserProfile | null): {
 
   // A bid row's status (owner, Nov 13): the Bids page's call. Won carries its day, Lost its
   // reason; the linked opportunity follows on the server (syncOpportunityFromBid).
+  // A bid marked Won here: the project's other bids are offered as Unused (owner, Dec 2,
+  // 2026: "go on 5 but show the bids that will be marked unused."). The toast's Undo sets the
+  // won bid back to Draft and its opportunity back where it stood; bids already marked Unused
+  // through the popup stay Unused, and a press on the popup after an Undo marks nothing (the
+  // server says the bid is no longer Won).
+  const others = useMarkOthersUnused();
   const bidStatusFn = useServerFn(setBidStatus);
   const bidStatus = useMutation({
     mutationFn: (v: {
@@ -419,6 +426,7 @@ export function useWorkActions(profile: UserProfile | null): {
           : {}),
       });
       sayOpportunityKept(b);
+      if (asBidStatus(b.status) === "won") others.offer(b.id);
       invalidate();
       // The Bids page's list, if it is cached, shows the old status until it is read again.
       void qc.invalidateQueries({ queryKey: ["bids"] });
@@ -433,6 +441,7 @@ export function useWorkActions(profile: UserProfile | null): {
   const [lostFor, setLostFor] = useState<{ id: string; name: string } | null>(null);
   const bidDialogs = (
     <>
+      {others.dialog}
       {wonFor && (
         <BidWonDialog
           bidName={wonFor.name}

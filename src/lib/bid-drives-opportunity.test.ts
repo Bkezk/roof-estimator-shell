@@ -462,12 +462,24 @@ describe("A. the sync on the first save and on link (owner, Oct 12)", () => {
       opps.indexOf("export const linkBid"),
       opps.indexOf("export const deleteOpportunity"),
     );
-    const bidSide = link.indexOf(
-      'await admin .from("bids") .update({ opportunity_id: data.opportunityId })',
-    );
+    // Dec 2, 2026: rewritten. The two writes moved, word for word, into tieOpportunityToBid,
+    // so that a project's opportunity can follow the bid that was marked Won through the same
+    // code (bid-siblings.functions.ts). linkBid calls it, and still syncs only afterwards.
+    const bidSide = link.indexOf("const linked = await tieOpportunityToBid(context, data);");
     const sync = link.indexOf("await syncOpportunityFromBid(context, data.bidId);");
     expect(bidSide).toBeGreaterThan(-1);
     expect(sync).toBeGreaterThan(bidSide);
+    const tie = opps.slice(
+      opps.indexOf("export async function tieOpportunityToBid"),
+      opps.indexOf("export const linkBid"),
+    );
+    const oppSide = tie.indexOf(".update({ bid_id: o.bidId, updated_by_name: nameOf(p) })");
+    expect(oppSide).toBeGreaterThan(-1);
+    expect(
+      tie.indexOf(
+        'await admin .from("bids") .update({ opportunity_id: o.opportunityId }) .eq("id", o.bidId);',
+      ),
+    ).toBeGreaterThan(oppSide);
     const bids = src("src/lib/bids.functions.ts");
     // Nov 30, 2026: the same two calls, at the same moments. Their answer is now kept
     // (`synced =`), because a bid marked Won or Lost leaves a Roof Care request's opportunity
@@ -831,9 +843,10 @@ describe("the migration, 20261012100000_bid_drives_opportunity.sql", () => {
       'await ctx.supabase.rpc("sync_opportunity_from_bid", { p_bid: bidId });',
     );
     expect(opps).toContain("await syncOppFollowup(row, out.from ?? null, ctx, nameOf(p));");
-    // linkBid writes the bid side.
+    // linkBid writes the bid side. Dec 2, 2026: through tieOpportunityToBid, where the write
+    // now lives (the same words, the ids handed in).
     expect(opps).toContain(
-      'await admin .from("bids") .update({ opportunity_id: data.opportunityId }) .eq("id", data.bidId);',
+      'await admin .from("bids") .update({ opportunity_id: o.opportunityId }) .eq("id", o.bidId);',
     );
   });
 });

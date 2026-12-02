@@ -56,6 +56,7 @@ import type { z } from "zod";
 import { AccountPicker, QuickAddCustomerDialog } from "@/components/crm/account-picker";
 import { SiteSelect } from "@/components/crm/site-select";
 import { DocumentsPanel } from "@/components/documents/documents-panel";
+import { useMarkOthersUnused } from "@/components/bid-siblings-offer";
 import { LostReasonDialog } from "@/components/lost-reason-dialog";
 import { SAVE_BAR_ACTIONS, SaveBar } from "@/components/save-bar";
 import { BidInvoicesCard } from "@/components/trade/bid-invoices-card";
@@ -679,6 +680,9 @@ function BidForm(props: { bid: TradeBid | null; start: Draft }) {
     save.mutate();
   };
 
+  // A bid marked Won: the project's other trade bids are offered as Unused (owner, Dec 2,
+  // 2026: "go on 5 but show the bids that will be marked unused.").
+  const others = useMarkOthersUnused();
   // The status saves the moment it is changed (as on the Trade Bids list), never through Save.
   const statusSave = useMutation({
     mutationFn: (v: { status: BidStatus; reason: string | null }) =>
@@ -695,6 +699,7 @@ function BidForm(props: { bid: TradeBid | null; start: Draft }) {
       setLostReason(reason);
       toast.success(`Status saved: ${STATUS_LABELS[v.status]}`);
       sayOpportunityKept(row);
+      if (v.status === "won") others.offer(row.id);
       if (bid)
         qc.setQueryData<TradeBid>(["trade-bid", bid.id], (old) =>
           old ? { ...old, status: v.status, lost_reason: reason } : old,
@@ -1110,6 +1115,7 @@ function BidForm(props: { bid: TradeBid | null; start: Draft }) {
           onOpenChange={setDocumentsOpen}
         />
       )}
+      {others.dialog}
       {askLost && (
         <LostReasonDialog
           open
