@@ -1,6 +1,7 @@
 import { Toaster as Sonner } from "sonner";
 
 import { useTheme } from "@/lib/theme-store";
+import { TOAST_TAKES_PRESSES } from "@/lib/toast-over-window";
 
 type ToasterProps = React.ComponentProps<typeof Sonner>;
 
@@ -14,7 +15,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
       toastOptions={{
         classNames: {
           toast:
-            "group toast group-[.toaster]:bg-popover group-[.toaster]:text-popover-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
+            // Over an open window too (Dec 2, 2026: lib/toast-over-window.ts).
+            TOAST_TAKES_PRESSES +
+            " group toast group-[.toaster]:bg-popover group-[.toaster]:text-popover-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
           description: "group-[.toast]:text-muted-foreground",
           actionButton: "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",
           cancelButton: "group-[.toast]:bg-muted group-[.toast]:text-muted-foreground",
