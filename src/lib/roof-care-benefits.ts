@@ -194,9 +194,15 @@ export function signUpMissing(a: {
   agreed: boolean;
   /** The typed size is far under the map's: "blocked" for someone who cannot confirm it. */
   size?: "ok" | "tick" | "blocked";
+  /**
+   * Dec 2, 2026: the roof gets a custom quote and this person may type the quoted price. What
+   * is then missing is that price, not the roof size.
+   */
+  quote?: boolean;
 }): string[] {
   const out: string[] = [];
-  if (!a.priced) out.push("the roof size, then Show my price");
+  if (!a.priced)
+    out.push(a.quote ? "the quoted price for the year" : "the roof size, then Show my price");
   else if (a.stale) out.push("Show my price again: the roof size changed");
   if (a.size === "blocked") out.push("a roof size that matches the map, or a manager to sign it");
   else if (a.size === "tick") out.push("the tick that the typed roof size is right");

@@ -637,7 +637,10 @@ describe("signing a customer up", () => {
     expect(seen[0]!["p_estimated"]).toBe(true);
     const card = flat(read("src/components/roof-care/plan-card.tsx"));
     // (Nov 19: the form says the price is an estimate, and nothing of the drive.)
-    expect(card).toContain('{offer?.estimate === "just-now" && (');
+    // Dec 2, 2026 (owner: "10. go"): this was '{offer?.estimate === "just-now" && ('. The line
+    // is still said of every price worked from the drive; it is not said of a roof that gets
+    // a custom quote, whose price a manager types (roof-care-quoted-dec02.test.ts).
+    expect(card).toContain('{!customQuote && offer?.estimate === "just-now" && (');
     expect(card).toContain("{PRICE_ESTIMATE_JUST_NOW}");
   });
 

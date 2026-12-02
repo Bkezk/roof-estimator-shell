@@ -86,6 +86,13 @@ import {
   priceToldDone,
   priceToldNote,
 } from "@/lib/roof-care-price-told";
+import {
+  customQuoteLine,
+  QUOTED_LABEL,
+  quotedOffers,
+  quotedPriceWords,
+  readQuotedBox,
+} from "@/lib/roof-care-quoted";
 import { PlanPayLinkBox } from "@/components/roof-care/pay-link";
 import { MeasureRoofDialog } from "@/components/roof-care/measure-roof";
 import {
@@ -321,6 +328,24 @@ const STALE_MS = 60_000;
  * server is handed the id and checks the ticket itself (startPlanCheckout, `job_id`).
  */
 const OnTicket = createContext<string | null>(null);
+/**
+ * Opened from the workflow's own Care Plan button (Dec 2, 2026; owner: "6. go"): the card page
+ * then comes back to the workflow, where the person was, and not to the ticket page. The server
+ * builds the address from the ticket it checked; this only says which of that ticket's two.
+ */
+const InWorkflow = createContext(false);
+/**
+ * The plan's card page, asked for as before; on a ticket the server is also told when the ask
+ * comes from the workflow (Dec 2, 2026), so the card page comes back there.
+ */
+function usePlanCheckout() {
+  const fn = useServerFn(startPlanCheckout);
+  const inWorkflow = useContext(InWorkflow);
+  return (a: { data: { plan_id: string; job_id?: string } }) =>
+    fn({
+      data: { ...a.data, ...(a.data.job_id && inWorkflow ? { workflow: true } : {}) },
+    });
+}
 
 /** A whole number out of a box; null for a blank or anything that is not one. */
 function wholeNumber(text: string): number | null {
@@ -760,17 +785,19 @@ export function RoofCareButtons({
       </Button>
       {/* On a ticket (Nov 24): the plan and the sign-up know it, for the card page. */}
       <OnTicket.Provider value={jobId ?? null}>
-        {open === "plan" &&
-          (active || waiting || lapsed ? (
-            <PlanDialog siteId={siteId} visitId={visitId ?? null} onClose={() => setOpen(null)} />
-          ) : (
-            <SignUpDialog
-              siteId={siteId}
-              today={today}
-              prefill={careRequest ? (prefill.data ?? null) : null}
-              onClose={() => setOpen(null)}
-            />
-          ))}
+        <InWorkflow.Provider value={big}>
+          {open === "plan" &&
+            (active || waiting || lapsed ? (
+              <PlanDialog siteId={siteId} visitId={visitId ?? null} onClose={() => setOpen(null)} />
+            ) : (
+              <SignUpDialog
+                siteId={siteId}
+                today={today}
+                prefill={careRequest ? (prefill.data ?? null) : null}
+                onClose={() => setOpen(null)}
+              />
+            ))}
+        </InWorkflow.Provider>
       </OnTicket.Provider>
       {open === "service" && <ServiceRequestDialog siteId={siteId} onClose={() => setOpen(null)} />}
       {/* Was the plan offered on this ticket? Only where there is one to offer. */}
@@ -984,6 +1011,8 @@ export function RoofCareCard({
         : ""}
       {/* Nov 30: the price the public page showed, when it was not the plan's own. */}
       {pagePriceWords(active) ? ` ${pagePriceWords(active)}` : ""}
+      {/* Dec 2, 2026: signed at a quoted price, and by whom (roof-care-quoted.ts). */}
+      {quotedPriceWords(active) ? ` ${quotedPriceWords(active)}` : ""}
     </p>
   ) : null;
   // What still needs somebody stays in sight; what is settled goes under Plan details.
@@ -2587,7 +2616,7 @@ function AwaitingPayment({
   const decided = renewalDecisionWords(plan);
   // Paying by card online, when it is set up: the page to hand or send to the customer.
   const cardOnline = useCheckoutReady(plan.pay_method === "card");
-  const checkoutFn = useServerFn(startPlanCheckout);
+  const checkoutFn = usePlanCheckout();
   // On a ticket the technician can measure the roof, so the card page opens there though the
   // size is not confirmed. Anywhere else no payment is asked for until it is (owner, Nov 24).
   const ticketId = useContext(OnTicket);
@@ -2738,6 +2767,7 @@ function AwaitingPayment({
           Signed {longDay(plan.signed_on)} by {plan.agreed_by}
           {plan.sold_by_name ? `, signed up by ${plan.sold_by_name}` : ""}. {AWAITING_PAYMENT_NOTE}
           {pagePriceWords(plan) ? ` ${pagePriceWords(plan)}` : ""}
+          {quotedPriceWords(plan) ? ` ${quotedPriceWords(plan)}` : ""}
         </p>
       )}
       {office && decided && (
@@ -3156,7 +3186,7 @@ function SignUpDialog({
   } | null>(null);
   // Card (owner, Nov 19): once online payment is set up, signing goes on to the card payment
   // page. Until then the office takes the card.
-  const checkoutFn = useServerFn(startPlanCheckout);
+  const checkoutFn = usePlanCheckout();
   const cardOnline = useCheckoutReady(payMethod === "card");
   // What the map shows at the address, offered beside the box. The box itself stays blank.
   const mapFn = useServerFn(roofCareMapSize);
@@ -3171,6 +3201,8 @@ function SignUpDialog({
   // a manager or an admin ticks that it is right.
   const [sizeOk, setSizeOk] = useState(false);
   const manager = managesTickets(profile);
+  // The quoted price box (Dec 2, 2026). It starts blank, as every number box does.
+  const [quotedText, setQuotedText] = useState("");
   // Two presses in the same instant are one sign-up (Nov 20).
   const press = useRef(onePressAtATime()).current;
   const price = useMutation({
@@ -3179,6 +3211,7 @@ function SignUpDialog({
       setOffer(o);
       setPricedFor(n);
       setSizeOk(false);
+      setQuotedText("");
     },
   });
   const dayCount = wholeNumber(days);
@@ -3186,8 +3219,20 @@ function SignUpDialog({
   // Pushed so far that the second inspection would fall after the plan ends (Nov 20).
   const daysTooFar = firstDaysProblem(today, first, dayCount);
   const answer = offer?.price ?? null;
-  const plans = answer?.ready && !answer.custom_quote ? answer.plans : [];
   const stale = pricedFor !== size;
+  // A roof the price list has no price for (owner, Dec 2, 2026: "10. go"): a manager or an
+  // admin types the quoted price, the three plans then show it, and the rest of the sign-up
+  // carries on as for any plan. Everyone else reads who signs it, and has no box. The rule and
+  // the words are roof-care-quoted.ts; the server and the database ask the same again.
+  const customQuote = !!answer?.ready && answer.custom_quote;
+  const quotedBox = readQuotedBox(quotedText);
+  const quoted = customQuote && manager && !stale ? quotedBox.price : null;
+  const plans =
+    answer?.ready && !answer.custom_quote
+      ? answer.plans
+      : quoted != null
+        ? quotedOffers(quoted)
+        : [];
   const emailBad = email.trim() !== "" && !looksLikeEmail(email.trim());
   const mapSqft = offer?.map_sqft ?? null;
   const sizeCheck =
@@ -3196,6 +3241,7 @@ function SignUpDialog({
     sizeCheck !== "smaller" ? "ok" : !manager ? "blocked" : sizeOk ? "ok" : "tick";
   const missing = signUpMissing({
     priced: plans.length > 0,
+    quote: customQuote && manager && !stale,
     stale,
     plan: !!plan && plans.some((o) => o.plan === plan),
     first: !!first,
@@ -3235,6 +3281,8 @@ function SignUpDialog({
         terms_agreed: true as const,
         // The price on the screen: the plan is saved at it or not at all (Nov 19).
         shown_price: plans.find((o) => o.plan === plan)!.price,
+        // Dec 2, 2026: a manager's quoted price for a roof the price list has none for.
+        ...(quoted != null ? { quoted_price: quoted } : {}),
         ...(sizeCheck === "smaller" && manager && sizeOk ? { size_ok: true } : {}),
         // Dec 1, 2026: the ticket this window was opened on is not one of the person's "other
         // jobs" for the same day inspection. The server checks it against the property.
@@ -3443,12 +3491,12 @@ function SignUpDialog({
               </p>
             )}
             {/* The price is one number here (owner, Nov 19): nothing of the drive or what it adds. */}
-            {offer?.estimate === "just-now" && (
+            {!customQuote && offer?.estimate === "just-now" && (
               <p className="text-amber-700 dark:text-amber-400" data-sign-line="estimate-just-now">
                 {PRICE_ESTIMATE_JUST_NOW}
               </p>
             )}
-            {offer?.estimate === "rough" && (
+            {!customQuote && offer?.estimate === "rough" && (
               <p className="text-amber-700 dark:text-amber-400" data-sign-line="rough">
                 {PRICE_ESTIMATE_ROUGH}
               </p>
@@ -3458,11 +3506,33 @@ function SignUpDialog({
                 The Roof Care plan prices are not set up yet. Ask an admin.
               </p>
             )}
+            {/* Dec 2, 2026 (owner: "10. go"): this line ended "Call the office." and the
+                sign-up stopped there. A manager or an admin now has the box under it, and
+                everyone else reads who signs it. */}
             {answer?.ready && answer.custom_quote && (
-              <p className="text-destructive" data-sign-line="custom">
-                A roof over {answer.over_sqft.toLocaleString("en-US")} sq ft gets a custom quote.
-                Call the office.
-              </p>
+              <div className="space-y-2" data-sign-line="custom">
+                <p className={manager ? "font-medium" : "text-destructive"}>
+                  {customQuoteLine(answer.over_sqft, manager)}
+                </p>
+                {manager && !stale && (
+                  <div className="space-y-1">
+                    <Label htmlFor="rc-quoted">{QUOTED_LABEL}</Label>
+                    <Input
+                      id="rc-quoted"
+                      inputMode="numeric"
+                      className="h-10 w-40"
+                      value={quotedText}
+                      onChange={(e) => setQuotedText(e.target.value)}
+                      data-quoted-price
+                    />
+                    {quotedBox.problem && (
+                      <p className="text-destructive" data-sign-line="quoted-bad">
+                        {quotedBox.problem}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
             {/* The typed size is far under what the map shows (Nov 20). */}
             {sizeCheck === "smaller" && mapSqft != null && size != null && (

@@ -6,7 +6,15 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware.hardened";
+import { isFieldOnly } from "@/lib/access";
 import type { Client } from "@/lib/notify.server";
+import {
+  CARD_RETURN_NOT_YOURS,
+  cardPlanState,
+  cardReturnPath,
+  type CardPlanState,
+  type CardReturn,
+} from "@/lib/roof-care-card-return";
 import {
   BANK_PENDING_OFFICE,
   bankPendingNow,
@@ -58,6 +66,10 @@ export const startPlanCheckout = createServerFn({ method: "POST" })
         // so the card page opens though the roof size is not confirmed yet. Nov 26: the ticket
         // itself is named and checked here. The browser's own word for it is no longer taken.
         job_id: z.string().uuid().optional(),
+        // Dec 2, 2026: the card page was opened from the workflow's own Care Plan button, so
+        // the person comes back to the workflow and not to the ticket page. A yes or no that
+        // only picks between the two addresses of the ticket the server checked.
+        workflow: z.boolean().optional(),
       })
       .parse(d),
   )
@@ -108,7 +120,19 @@ export const startPlanCheckout = createServerFn({ method: "POST" })
       admin.from("crm_sites").select("name").eq("id", plan.site_id).maybeSingle(),
     ]);
     if (cents == null) return { url: null, reason: CHECKOUT_NOTHING_OWED };
-    const back = `${base}/properties/${plan.site_id}`;
+    // Where the card page comes back to. Dec 2, 2026 (owner: "6. go"): opened from a ticket, it
+    // comes back to that ticket, with a marker that says whether it was paid or left
+    // (roof-care-card-return.ts). It used to come back to the property's page either way, which
+    // a technician-only login may not open, so the technician was quietly sent to My tickets.
+    // `onSite` is the ticket this server checked with the person's own sign-in, and the plan is
+    // the one read above: nothing of the address is text the browser sent. Opened from
+    // anywhere else, both come back to the property as before.
+    const back = planCardBack(base, {
+      plan_id: plan.id,
+      site_id: plan.site_id,
+      job_id: onSite && data.job_id ? data.job_id : null,
+      workflow: data.workflow === true || isFieldOnly(me),
+    });
     // Nov 26: made through the one door that keeps the page on its plan, so it can be closed.
     const made = await openPlanCardPage(admin, {
       plan_id: plan.id,
@@ -117,8 +141,69 @@ export const startPlanCheckout = createServerFn({ method: "POST" })
       site_name: site?.name ?? "",
       cents,
       email: plan.customer_email ?? null,
-      success_url: back,
-      cancel_url: back,
+      success_url: back.success_url,
+      cancel_url: back.cancel_url,
     });
     return { url: made.url, reason: null };
+  });
+
+/**
+ * The two addresses a plan's card page comes back to (Dec 2, 2026). With a ticket: that ticket,
+ * marked paid or left. With none: the property's page for both, as it always was.
+ */
+export function planCardBack(
+  base: string,
+  a: { plan_id: string; site_id: string; job_id: string | null; workflow: boolean },
+): { success_url: string; cancel_url: string } {
+  const root = base.replace(/\/+$/, "");
+  if (!a.job_id) {
+    const property = `${root}/properties/${a.site_id}`;
+    return { success_url: property, cancel_url: property };
+  }
+  const to = (card: CardReturn) =>
+    `${root}${cardReturnPath({ job_id: a.job_id!, plan_id: a.plan_id, card, workflow: a.workflow })}`;
+  return { success_url: to("paid"), cancel_url: to("back") };
+}
+
+/**
+ * Back on the ticket from the card page (Dec 2, 2026; owner: "6. go"): where the plan stands,
+ * so the ticket's one line is true. "Payment received" is said only of a plan that has started.
+ *
+ * The ticket is read with the person's own sign-in (a technician reads only their own), and the
+ * plan has to be at that ticket's property. Then the plan is read with the server's key, as the
+ * card page's own door does: a technician does not read the plans table.
+ */
+export const planCardReturn = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) =>
+    z.object({ job_id: z.string().uuid(), plan_id: z.string().uuid() }).parse(d),
+  )
+  .handler(async ({ data, context }): Promise<{ state: CardPlanState }> => {
+    const { planCardState } = await import("@/lib/roof-care-checkout.server");
+    const { serverClient } = await import("@/lib/notify.server");
+    const { data: job, error: jErr } = await context.supabase
+      .from("service_jobs")
+      .select("id, site_id")
+      .eq("id", data.job_id)
+      .maybeSingle();
+    if (jErr) throw new Error(jErr.message);
+    if (!job?.site_id) throw new Error(CARD_RETURN_NOT_YOURS);
+    const admin = await serverClient(context.supabase);
+    const { data: plan, error } = await admin
+      .from("roof_care_plans")
+      .select("id, site_id, status")
+      .eq("id", data.plan_id)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!plan || plan.site_id !== job.site_id) throw new Error(CARD_RETURN_NOT_YOURS);
+    let bank = false;
+    if (plan.status === "awaiting_payment") {
+      try {
+        bank = bankPendingNow((await planCardState(admin, plan.id)).bank_pending?.at);
+      } catch (e) {
+        // Said as waiting: the line then says "not confirmed yet", which is true either way.
+        console.error("Card return: the bank payment could not be read —", e);
+      }
+    }
+    return { state: cardPlanState(plan.status, bank) };
   });

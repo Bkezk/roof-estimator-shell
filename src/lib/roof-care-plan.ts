@@ -9,6 +9,7 @@ import { canAccess, isFieldOnly, type AccessLike } from "@/lib/access";
 import { daysBetween, longDay } from "@/lib/followup-rules";
 import { PLAN_KEYS, PLAN_NAMES, type PlanKey } from "@/lib/roof-care-price";
 import type { PriceNotTold } from "@/lib/roof-care-price-told";
+import { SIZE_QUOTED, type PlanQuoted } from "@/lib/roof-care-quoted";
 import { plusDays } from "@/lib/working-days";
 
 // "carried": an inspection owed from last plan year, brought into the renewal for 60 days.
@@ -277,6 +278,12 @@ export interface RoofCarePlan {
    * not see invoices.
    */
   page_price?: PlanPagePrice | null;
+  /**
+   * Dec 2, 2026: the plan was signed at a quoted price, not from the price list
+   * (roof-care-quoted.ts): the price and who quoted it. Null for every other plan, and for a
+   * reader who is not given it.
+   */
+  quoted?: PlanQuoted | null;
   card_paid?: {
     on: string;
     amount: number | null;
@@ -1960,9 +1967,12 @@ export const SIZE_CORRECT_RENEWAL_CREDIT =
   "This plan year was renewed with money taken off for an inspection we did not do, so its roof size is not corrected here. Correct the size on next year's plan once its renewal is paid, or ask an admin if it cannot wait.";
 /** Why the window cannot correct this plan's size, or null when it can. */
 export function sizeCorrectHeld(
-  plan: Pick<RoofCarePlan, "id" | "status" | "renewal_credit">,
+  plan: Pick<RoofCarePlan, "id" | "status" | "renewal_credit" | "quoted">,
   plans: readonly Pick<RoofCarePlan, "status" | "renewed_from">[],
 ): string | null {
+  // Dec 2, 2026: a plan signed at a quoted price is never re-priced from the price list, whether
+  // it waits for its payment or is in force. The server refuses the same (roof-care-quoted.ts).
+  if (plan.quoted) return SIZE_QUOTED;
   if (plan.status !== "active") return null;
   if (plans.some((p) => p.status === "awaiting_payment" && p.renewed_from === plan.id))
     return SIZE_CORRECT_RENEWAL_WAITS;
