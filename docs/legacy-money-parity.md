@@ -3134,7 +3134,10 @@ on the admin screens:
   roll widths 30/60/120 with labor multipliers 2.6 / 1.3 / 1.0, the mechanical width bands
   2.8 / 1.4 / 0.95, the seven fastener-spacing multipliers, the 14-row pull-test → spacing
   table (`mech_fastener_lookup` rs 6 = rs 3 cloned), the adhered "Roll Good" ×1 sheet multiplier,
-  the parapet wall-tab rule and the row-style membrane screw count.
+  the parapet wall-tab rule and the row-style membrane screw count. Dec 2, 2026: the wall-tab
+  rule no longer: a Duro-Tech wall counts its wall-tab fasteners as a Duro-Last wall does
+  (owner: "Duro tech should mirror durolast for those fasteners counts"; `wallTabsAsDuroLast`
+  in `src/lib/engine/accessories.ts`). Non-DL TPO and EPDM keep the Duro-Tuff rule.
 
 **Model.** Mechanical: `base × deck × roll-width × fastener-spacing × complexity × thickness /
 2,500` — the legacy formula's fixed "10 Hrs" is now a per-combo `base_hours_per_2500`

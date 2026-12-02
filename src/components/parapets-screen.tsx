@@ -29,6 +29,7 @@ import {
   parapetEdgeFasteners,
   parapetEdgeFastenersCount,
   parapetRemainingHeightIn,
+  wallTabsAsDuroLast,
 } from "@/lib/engine/accessories";
 import { TERMINATION_OPTIONS } from "@/lib/engine/edges";
 import {
@@ -537,9 +538,9 @@ export function ParapetsScreen(p: ParapetsScreenProps) {
                     : " (older wall — picked band)"}
               </span>
               <span>Height after tabs: {n2(remainIn)}&quot;</span>
-              {ps.roofSystem === "Duro-Last" && (w.verticalInches ?? 0) <= 30 ? (
+              {wallTabsAsDuroLast(ps.roofSystem) && (w.verticalInches ?? 0) <= 30 ? (
                 <span className="text-muted-foreground">
-                  No wall tabs (Duro-Last needs Vertical over 30&quot;) — 0 tab fasteners
+                  No wall tabs ({ps.roofSystem} needs Vertical over 30&quot;) — 0 tab fasteners
                 </span>
               ) : null}
               <span>Style: {parapetStyleName(w)}</span>

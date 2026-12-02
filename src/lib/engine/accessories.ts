@@ -590,6 +590,14 @@ export function parapetRemainingHeightIn(
   return Math.max(0, vertical - tabs);
 }
 
+/**
+ * The roof systems whose walls count wall-tab fasteners by the Duro-Last rule: Duro-Last itself,
+ * and Duro-Tech TPO (owner, Dec 2, 2026: "Duro tech should mirror durolast for those fasteners
+ * counts"). The Parapets screen's "no wall tabs at 30 inches or less" line asks the same.
+ */
+export const wallTabsAsDuroLast = (roofSystem: string): boolean =>
+  roofSystem === "Duro-Last" || roofSystem === "Duro-Tech TPO";
+
 /** One wall's legacy `Parapet.EdgeFasteners` (docs §8.5) for the given system / attachment. */
 export function parapetEdgeFasteners(
   p: ParapetInput,
@@ -618,7 +626,10 @@ export function parapetEdgeFasteners(
     const vertical = p.verticalInches ?? girth;
     const cant = p.cantInches ?? 0;
     const hasCant = parapetEffectiveCanted(p);
-    if (roofSystem === "Duro-Last") {
+    // Duro-Tech TPO counts its wall tabs as Duro-Last does (owner, Dec 2, 2026: "Duro tech should
+    // mirror durolast for those fasteners counts"). Until then it borrowed the Duro-Tuff rule
+    // below (a row every 24" of girth), which asked a Duro-Tech bid for 964 more on one job.
+    if (wallTabsAsDuroLast(roofSystem)) {
       if (vertical <= 30) return 0; // durolast: vert ≤ 30 → 0
       const v6 = round6Inch(vertical);
       const c = hasCant ? 1 : 0;
@@ -631,11 +642,11 @@ export function parapetEdgeFasteners(
       }
     } else if (
       roofSystem === "Duro-Tuff" ||
-      roofSystem === "Duro-Tech TPO" ||
       roofSystem === "Non-DL TPO" ||
       roofSystem === "EPDM Rubber"
     ) {
-      // The web-only systems (§22.34 / §22.35) borrow the Duro-Tuff wall-tab rule — flagged.
+      // Non-DL TPO and EPDM (§22.35) borrow the Duro-Tuff wall-tab rule — flagged. Duro-Tech
+      // (§22.34) did too until Dec 2, 2026; it counts as Duro-Last now (above).
       total +=
         attachment === "mechanical"
           ? bankersRound((Math.ceil(adjHeight / 24) * adjLen) / in2Ft(15), 0)
