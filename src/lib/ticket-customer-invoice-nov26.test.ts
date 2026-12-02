@@ -232,8 +232,11 @@ describe("the rule", () => {
     expect(invoiceStopsCustomerChange(change, [{ label: "6100", status: "final" }])).toBe(
       "This ticket has an invoice that is already final (invoice 6100). Make the invoice void first, then change the customer.",
     );
+    // Rewritten Dec 2, 2026 (owner: "20. go"): a paid invoice has no Void button, so "Make
+    // the invoice void first" sent people looking for one. The way out is said as the delete
+    // rule says it: the payment comes off first (two-sentences-dec02.test.ts has the rest).
     expect(invoiceStopsCustomerChange(change, [{ label: "6100", status: "paid" }])).toBe(
-      "This ticket has an invoice that is already paid (invoice 6100). Make the invoice void first, then change the customer.",
+      "This ticket has an invoice that is already paid (invoice 6100). Take the payment off (Edit payment, amount 0), void the invoice, then change the customer.",
     );
     expect(
       invoiceStopsCustomerChange(change, [
@@ -242,7 +245,7 @@ describe("the rule", () => {
         { label: "6100.3", status: "draft" },
       ]),
     ).toBe(
-      "This ticket has invoices that are already final (invoice 6100 and 6100.2). Make them void first, then change the customer.",
+      "This ticket has invoices that are already final (invoice 6100 and 6100.2). Where one has a payment, take it off first (Edit payment, amount 0). Void them, then change the customer.",
     );
   });
   it("a draft, a void invoice or a change of property alone stops nothing", () => {
@@ -357,9 +360,10 @@ describe("the audit's run: ticket 6100, exempt customer A, draft invoice 6100 at
   });
 
   it("the invoice is Paid: refused the same way", async () => {
+    // Rewritten Dec 2, 2026 (owner: "20. go"): the refusal says how a paid invoice is undone.
     const env = world(job(), [invoice({ status: "paid" })]);
     await expect(save(env, { account_id: B, site_id: B_SITE })).rejects.toThrow(
-      "This ticket has an invoice that is already paid (invoice 6100). Make the invoice void first, then change the customer.",
+      "This ticket has an invoice that is already paid (invoice 6100). Take the payment off (Edit payment, amount 0), void the invoice, then change the customer.",
     );
     expect(env.writes).toEqual([]);
   });

@@ -18,7 +18,9 @@
  * invoice card with **Make the invoice** comes only once the ticket is Authorized. Two steps,
  * two buttons, kept apart on purpose (owner, Oct 9: authorizing and invoicing are done by
  * different people — never one combined button). On the ticket page the Done card leads the
- * right column (service-page.tsx).
+ * right column (service-page.tsx). A Done ticket that still has an invoice (it was moved back
+ * from Authorized or Invoiced) shows both: Needs authorization, then its Invoice card (owner,
+ * Dec 2, 2026; lib/ticket-invoice-cards.ts).
  *
  * Admins, managers and sales / project managers (`seesInvoices`; owner, Oct 1); everyone else
  * — technicians above all — never sees it (RLS invoices_office), so the card renders nothing
@@ -37,11 +39,12 @@ import {
   CARE_PLAN_AUTHORIZE_NOTE,
   CARE_PLAN_BILL_LABEL,
   INSPECTION_BILL_LABEL,
-  INVOICE_STAGES,
   authorizedAnyway,
   carePlanAuthorizedToast,
   endsAtAuthorized,
 } from "@/lib/ticket-stage";
+import { invoiceCardsFor } from "@/lib/ticket-invoice-cards";
+import { isDeletedTicket } from "@/lib/ticket-deleted";
 import { setServiceStage } from "@/lib/service.functions";
 import { invoiceLabel, remainingInvoiceAfterVoid } from "@/lib/invoice-numbering";
 import {
@@ -82,6 +85,9 @@ export function InvoiceBlock({ job }: { job: ServiceJobWithTech }) {
   const { profile } = useAuth();
   // Invoices are a manager's and sales' / PMs' (owner, Oct 1): nobody else sees the card.
   if (!profile || !seesInvoices(profile)) return null;
+  // A deleted ticket is not authorized or invoiced (owner, Dec 2, 2026: "16. go"; the server
+  // refuses both, lib/ticket-deleted.ts): its page shows no invoice card until it is restored.
+  if (isDeletedTicket(job)) return null;
   // M9 (owner, Oct 5): a Done ticket is reviewed (Authorized) before it is invoiced. An
   // inspection ends at that sign-off (owner, Nov 3: "the authorized step just so the owner can
   // see it was completed and signed off on it"): the card asks for it, and nothing is invoiced.
@@ -89,10 +95,25 @@ export function InvoiceBlock({ job }: { job: ServiceJobWithTech }) {
   // rarely"): once it is authorized, a manager can press "Invoice this inspection"; with an
   // invoice it is billed like any ticket (ticket-stage.ts endsAtAuthorized).
   const signOff = endsAtAuthorized(job.service_type, !!job.invoice_id);
-  if (job.stage === "done" && !job.invoice_id) return <AuthorizeCard job={job} signOff={signOff} />;
-  if (signOff) return job.stage === "authorized" ? <BillInspectionCard job={job} /> : null;
-  if (!INVOICE_STAGES.includes(job.stage) && !job.invoice_id) return null;
-  return <InvoiceCard job={job} />;
+  // Which cards (lib/ticket-invoice-cards.ts). Owner, Dec 2, 2026 ("7. go"): a ticket moved back
+  // to Done that still has its invoice showed the Invoice card alone, whose buttons all answer
+  // "Authorize the ticket first", and nothing on the page authorized it. A Done ticket now
+  // always shows Needs authorization, with the Invoice card under it when it has an invoice.
+  const cards = invoiceCardsFor(job);
+  if (cards.length === 0) return null;
+  return (
+    <>
+      {cards.map((card) =>
+        card === "authorize" ? (
+          <AuthorizeCard key={card} job={job} signOff={signOff} />
+        ) : card === "bill-inspection" ? (
+          <BillInspectionCard key={card} job={job} />
+        ) : (
+          <InvoiceCard key={card} job={job} />
+        ),
+      )}
+    </>
+  );
 }
 
 /**
@@ -207,6 +228,7 @@ function AuthorizeCard({ job, signOff }: { job: ServiceJobWithTech; signOff: boo
     <section
       className={`space-y-3 rounded-lg border p-4 ${SECTION_TONES["invoice"]!.edge}`}
       aria-label="Invoice"
+      data-invoice-card="authorize"
     >
       <h2 className="flex items-center gap-2 font-semibold">
         <ShieldCheck className="h-4 w-4" /> Needs authorization
@@ -333,6 +355,7 @@ function InvoiceCard({ job }: { job: ServiceJobWithTech }) {
     <section
       className={`space-y-3 rounded-lg border p-4 ${SECTION_TONES["invoice"]!.edge}`}
       aria-label="Invoice"
+      data-invoice-card="invoice"
     >
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="flex items-center gap-2 font-semibold">

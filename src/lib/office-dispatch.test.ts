@@ -346,7 +346,10 @@ describe("every gate switched to dispatchesTickets; every money gate kept", () =
     );
     expect(page).toContain("onDelete={manager ? () => setToDelete(j) : undefined}");
     // Oct 27: the header's Delete is an icon button (ticket-header-actions.tsx), still the manager's.
-    expect(page).toMatch(/onDelete=\{manager \? \(\) => setConfirmDelete\(true\) : null\}/);
+    // Dec 2, 2026 (owner: "16. go"): a deleted ticket's page has no Delete; its banner has Restore.
+    expect(page).toMatch(
+      /onDelete=\{manager && !deleted \? \(\) => setConfirmDelete\(true\) : null\}/,
+    );
     expect(read("src/components/service/ticket-header-actions.tsx")).toMatch(
       /aria-label="Delete ticket"/,
     );

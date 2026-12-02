@@ -195,8 +195,9 @@ describe("every path reaches it once", () => {
     // Nov 20: and what a Roof Care plan inspection may not change (care-plan-guards.ts).
     // Nov 25: and the customer's name, for the message when a save would take the customer off
     // (ticket-form.ts customerTakenOffProblem).
+    // Dec 2, 2026 (owner: "16. go"): and whether the ticket is deleted, which is refused.
     expect(save).toContain(
-      '"number, technician_id, stage, scheduled_date, service_type, invoice_id, notes_tech_visible, roof_care_visit_id, site_id, account_id, customer_name"',
+      '"number, technician_id, stage, scheduled_date, service_type, invoice_id, notes_tech_visible, roof_care_visit_id, site_id, account_id, customer_name, deleted_at"',
     );
     expect(save).toContain(
       "await syncTicketFollowup(saved, { id: context.userId, name: nameOf(p) }, sb, cur.stage, cur);",
@@ -205,7 +206,9 @@ describe("every path reaches it once", () => {
       svc.indexOf("export const assignServiceJob"),
       svc.indexOf("export const claimServiceJob"),
     );
-    expect(assign).toContain('.select("stage, scheduled_date, technician_id")');
+    // Dec 2, 2026 (owner: "12. go"): and the ticket's number, for the clock that is stopped
+    // when the ticket is taken from a technician (ticket-taken-off.server.ts).
+    expect(assign).toContain('.select("number, stage, scheduled_date, technician_id")');
     // Oct 20: its answer is kept (snooze_cleared for Work Overview's move toast).
     expect(assign).toMatch(
       /const synced = await syncTicketFollowup\(\s*row,\s*\{ id: context\.userId, name: nameOf\(p\) \},\s*sb,\s*cur\.stage,\s*cur,\s*\);/,

@@ -5,6 +5,7 @@
  * saveServiceJob, refuses with the same text). A customer with exactly one site gets it picked
  * automatically.
  */
+import { PAYMENT_OFF_THEN_VOID } from "@/lib/ticket-delete-rule";
 
 /** A ticket's description holds this many characters (saveServiceJob's schema). */
 export const TICKET_DESCRIPTION_MAX = 500;
@@ -83,6 +84,8 @@ export interface TicketInvoiceLike {
   /** The number people see ("6100", "6100.2"). */
   label: string;
   status: string;
+  /** A payment is on record (invoice-payment.ts hasPayment): a final one partly paid too. */
+  has_payment?: boolean | undefined;
 }
 
 /** What a save changes about whom the ticket is for and where. */
@@ -108,6 +111,11 @@ export function ticketCustomerChange(
 
 /** An invoice that is no longer a draft: it went out, so it is not rewritten. */
 const isIssued = (i: TicketInvoiceLike): boolean => i.status === "final" || i.status === "paid";
+/**
+ * An invoice with a payment on it has no Void button (owner, Dec 2, 2026: "20. go"): the
+ * payment comes off first. Until now a paid invoice was answered "Make the invoice void first".
+ */
+const holdsPayment = (i: TicketInvoiceLike): boolean => i.status === "paid" || !!i.has_payment;
 
 const listed = (labels: readonly string[]): string =>
   labels.length < 2
@@ -128,8 +136,16 @@ export function invoiceStopsCustomerChange(
   if (!issued.length) return null;
   const labels = issued.map((i) => i.label).filter(Boolean);
   const which = labels.length ? ` (invoice ${listed(labels)})` : "";
-  return issued.length === 1
-    ? `This ticket has an invoice that is already ${issued[0]!.status === "paid" ? "paid" : "final"}${which}. Make the invoice void first, then change the customer.`
+  // The way out of a paid invoice is the delete rule's own sentence (ticket-delete-rule.ts):
+  // the same words wherever a payment stands in the way.
+  if (issued.length === 1) {
+    const one = issued[0]!;
+    return holdsPayment(one)
+      ? `This ticket has an invoice that is already ${one.status === "paid" ? "paid" : "final, with a payment on it"}${which}. ${PAYMENT_OFF_THEN_VOID}, then change the customer.`
+      : `This ticket has an invoice that is already final${which}. Make the invoice void first, then change the customer.`;
+  }
+  return issued.some(holdsPayment)
+    ? `This ticket has invoices that are already final${which}. Where one has a payment, take it off first (Edit payment, amount 0). Void them, then change the customer.`
     : `This ticket has invoices that are already final${which}. Make them void first, then change the customer.`;
 }
 

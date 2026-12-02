@@ -351,7 +351,10 @@ describe("where it is enforced", () => {
     const at = stage.indexOf("if (completesTicket(prev.stage, data.stage)) {");
     expect(at).toBeGreaterThan(-1);
     expect(at).toBeLessThan(stage.indexOf("? await stopClocksForOffice("));
-    expect(stage).toContain('"stage, number, service_type, invoice_id, roof_care_visit_id"');
+    // Dec 2, 2026 (owner: "16. go"): and whether the ticket is deleted, which is refused.
+    expect(stage).toContain(
+      '"stage, number, service_type, invoice_id, roof_care_visit_id, deleted_at"',
+    );
   });
   it("the database refuses the move for everybody, in the same words", () => {
     const sql = read("supabase/migrations/20261120100000_roof_care_cleaning_required.sql");

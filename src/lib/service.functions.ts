@@ -19,7 +19,9 @@ import { z } from "zod";
 import { invoiceLabel } from "@/lib/invoice-numbering";
 import { ticketDeleteProblem } from "@/lib/ticket-delete-rule";
 import { shiftYmd } from "@/lib/tech-clock";
-import { stopClocksForOffice } from "@/lib/clock-close.server";
+import { stopClocksBecause, stopClocksForOffice } from "@/lib/clock-close.server";
+import { deletedTicketProblem } from "@/lib/ticket-deleted";
+import { CLOCK_STOPPED_DELETED, leadTakenOff, stopsOthersClocks } from "@/lib/ticket-taken-off";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware.hardened";
@@ -768,7 +770,7 @@ export const saveServiceJob = createServerFn({ method: "POST" })
       const { data: cur, error: cErr } = await sb
         .from("service_jobs")
         .select(
-          "number, technician_id, stage, scheduled_date, service_type, invoice_id, notes_tech_visible, roof_care_visit_id, site_id, account_id, customer_name",
+          "number, technician_id, stage, scheduled_date, service_type, invoice_id, notes_tech_visible, roof_care_visit_id, site_id, account_id, customer_name, deleted_at",
         )
         .eq("id", id)
         .maybeSingle();
@@ -776,6 +778,10 @@ export const saveServiceJob = createServerFn({ method: "POST" })
       // notices after the save — ticket-events.server.ts afterTicketDispatch.)
       if (cErr) throw new Error(cErr.message);
       if (!cur) throw new Error("Ticket not found");
+      // A deleted ticket is read, not changed (owner, Dec 2, 2026: "16. go"; ticket-deleted.ts):
+      // an old link opened one as an ordinary ticket and its form saved.
+      const deletedStop = deletedTicketProblem(cur);
+      if (deletedStop) throw new Error(deletedStop);
       // A technician edits only their own ticket (RLS says the same; this gives a clear message).
       if (!isOffice(p) && cur.technician_id !== context.userId)
         throw new Error(
@@ -869,6 +875,24 @@ export const saveServiceJob = createServerFn({ method: "POST" })
       });
       const hadCopy = cur.notes_tech_visible === false;
       await saveOfficeInstructions(sb, id, instructions, "before", by, hadCopy);
+      // A person this save takes off the ticket while his clock runs there (owner, Dec 2, 2026:
+      // "12. go"; ticket-taken-off.ts): the technician changed, or a crew member no longer
+      // named. His clock is stopped first, with the office's own routine, so his time is kept
+      // as an entry; he could not have closed it himself once he is off the ticket. And the
+      // ticket's field status said where the old lead was: it is cleared when the lead changes.
+      const leadOff = leadTakenOff(cur.technician_id, patch.technician_id);
+      if (leadOff || crew) {
+        const { stopClocksOfPeopleTakenOff } = await import("@/lib/ticket-taken-off.server");
+        await stopClocksOfPeopleTakenOff(
+          sb,
+          { id, number: cur.number, technician_id: cur.technician_id },
+          {
+            technician_id: patch.technician_id,
+            others: crew ? crew.others.map((o) => o.technician_id) : undefined,
+          },
+          { ...by, stopsOthers: stopsOthersClocks(p) },
+        );
+      }
       const { data: written, error } = await sb
         .from("service_jobs")
         .update(
@@ -877,6 +901,7 @@ export const saveServiceJob = createServerFn({ method: "POST" })
               ...(keepsCustomer ? withoutCustomer(patch) : patch),
               ...instructionsPatch(instructions),
               ...(scheduledNow ? { stage: "scheduled" } : {}),
+              ...(leadOff ? { field_status: null } : {}),
               // Only when the kept date is given back: the date is otherwise the form's, as before.
               ...(onBoard.scheduled_date !== dateAfter
                 ? { scheduled_date: onBoard.scheduled_date }
@@ -1107,11 +1132,15 @@ export const setServiceStage = createServerFn({ method: "POST" })
     // (Nov 4, bug 15 of the Nov 3 review).
     const { data: prev, error: prevErr } = await context.supabase
       .from("service_jobs")
-      .select("stage, number, service_type, invoice_id, roof_care_visit_id")
+      .select("stage, number, service_type, invoice_id, roof_care_visit_id, deleted_at")
       .eq("id", data.id)
       .maybeSingle();
     if (prevErr) throw new Error(prevErr.message);
     if (!prev) throw new Error("Ticket not found");
+    // A deleted ticket's stage does not move (owner, Dec 2, 2026: "16. go"; ticket-deleted.ts):
+    // not marked Done, not authorized, until it is restored.
+    const deletedStop = deletedTicketProblem(prev);
+    if (deletedStop) throw new Error(deletedStop);
     // A technician: Open / Scheduled / Done; Invoiced and Closed: a manager's (ticket-stage.ts;
     // the database trigger service_jobs_stage_rule says the same).
     const problem = stageProblem(p, data.stage, prev.stage);
@@ -1268,7 +1297,7 @@ export const assignServiceJob = createServerFn({ method: "POST" })
     const sb = context.supabase;
     const { data: cur, error: cErr } = await sb
       .from("service_jobs")
-      .select("stage, scheduled_date, technician_id")
+      .select("number, stage, scheduled_date, technician_id")
       .eq("id", data.id)
       .maybeSingle();
     if (cErr) throw new Error(cErr.message);
@@ -1316,6 +1345,22 @@ export const assignServiceJob = createServerFn({ method: "POST" })
       data,
     );
     const stage = assignedStage(cur.stage, data.technician_id, onBoard.scheduled_date);
+    // The ticket is taken from a technician whose clock runs on it (owner, Dec 2, 2026: "12.
+    // go"; ticket-taken-off.ts): the office drags it to someone else or to the rail while he is
+    // travelling there or on site. His clock stayed on a ticket he could no longer read, and
+    // his next Start travel or On site failed with "The time entry (…) was not written", the
+    // time lost. So his clock is stopped first, with the office's own routine, and the time is
+    // kept as an entry. The ticket's field status said where he was: it goes with him.
+    const leadOff = leadTakenOff(cur.technician_id, data.technician_id);
+    if (leadOff) {
+      const { stopClocksOfPeopleTakenOff } = await import("@/lib/ticket-taken-off.server");
+      await stopClocksOfPeopleTakenOff(
+        sb,
+        { id: data.id, number: cur.number, technician_id: cur.technician_id },
+        { technician_id: data.technician_id },
+        { id: context.userId, name: nameOf(p), stopsOthers: stopsOthersClocks(p) },
+      );
+    }
     let uq = sb
       .from("service_jobs")
       .update(
@@ -1325,6 +1370,7 @@ export const assignServiceJob = createServerFn({ method: "POST" })
             scheduled_date: onBoard.scheduled_date,
             stage,
             updated_by_name: nameOf(p),
+            ...(leadOff ? { field_status: null } : {}),
           },
           onBoard,
         ),
@@ -1469,6 +1515,16 @@ export const deleteServiceJob = createServerFn({ method: "POST" })
       (invs ?? []).map((i) => ({ ...i, label: invoiceLabel(i) })),
     );
     if (problem) throw new Error(problem);
+    // A clock still running on the ticket is stopped first, its time kept as an entry (owner,
+    // Dec 2, 2026: "16. go"): a deleted ticket takes no clock press (ticket-deleted.ts), so a
+    // technician would be left with a clock on a ticket he can do nothing with.
+    if (tk)
+      await stopClocksBecause(
+        context.supabase,
+        { id: data.id, number: tk.number },
+        { note: CLOCK_STOPPED_DELETED },
+        { id: context.userId, name: nameOf(p) },
+      );
     const { data: row, error } = await context.supabase
       .from("service_jobs")
       .update({ deleted_at: new Date().toISOString(), updated_by_name: nameOf(p) })
@@ -1476,15 +1532,19 @@ export const deleteServiceJob = createServerFn({ method: "POST" })
       .select("*")
       .maybeSingle();
     if (error) throw new Error(error.message);
-    if (row)
-      await syncTicketFollowup(
-        row,
-        { id: context.userId, name: nameOf(p) },
-        context.supabase,
-        row.stage,
-        undefined,
-        { deleted: true },
-      );
+    if (!row) return;
+    await syncTicketFollowup(
+      row,
+      { id: context.userId, name: nameOf(p) },
+      context.supabase,
+      row.stage,
+      undefined,
+      { deleted: true },
+    );
+    // The inspection this repair ticket was made from follows (owner, Dec 2, 2026: "17. go"):
+    // with no repair ticket left its "Outcome: Repair ticket" is cleared, so the inspection asks
+    // what happens next again, as it already did when its bid was deleted.
+    if (row.from_job_id) await inspectionFollows(context, row, true);
   });
 
 /**
@@ -1509,16 +1569,41 @@ export const restoreServiceJob = createServerFn({ method: "POST" })
       .select("*")
       .maybeSingle();
     if (error) throw new Error(error.message);
-    if (row)
-      await syncTicketFollowup(
-        row,
-        { id: context.userId, name: nameOf(p) },
-        context.supabase,
-        row.stage,
-        undefined,
-        { quiet: true },
-      );
+    if (!row) return;
+    await syncTicketFollowup(
+      row,
+      { id: context.userId, name: nameOf(p) },
+      context.supabase,
+      row.stage,
+      undefined,
+      { quiet: true },
+    );
+    // Its inspection has a repair ticket again (owner, Dec 2, 2026: "17. go"): the outcome is
+    // recorded once more, unless something else was chosen since.
+    if (row.from_job_id) await inspectionFollows(context, row, false);
   });
+
+/**
+ * The inspection a repair ticket was made from follows its delete or its restore
+ * (service-inspection.functions.ts syncInspectionOutcomeAfterRepairChange; owner, Dec 2, 2026:
+ * "17. go"). The ticket's own write is done by now: a failure here says so first, so nobody
+ * reads it as "the ticket was not deleted".
+ */
+async function inspectionFollows(ctx: Ctx, row: ServiceJobRow, deleted: boolean): Promise<void> {
+  if (!row.from_job_id) return;
+  try {
+    const { syncInspectionOutcomeAfterRepairChange } =
+      await import("@/lib/service-inspection.functions");
+    await syncInspectionOutcomeAfterRepairChange(ctx, row.from_job_id, {
+      number: row.number,
+      deleted,
+    });
+  } catch (e) {
+    throw new Error(
+      `Ticket #${row.number} was ${deleted ? "deleted" : "restored"}, but the inspection it was made from was not updated: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+}
 
 export const listDeletedServiceJobs = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -1750,6 +1835,11 @@ export async function takeTechnicianOff(
     .eq("technician_id", technicianId)
     .in("stage", [...MOVABLE_STAGES]);
   if (error) throw new Error(error.message);
+  // Their clock, on whatever ticket it runs, is stopped first and its time kept as an entry
+  // (owner, Dec 2, 2026: "12. go"; ticket-taken-off.ts). The database would drop the clock row
+  // with the person, and the time with it.
+  const { stopClockOfPersonRemoved } = await import("@/lib/ticket-taken-off.server");
+  await stopClockOfPersonRemoved(sb, technicianId, actor);
   let count = 0;
   for (const cur of theirs ?? []) {
     const onBoard = boardDateWrite(
@@ -1765,6 +1855,8 @@ export async function takeTechnicianOff(
             scheduled_date: onBoard.scheduled_date,
             stage: assignedStage(cur.stage, null, onBoard.scheduled_date),
             updated_by_name: actor.name,
+            // Where the lead was ("en route", "on site") goes with the lead.
+            field_status: null,
           },
           onBoard,
         ),

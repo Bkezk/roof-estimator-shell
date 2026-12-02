@@ -183,6 +183,20 @@ export const TECH_LOCKED_MESSAGE =
 export const DONE_VIA_CLOSEOUT_MESSAGE =
   "Done is marked when the close-out is completed — open the ticket and finish it there";
 
+/**
+ * One muted line by the stage picker for an office person who is not a manager (owner, Dec 2,
+ * 2026: "20. go"). They have no trash icon and no Done in the picker, and nothing said who has.
+ * No rule changes with it: the line only names who can.
+ */
+export const MANAGER_ONLY_NOTE =
+  "A manager deletes a ticket, or marks it Done without a technician.";
+/**
+ * Who is shown it, on the office's ticket page (a technician works in the workflow and never
+ * sees that page): someone signed in who does not run the tickets.
+ */
+export const showsManagerOnlyNote = (p: AccessLike | null | undefined): boolean =>
+  !!p && !managesTickets(p);
+
 export function stageProblem(
   p: AccessLike | null | undefined,
   stage: ServiceStage,
@@ -252,9 +266,13 @@ export const stageLocked = (
  */
 export function canCloseOut(
   p: (AccessLike & { id?: string | null }) | null | undefined,
-  job: { technician_id: string | null; stage: string } | null | undefined,
+  job:
+    { technician_id: string | null; stage: string; deleted_at?: string | null } | null | undefined,
 ): boolean {
   if (!p || !job) return false;
+  // A deleted ticket is not closed out (owner, Dec 2, 2026: "16. go"; ticket-deleted.ts): the
+  // server refuses its close-out, so nobody is offered the button.
+  if (job.deleted_at) return false;
   if (managesTickets(p)) return true;
   if (!p.id || job.technician_id !== p.id) return false;
   return isOffice(p) || TECH_STAGES.includes(job.stage as ServiceStage);

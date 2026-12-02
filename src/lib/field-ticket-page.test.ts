@@ -136,7 +136,10 @@ describe("the ticket page (components/service-page.tsx)", () => {
       /<Select\s+value=\{asStage\(job\.stage\)\}\s+disabled=\{ro \|\| lockedStage \|\| stageMut\.isPending\}/,
     );
     // Oct 27: Delete is the trash icon alone, with Documents to its left (ticket-header-actions.tsx).
-    expect(officeSide).toMatch(/onDelete=\{manager \? \(\) => setConfirmDelete\(true\) : null\}/);
+    // Dec 2, 2026 (owner: "16. go"): a deleted ticket's page has no Delete; its banner has Restore.
+    expect(officeSide).toMatch(
+      /onDelete=\{manager && !deleted \? \(\) => setConfirmDelete\(true\) : null\}/,
+    );
     expect(officeSide).toContain('onClick={() => setLayout(stacked ? "side" : "stacked")}');
   });
   it("the form: the read-only details block, the Activity block and the editable Notes — no inputs for the office's fields", () => {

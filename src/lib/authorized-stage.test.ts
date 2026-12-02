@@ -17,6 +17,7 @@ import {
   stageProblem,
 } from "@/lib/ticket-stage";
 import { STAGE_VALUES } from "@/lib/service-search";
+import { invoiceCardsFor } from "@/lib/ticket-invoice-cards";
 
 const read = (p: string) => (existsSync(p) ? readFileSync(p, "utf8") : "");
 const flat = (s: string) => s.replace(/--[^\n]*/g, "").replace(/\s+/g, " ");
@@ -106,9 +107,14 @@ describe("invoicing waits for Authorized", () => {
 describe("the ticket page at Done", () => {
   const block = read("src/components/service/invoice-block.tsx");
   it("shows Needs authorization instead of Make the invoice", () => {
-    expect(block).toContain(
-      'if (job.stage === "done" && !job.invoice_id) return <AuthorizeCard job={job} signOff={signOff} />;',
-    );
+    // Rewritten Dec 2, 2026 (owner: "7. go"): which card shows is one rule now
+    // (lib/ticket-invoice-cards.ts), and a Done ticket shows Needs authorization whether or not
+    // it has an invoice. Until then a Done ticket WITH an invoice showed the Invoice card alone.
+    expect(block).toContain("const cards = invoiceCardsFor(job);");
+    expect(block).toContain("<AuthorizeCard key={card} job={job} signOff={signOff} />");
+    expect(invoiceCardsFor({ stage: "done", service_type: "repair", invoice_id: null })).toEqual([
+      "authorize",
+    ]);
     expect(block).toContain("Needs authorization");
   });
   it("a manager marks it authorized there; anyone else sees that it waits", () => {

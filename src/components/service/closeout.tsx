@@ -144,6 +144,8 @@ import { SpecialInstructionsBox } from "@/components/service/special-instruction
 import { NoAccessBox } from "@/components/roof-care/no-access";
 import { RoofCareButtons } from "@/components/roof-care/plan-card";
 import { CrewBox } from "@/components/service/crew-box";
+import { DeletedTicketBanner } from "@/components/service/deleted-ticket-banner";
+import { isDeletedTicket } from "@/lib/ticket-deleted";
 import { crewQuestionPending } from "@/lib/service-crew";
 import { MaterialsSection } from "@/components/service/materials-section";
 import { PurchaseOrdersSection } from "@/components/service/purchase-orders-section";
@@ -367,10 +369,14 @@ export function CloseoutScreen({ job }: { job: ServiceJobWithTech }) {
   const isTech = !isOffice(profile);
   const stage = job.stage as ServiceStage;
   const officeStage = isTech && !TECH_STAGES.includes(stage);
-  const canEdit = (!isTech || job.technician_id === profile?.id) && !officeStage;
+  // A deleted ticket opened from an old link (owner, Dec 2, 2026: "16. go"; ticket-deleted.ts):
+  // the banner says so, and nothing under it can be worked until the ticket is restored.
+  const deleted = isDeletedTicket(job);
+  const canEdit = !deleted && (!isTech || job.technician_id === profile?.id) && !officeStage;
 
   return (
     <div className="mx-auto w-full max-w-[640px] space-y-5">
+      {deleted && <DeletedTicketBanner job={job} />}
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-x-1">
           <Button asChild variant="ghost" size="sm" className="-ml-2 h-10">
@@ -426,7 +432,7 @@ export function CloseoutScreen({ job }: { job: ServiceJobWithTech }) {
           </p>
         )}
       </div>
-      {canEdit ? (
+      {deleted ? null : canEdit ? (
         <CloseoutForm key={job.id} job={job} />
       ) : (
         <>
