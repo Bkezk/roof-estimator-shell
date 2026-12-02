@@ -139,7 +139,9 @@ describe("what each plan includes, as the customer reads it", () => {
     expect(card).not.toContain("Who agreed to the plan (the customer’s name)");
     expect(card).not.toContain("The customer has read these terms and agrees to them.");
     expect(card).not.toContain("Sign the plan");
-    expect(card).toContain('now: "As soon as your payment is received"');
+    // Dec 2, 2026 (owner: "go on 1"): this was 'now: "As soon as your payment is received"'.
+    // The choice now says when the same day stands (SAME_DAY_CHOICE in roof-care-same-day.ts).
+    expect(card).toContain("now: SAME_DAY_CHOICE");
     expect(card).toContain("<SignStep n={4} title={PAY_QUESTION}>");
     expect(card).toContain("<span>{AGREE_WORDS}</span>");
     expect(card).toContain("{SIGN_UP_BUTTON}");

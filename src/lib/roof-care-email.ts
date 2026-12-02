@@ -392,7 +392,9 @@ export function agreementEmail(f: PlanEmailFacts): Email | null {
   const terms = TERMS_BY_VERSION[f.terms_version];
   if (!terms) return null;
   const name = PLAN_NAMES[f.plan];
-  const first = firstVisitWords(f.first_visit, f.first_days);
+  // Dec 2, 2026: the day it was signed is named, so the same day inspection is promised only
+  // for a payment received that day before noon.
+  const first = firstVisitWords(f.first_visit, f.first_days, f.signed_on);
   const blocks: Block[] = [
     { kind: "p", text: `Hello ${f.agreed_by.trim() || "there"},` },
     {

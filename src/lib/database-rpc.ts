@@ -131,6 +131,12 @@ type RpcContracts = {
     Args: { p_plan: string; p_sqft: number };
     Returns: unknown;
   };
+  // 20261202910000_roof_care_unskip.sql (owner, Dec 2, 2026: "15. go"): a manager or an admin
+  // undoes a skip. The answer says which ticket came back or was made; read by readUnskip.
+  roof_care_unskip: {
+    Args: { p_visit: string };
+    Returns: unknown;
+  };
   // 20261125400000_job_link_undo.sql (Nov 26, the audit's 21). Unlink takes the opportunity's
   // status back when that ticket's link was what moved it and nothing has moved it since.
   undo_opportunity_from_ticket: {

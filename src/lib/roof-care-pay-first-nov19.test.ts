@@ -78,8 +78,12 @@ describe("a plan that is signed and not yet paid", () => {
   });
 
   it("says when the first inspection will be, counted from the payment", () => {
+    // Dec 2, 2026 (owner: "go on 1"): this was "First inspection: as soon as the payment is
+    // received." Since that day the same day inspection stands only for a payment received the
+    // day the plan is signed, before noon, and the words say so
+    // (roof-care-same-day-words-dec02.test.ts).
     expect(firstVisitWords("now", null)).toBe(
-      "First inspection: as soon as the payment is received.",
+      "First inspection: the same day when the payment is received that day before noon, otherwise in the inspection window.",
     );
     // Nov 23 (owner: "we cannot guarantee that date"): a set number of days is not a promise.
     expect(firstVisitWords("days", 10)).toBe(
@@ -358,14 +362,19 @@ describe("the sign-up", () => {
     expect(card).toContain("<p>{PRICE_PAID_FIRST}.</p>");
     expect(card).toContain("{PAY_CHECK_NOTE_CUSTOMER}");
     expect(card).not.toContain("at the first inspection, {money0(o.visit2)} at the second");
-    expect(card).toContain("{DATES_FROM_PAYMENT}");
+    // Dec 2, 2026 (owner: "go on 1"): this was "{DATES_FROM_PAYMENT}". The line is now picked
+    // by the first inspection's choice: the same words for a set number of days and for the
+    // window, and its own for the same day inspection (datesFromPayment).
+    expect(card).toContain("{datesFromPayment(first)}");
     expect(card).toContain("{SIGN_UP_BUTTON} </Button>");
     expect(card).not.toContain("Start the plan </Button>");
   });
 
   it("offers the first inspection counted from the payment", () => {
     // (Nov 19, later: in the customer's words.)
-    expect(card).toContain('now: "As soon as your payment is received",');
+    // Dec 2, 2026 (owner: "go on 1"): this was 'now: "As soon as your payment is received",'.
+    // The same day stands only for a payment received today before noon, and the choice says so.
+    expect(card).toContain("now: SAME_DAY_CHOICE,");
     expect(card).toContain('days: "A set number of days after your payment",');
     // Nov 20 (break test 19): it can be the window open today.
     expect(card).toContain('window: "In the inspection window",');

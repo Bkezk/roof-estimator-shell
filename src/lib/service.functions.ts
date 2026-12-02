@@ -1684,6 +1684,26 @@ export async function announceCarePlanTickets(
 }
 
 /**
+ * A plan inspection's ticket that "Undo skip" brought back (owner, Dec 2, 2026: "15. go";
+ * roof_care_unskip): the same quiet sync restoreServiceJob runs for a ticket put back from
+ * Deleted, so its technician's timer is back with no second "assigned" notice.
+ */
+export async function resyncRestoredCareTicket(
+  sb: SupabaseClient<Database>,
+  jobId: string,
+  actor: { id: string; name: string | null },
+): Promise<void> {
+  const { data: row, error } = await sb
+    .from("service_jobs")
+    .select("*")
+    .eq("id", jobId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!row || row.deleted_at) return;
+  await syncTicketFollowup(row, actor, sb, row.stage, undefined, { quiet: true });
+}
+
+/**
  * A pushed-back care plan inspection takes its ticket's day with it: saved, written on the
  * timeline and told to the technician, as a date moved on the Board is.
  */

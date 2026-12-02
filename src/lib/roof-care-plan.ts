@@ -76,6 +76,12 @@ export interface PlanVisit {
   skip_reason?: string | null;
   skipped_by_name?: string | null;
   /**
+   * A skip of it was undone (Dec 2, 2026): the day and who. Absent on an older read, and for a
+   * reader who is not given it.
+   */
+  skip_undone_on?: string | null;
+  skip_undone_by_name?: string | null;
+  /**
    * A storm inspection beyond the ones the plan includes, for a reader who is given no amount
    * (a technician): `amount` is 0 for them, and this says it is a billed one.
    */
@@ -827,9 +833,25 @@ export function firstDaysProblem(
 export const FIRST_DAYS_NOT_PROMISED =
   "We will do our best to come on that day, but we cannot guarantee the date.";
 
-/** When the first inspection is, counted from the payment: for the plan that is waiting. */
-export function firstVisitWords(first: FirstVisit, days: number | null): string {
-  if (first === "now") return "First inspection: as soon as the payment is received.";
+/**
+ * When the first inspection is, counted from the payment: for the plan that is waiting, and for
+ * the customer's copy of the agreement.
+ *
+ * The same day inspection (owner, Dec 2, 2026: "go on 1"; the words he approved: "the same day
+ * when we receive your payment that day before noon, otherwise in the inspection window"). It
+ * stands only when the plan is paid on the day it was signed and not past noon; any other
+ * payment puts the first inspection in the inspection window (roof_care_start,
+ * 20261202600000). Until that day this said "as soon as the payment is received", whatever
+ * happened. `signedOn`: the day the plan was signed, so "that day" is named and a reader on a
+ * later day is not promised a same day inspection for a payment made then.
+ */
+export function firstVisitWords(
+  first: FirstVisit,
+  days: number | null,
+  signedOn?: string | null,
+): string {
+  if (first === "now")
+    return `First inspection: the same day when the payment is received ${signedOn ? `on ${longDay(signedOn)}` : "that day"} before noon, otherwise in the inspection window.`;
   if (first === "days")
     return `First inspection: ${days ?? 0} ${days === 1 ? "day" : "days"} after the payment is received. ${FIRST_DAYS_NOT_PROMISED}`;
   return "First inspection: in the inspection window open when the payment is received, if two weeks of it are left. Otherwise in the next one.";
@@ -838,6 +860,15 @@ export function firstVisitWords(first: FirstVisit, days: number | null): string 
 /** Under the dates on the sign-up: they move with the payment. */
 export const DATES_FROM_PAYMENT =
   "These dates are for a payment received today. They are counted from the day it is received.";
+/**
+ * The same line with the same day inspection picked (owner, Dec 2, 2026: "go on 1"): the dates
+ * shown hold only for a payment received today before noon. The dates themselves are still
+ * worked for a payment received today (planDates): only the words changed.
+ */
+export const DATES_SAME_DAY =
+  "These dates are for a payment received today before noon. Otherwise your first inspection is in the inspection window, and the dates are counted from the day your payment is received.";
+export const datesFromPayment = (first: FirstVisit | null): string =>
+  first === "now" ? DATES_SAME_DAY : DATES_FROM_PAYMENT;
 
 // ── The refund when a plan ends early (owner, Nov 19) ───────────────────────────────────────
 //
@@ -1129,6 +1160,17 @@ export function cardBackWords(c: PlanCardBack): string {
   return `Card money to send back: ${cents(c.owed)}. ${CARD_BACK_WHY[c.why](c)} Paid ${longDay(c.paid_on)}, reference ${c.ref}.`;
 }
 
+/**
+ * Under money that has to go back (card money to send back, a refund owed for a smaller roof),
+ * for someone who sees it and is not a manager or an admin (owner, Dec 2, 2026: "20. go").
+ * They were shown the amber line and no button, with no word of whose it is to record.
+ * `manager`: managesTickets, the same check that draws the button. Null for the people who
+ * have the button.
+ */
+export const MANAGER_RECORDS_IT = "A manager or an admin records it.";
+export const whoRecordsIt = (manager: boolean): string | null =>
+  manager ? null : MANAGER_RECORDS_IT;
+
 // ── Renewal (owner, Nov 19) ─────────────────────────────────────────────────────────────────
 //
 // A plan is one plan year. In its last 60 days the office renews it: the renewal is next year's
@@ -1406,6 +1448,18 @@ export function renewalDecisionWords(
 export const RENEWAL_NOTE =
   "The new plan year starts on the renewal date, or the day the payment is received when that is later.";
 
+/**
+ * Ending a plan whose renewal waits (owner, Dec 2, 2026: "20. go"). The database refuses it
+ * with "End the renewal first", and the button that does that is called "Cancel the renewal".
+ * The sentence is roof_care_end's, which is patched in place on the live database and is not
+ * replaced from files, so it is put into the screen's words here, on its way to the screen.
+ * Any other refusal passes as it is.
+ */
+export const END_RENEWAL_FIRST_DB = "End the renewal first";
+export const CANCEL_RENEWAL_FIRST = "Cancel the renewal first";
+export const endRefusalWords = (message: string): string =>
+  message.split(END_RENEWAL_FIRST_DB).join(CANCEL_RENEWAL_FIRST);
+
 /** The second line of a renewal's invoice: what is taken off, and why. */
 export const renewalCreditSource = (planId: string): string => `roof-care-renewal:${planId}`;
 export function renewalCreditWords(owed: number): string {
@@ -1437,6 +1491,53 @@ export function skippedWords(
   const who = (v.skipped_by_name ?? "").trim();
   const why = (v.skip_reason ?? "").trim().replace(/[.\s]+$/, "");
   return `Skipped ${longDay(v.skipped_on)}${who ? ` by ${who}` : ""}${why ? `: ${why}` : ""}. Still owed to the customer.`;
+}
+
+// ── Undo skip (owner, Dec 2, 2026: "15. go") ────────────────────────────────────────────────
+//
+// A skip could not be undone where it was done: the only way back was restoring the ticket
+// from Deleted, and an inspection skipped before it had a ticket had none to restore. A manager
+// or an admin now presses "Undo skip" on the skipped row of a plan in force. The database does
+// it (roof_care_unskip, 20261202910000): the inspection is no longer skipped, the ticket the
+// skip took off the board comes back, and with no such ticket the site makes it as its morning
+// run would. Who undid it is kept on the inspection and written in the ticket's activity.
+export const UNSKIP_LABEL = "Undo skip";
+/** Is "Undo skip" offered on this row? Only on one that reads Skipped: not done, not lost. */
+export const unskipOffered = (v: PlanVisit, today: string): boolean =>
+  visitState(v, today) === "skipped";
+/** What the database answered. */
+export interface UnskipResult {
+  /** The ticket's number, when the inspection has one again. */
+  ticket: number | null;
+  /** The ticket the skip took off the board came back. */
+  restored: boolean;
+  /** There was none to bring back, and the site made one now. */
+  made: boolean;
+}
+export function readUnskip(answer: unknown): UnskipResult {
+  const o = (answer && typeof answer === "object" ? answer : {}) as Record<string, unknown>;
+  const n = Number(o["number"]);
+  return {
+    ticket: Number.isFinite(n) && n > 0 ? n : null,
+    restored: o["restored"] === true,
+    made: o["made"] === true,
+  };
+}
+/** The toast after Undo skip: where the inspection's ticket stands now. */
+export function unskipWords(r: UnskipResult): string {
+  if (r.ticket && r.restored)
+    return `The skip is undone. Ticket #${r.ticket} is back on the board.`;
+  if (r.ticket && r.made) return `The skip is undone. Ticket #${r.ticket} was made for it.`;
+  if (r.ticket) return `The skip is undone. Ticket #${r.ticket} is on the board.`;
+  return "The skip is undone. Its ticket is made two weeks before the inspection is due.";
+}
+/** "Skip undone Dec 2, 2026 by Dana." on the row, while it is not skipped again; "" otherwise. */
+export function skipUndoneWords(
+  v: Pick<PlanVisit, "skipped_on" | "skip_undone_on" | "skip_undone_by_name">,
+): string {
+  if (v.skipped_on || !v.skip_undone_on) return "";
+  const who = (v.skip_undone_by_name ?? "").trim();
+  return `Skip undone ${longDay(v.skip_undone_on)}${who ? ` by ${who}` : ""}.`;
 }
 
 export const CUSTOMER_ASKED_LABEL = "The customer asked for this";
@@ -1813,9 +1914,17 @@ const sqftWords = (n: number) => Math.round(n).toLocaleString("en-US");
 
 export const SIZE_OK_LABEL = "The typed size is right";
 
+/**
+ * The two sizes, as every sentence about a typed size far under the map's starts. Its own
+ * function since Dec 2, 2026, so the request box's sentence (request-size-told.ts) starts with
+ * the very same words as the sign-up's.
+ */
+export const sizeSmallerBase = (mapSqft: number, typed: number): string =>
+  `The map shows about ${sqftWords(Math.round(mapSqft / 100) * 100)} sq ft of roof at this property, and ${sqftWords(typed)} sq ft was typed: more than 20% smaller.`;
+
 /** What the sign-up says when the typed size is too small, to someone who can go on or not. */
 export function sizeSmallerLine(mapSqft: number, typed: number, manager: boolean): string {
-  const base = `The map shows about ${sqftWords(Math.round(mapSqft / 100) * 100)} sq ft of roof at this property, and ${sqftWords(typed)} sq ft was typed: more than 20% smaller.`;
+  const base = sizeSmallerBase(mapSqft, typed);
   return manager
     ? `${base} Tick "${SIZE_OK_LABEL}" to sign the plan up at the typed size. Your name is kept with it.`
     : `${base} Check the size and type the whole roof. If the typed size is right, a manager or an admin signs this plan up: they can confirm it.`;

@@ -266,9 +266,13 @@ describe("the words", () => {
       expect(s.toLowerCase()).not.toContain("office");
     }
   });
-  it("what a plan already signed says of its first inspection is as it was", () => {
+  // Dec 2, 2026 (owner: "go on 1"): this test said the words were as they had been, "First
+  // inspection: as soon as the payment is received." They promised the same day whatever
+  // happened; since that day a same day plan paid on another day, or past noon, has its first
+  // inspection in the inspection window, and the words say so.
+  it("what a plan already signed says of its first inspection is true of a late payment", () => {
     expect(firstVisitWords("now", null)).toBe(
-      "First inspection: as soon as the payment is received.",
+      "First inspection: the same day when the payment is received that day before noon, otherwise in the inspection window.",
     );
   });
 });

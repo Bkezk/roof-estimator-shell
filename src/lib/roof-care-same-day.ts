@@ -4,11 +4,13 @@
  * has no other jobs assigned to them that day or the other jobs are completed and its not past
  * noon. if it is the same day inspection should not be offered.").
  *
- * The same day inspection is the sign-up's first choice, "As soon as your payment is received"
- * (`now`): the day the plan is paid, the first inspection's ticket is made due that day and, when
- * the plan was paid the day it was signed, given to the person who signed it up if they are a
- * technician. So it is that person's own day that is asked about. It is offered only when all
- * three hold:
+ * The same day inspection is the sign-up's first choice (`now`; "The same day, if your payment
+ * is received today before noon" since Dec 2, 2026, "As soon as your payment is received"
+ * before): when the plan is paid the day it was signed and not past noon, the first
+ * inspection's ticket is made due that day and given to the person who signed it up if they
+ * are a technician. Any other payment puts the first inspection in the inspection window
+ * (roof_care_start, 20261202600000). So it is that person's own day that is asked about. It is
+ * offered only when all three hold:
  *
  *   1. the person signing the plan up is a technician;
  *   2. they have no other job today that is not finished. A job is a ticket on today's date
@@ -117,6 +119,16 @@ export function firstPickKept(first: FirstVisit | null, offered: boolean): First
 }
 
 // ── The words ───────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The choice on the sign-up, as the technician reads it to the customer, and the muted line
+ * under it (owner, Dec 2, 2026: "go on 1"; the words he approved: "the same day when we receive
+ * your payment that day before noon, otherwise in the inspection window"). Until that day the
+ * choice read "As soon as your payment is received", which promised the same day for a check
+ * recorded a week later.
+ */
+export const SAME_DAY_CHOICE = "The same day, if your payment is received today before noon";
+export const SAME_DAY_OTHERWISE = "Otherwise your first inspection is in the inspection window.";
 
 export const SAME_DAY_AFTER_NOON_LINE = "A same day inspection is not offered after noon.";
 export const SAME_DAY_OTHER_JOBS_LINE =

@@ -41,6 +41,7 @@ import {
   asRenewalChoice,
   cardBackOf,
   carePlanLineSource,
+  endRefusalWords,
   FIRST_VISIT_CHOICES,
   mapRoofSize,
   ownStormCount,
@@ -58,6 +59,8 @@ import {
   type PlanSizeBalance,
   type SizeRefund,
   readSizeOffer,
+  readUnskip,
+  type UnskipResult,
   SIZE_REFUND_RELOAD,
   type SizeOffer,
   readRefundChanges,
@@ -116,6 +119,7 @@ import {
   type CarePriceChoice,
   type PublicRequestRow,
 } from "@/lib/public-requests";
+import { requestSizeTells, sizeSmallerAtRequest } from "@/lib/request-size-told";
 import { NOT_PLACED_LINE, placedRoughly } from "@/lib/roof-care-locate";
 import { PLAN_KEYS } from "@/lib/roof-care-price";
 import { isTripLine, tripLineSource } from "@/lib/roof-care-no-access";
@@ -327,6 +331,57 @@ export async function sizeToldTimes(
   } catch {
     return null;
   }
+}
+
+/**
+ * Whose skip was undone, and when, by inspection (roof_care_visits.skip_undone_on and
+ * skip_undone_by_name; Dec 2, 2026, 20261202910000). The columns are newer than the generated
+ * types, so they are read loose and on their own: a read that fails (a database from before
+ * the columns) leaves the line off the row and nothing else.
+ */
+export async function skipsUndone(
+  sb: unknown,
+  planIds: readonly string[],
+): Promise<Map<string, { on: string; by_name: string }>> {
+  const out = new Map<string, { on: string; by_name: string }>();
+  if (!planIds.length) return out;
+  try {
+    const loose = sb as unknown as {
+      from: (t: string) => {
+        select: (c: string) => {
+          in: (
+            c: string,
+            v: string[],
+          ) => {
+            not: (
+              c: string,
+              op: string,
+              v: null,
+            ) => Promise<{
+              data:
+                { id: string; skip_undone_on?: unknown; skip_undone_by_name?: unknown }[] | null;
+              error: unknown;
+            }>;
+          };
+        };
+      };
+    };
+    const { data, error } = await loose
+      .from("roof_care_visits")
+      .select("id, skip_undone_on, skip_undone_by_name")
+      .in("plan_id", [...planIds])
+      .not("skip_undone_on", "is", null);
+    if (error || !data) return out;
+    for (const r of data)
+      if (typeof r.skip_undone_on === "string")
+        out.set(r.id, {
+          on: r.skip_undone_on,
+          by_name: typeof r.skip_undone_by_name === "string" ? r.skip_undone_by_name : "",
+        });
+  } catch {
+    // Left out.
+  }
+  return out;
 }
 
 const PLAN_SELECT =
@@ -631,13 +686,20 @@ export async function plansOfSites(
   const told = waitingCorrected.length
     ? await sizeToldTimes(sb, waitingCorrected)
     : new Map<string, string>();
-  const { data: visits, error: vErr } = await sb
-    .from("roof_care_visits")
-    .select(VISIT_SELECT)
-    .in(
-      "plan_id",
+  // Dec 2, 2026: a skip that was undone, read beside the inspections (skipsUndone never throws).
+  const [{ data: visits, error: vErr }, undone] = await Promise.all([
+    sb
+      .from("roof_care_visits")
+      .select(VISIT_SELECT)
+      .in(
+        "plan_id",
+        plans.map((p) => p.id),
+      ),
+    skipsUndone(
+      sb,
       plans.map((p) => p.id),
-    );
+    ),
+  ]);
   if (vErr) throw new Error(vErr.message);
   const visitIds = (visits ?? []).map((v) => v.id);
   const { data: jobs, error: jErr } = visitIds.length
@@ -735,6 +797,8 @@ export async function plansOfSites(
       skipped_on: v.skipped_on ?? null,
       skip_reason: v.skip_reason ?? null,
       skipped_by_name: v.skipped_by_name ?? null,
+      skip_undone_on: undone.get(v.id)?.on ?? null,
+      skip_undone_by_name: undone.get(v.id)?.by_name ?? null,
       ticket: ticketOf.get(v.id) ?? null,
       billed: money ? money.billed.has(v.id) : null,
       drains_cleaned: v.drains_cleaned ?? null,
@@ -1355,6 +1419,19 @@ export const startPlanFromRequest = createServerFn({ method: "POST" })
       const tied = await tieRequest(context, handleRequest, data, mine.id);
       return { ...(await readSignedPlan(sb, p, data.site_id, mine.id)), tied };
     }
+    // Dec 2, 2026 (owner: "13. go"): the size they typed is more than 20% under the map's, so
+    // only a manager or an admin signs it, with a tick that is in the sign-up window. Until
+    // that day the request was answered, nothing started and nobody who can sign it was told.
+    // Now the admins and the managers are told, once for a request (request-size-told.ts), and
+    // the sentence says where the tick is. Nothing is signed here, as before.
+    const mapSqft = site.map_roof_sqft == null ? null : Number(site.map_roof_sqft);
+    if (mapSqft != null && sizeAgainstMap(ask.sqft!, mapSqft) === "smaller") {
+      const boss = managesTickets(p);
+      const told = requestSizeTells(boss)
+        ? await tellRequestSizeWaits(sb, r, { map: mapSqft, typed: ask.sqft! })
+        : false;
+      throw new Error(sizeSmallerAtRequest(mapSqft, ask.sqft!, boss, told));
+    }
     // The price today, for the size they typed: the plan is saved at it or not at all.
     // Nov 30, 2026 (the audit's number 16): the drive is worked out here, once, and handed to
     // the sign-up, which worked it out a second time.
@@ -1433,6 +1510,24 @@ async function readSignedPlan(
 /** A roof the page priced, but the office's prices have no plain price for today. */
 export const CARE_START_NO_PRICE =
   "This roof has no plain price today, so the plan was not started. Open the sign-up to see why.";
+
+/**
+ * A request whose typed size is far under the map's: the admins and the managers, once for the
+ * request (Dec 2, 2026). True when they have been told, now or before. Never throws.
+ */
+async function tellRequestSizeWaits(
+  sb: Sb,
+  r: PublicRequestRow,
+  sizes: { map: number; typed: number },
+): Promise<boolean> {
+  try {
+    const { tellRequestSizeNeedsManager } = await import("@/lib/roof-care-notify.server");
+    return await tellRequestSizeNeedsManager(sb, r, sizes);
+  } catch (e) {
+    console.error("Request size notice:", r.reference, "—", e instanceof Error ? e.message : e);
+    return false;
+  }
+}
 
 /** "Signed, not paid" to the admins and the managers. Never throws: the sign-up stands. */
 async function tellSignedNotPaid(sb: Sb, planId: string, actorId: string): Promise<void> {
@@ -1624,6 +1719,38 @@ export const skipRoofCareVisit = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     const n = Number((res as { number?: unknown } | null)?.number);
     return { ticket: Number.isFinite(n) && n > 0 ? n : null };
+  });
+
+/**
+ * Undo a skip (owner, Dec 2, 2026: "15. go"): a manager or an admin, on a plan in force. The
+ * database does all of it (roof_care_unskip, 20261202910000): the inspection is no longer
+ * skipped, the ticket the skip took off the board comes back, and with none the site makes it
+ * as its morning run would. A ticket that came back gets the same quiet sync a ticket put back
+ * from Deleted gets (its technician's timer, with no second "assigned" notice). The function is
+ * newer than the generated types, so it is called through database-rpc.ts.
+ */
+export const unskipRoofCareVisit = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => z.object({ visit_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }): Promise<UnskipResult> => {
+    const p = await signedIn(context);
+    const sb = context.supabase;
+    const { data: res, error } = await databaseRpc(sb)("roof_care_unskip", {
+      p_visit: data.visit_id,
+    });
+    if (error) throw new Error(error.message);
+    const out = readUnskip(res);
+    const jobId = (res as { job_id?: unknown } | null)?.job_id;
+    if (out.restored && typeof jobId === "string") {
+      try {
+        const { resyncRestoredCareTicket } = await import("@/lib/service.functions");
+        await resyncRestoredCareTicket(sb, jobId, { id: context.userId, name: nameOf(p) });
+      } catch (e) {
+        // The skip is undone and the ticket is back either way.
+        console.error("Undo skip: ticket", jobId, "was not synced —", e);
+      }
+    }
+    return out;
   });
 
 /** A manager or an admin confirms a roof size that was not checked against the map (Nov 20). */
@@ -1852,7 +1979,9 @@ export const endRoofCarePlan = createServerFn({ method: "POST" })
       p_reason: data.reason,
       ...(data.refund == null ? {} : { p_refund: data.refund }),
     });
-    if (error) throw new Error(error.message);
+    // Dec 2, 2026 (owner: "20. go"): "End the renewal first" is said as the button is named,
+    // "Cancel the renewal first" (endRefusalWords). Every other refusal passes as it is.
+    if (error) throw new Error(endRefusalWords(error.message));
     // Nov 26: an ended plan takes no payment, so a card page still open for it is closed.
     await closeCardPages(context.supabase, data.plan_id);
     const confirmed = Number((worked as { confirmed?: unknown } | null)?.confirmed);
