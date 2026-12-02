@@ -19,9 +19,9 @@ import { getAccessoryCatalog, getEngineAdminData, getMetalsCatalog } from "@/lib
 import { useAuth } from "@/lib/auth-store";
 import type { AccountHit } from "@/lib/crm.functions";
 import { readPlanSwiftWorkbook, type PlanSwiftSheet } from "@/lib/planswift/parse";
+import { describePlacement } from "@/lib/planswift/nondl-catalog";
 import {
   classifyRows,
-  describeTarget,
   PLANSWIFT_TARGET_LABELS,
   PLANSWIFT_TARGETS,
   type ClassifiedRow,
@@ -231,6 +231,9 @@ export function ImportPlanSwiftDialog(props: { open: boolean; onClose: () => voi
     [liveAdmin, metalsCatalog],
   );
   const sheetSizes = useMemo(() => sheetDownspoutSizes(rows), [rows]);
+  // The office's Non-DL catalog (Sheet Metals, Contractor Applications), for the rows that
+  // become Non-DL lines. Not loaded yet: those rows read, and are made, as custom lines.
+  const nonDlCatalog = liveAdmin?.nonDl;
   // Rows still waiting on the estimator: no target yet, or an empty pick box.
   const unresolved = useMemo(
     () => unresolvedRows(rows as ReviewRow[], lists, sheetSizes),
@@ -255,6 +258,11 @@ export function ImportPlanSwiftDialog(props: { open: boolean; onClose: () => voi
             : {}),
           ...(liveAdmin?.labor ? { labor: liveAdmin.labor } : {}),
           ...(metalsCatalog ? { metalsCatalog } : {}),
+          // The Non-DL catalog, from the pricing data already loaded here: a coping or sheet
+          // metal row named as a catalog row goes on that row (owner, Dec 2, 2026: "the flat
+          // coping cap was added as a custom item rather than associating it with the proper
+          // inventory item").
+          ...(nonDlCatalog ? { nonDlCatalog } : {}),
           ...(walkPadRows.length ? { walkPadRows } : {}),
           // Roof Drains & Boots: a sized drain row picks its boot and ring (owner, Oct 8).
           ...(liveAdmin?.accessories
@@ -270,7 +278,17 @@ export function ImportPlanSwiftDialog(props: { open: boolean; onClose: () => voi
     } catch (e) {
       return { seed: null, error: errText(e) };
     }
-  }, [sheet, choices, lists, fileName, liveAdmin, metalsCatalog, walkPadRows, account]);
+  }, [
+    sheet,
+    choices,
+    lists,
+    fileName,
+    liveAdmin,
+    metalsCatalog,
+    nonDlCatalog,
+    walkPadRows,
+    account,
+  ]);
 
   const create = () => {
     if (busy) return;
@@ -531,10 +549,14 @@ export function ImportPlanSwiftDialog(props: { open: boolean; onClose: () => voi
                           )}
                         </td>
                         <td className="px-2 py-1.5 align-top text-xs">
+                          {/* Says "the catalog's … row" when the row is tied to the Non-DL
+                              catalog, so the estimator sees it before the bid is made. */}
                           {ask ? (
                             <p className="font-medium text-destructive">Needs your pick</p>
                           ) : (
-                            <p>{describeTarget(c, r.target ?? c.target)}</p>
+                            <p data-planswift-reads-as={r.target ?? c.target}>
+                              {describePlacement(c, r.target ?? c.target, nonDlCatalog)}
+                            </p>
                           )}
                           {pickMissing && !ask && (
                             <p className="font-medium text-destructive">{pick!.question}</p>

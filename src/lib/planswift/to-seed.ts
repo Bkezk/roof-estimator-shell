@@ -6,10 +6,13 @@
  * Linear total, parapet / gutter runs, curb / drain / pipe counts) and go through the takeoff seed,
  * so a later fix there applies to PlanSwift imports too. What a takeoff has no word for is added
  * on top: the per-section membrane / insulation read from the names, the tapered quote layer,
- * the parapet skirt, the curb height, and Non-DL custom lines (coping and other sheet metal,
- * wall panels) with the sheet's quantity and blank prices. Everything else (accessory counts,
- * gutters, rows nothing fits) lands in the seed's `unmapped` list with its numbers, which the
- * estimator's notice shows until placed.
+ * the parapet skirt, the curb height, and the Non-DL lines (coping and other sheet metal, wall
+ * panels). A Non-DL row named as a row of the office's Non-DL catalog puts its quantity on that
+ * catalog row, priced and labored from the catalog (owner, Dec 2, 2026: "the flat coping cap
+ * was added as a custom item rather than associating it with the proper inventory item";
+ * nondl-catalog.ts); any other is a custom line with the sheet's quantity and blank prices.
+ * Everything else (accessory counts, gutters, rows nothing fits) lands in the seed's `unmapped`
+ * list with its numbers, which the estimator's notice shows until placed.
  *
  * Sections: PlanSwift exports an area's square feet and (newer exports) its perimeter as "Linear
  * total", not the outline, so the section is the EQUIVALENT RECTANGLE — the one with the same
@@ -41,7 +44,7 @@ import {
 } from "@/lib/engine/metals";
 import { bootPickSize, namedElbowRow, parseElbowPick, parseGutterPick } from "./picks";
 import { defaultEdges } from "@/lib/engine/edges";
-import type { NonDlCustomRow, NonDlGroup } from "@/lib/engine/nondl";
+import type { NonDlCustomRow, NonDlGroup, NonDlRefData, NonDlRowState } from "@/lib/engine/nondl";
 import { bidSeedFromTakeoff, type TakeoffBidSeed } from "@/lib/takeoff/create-bid";
 import { equivalentRect, layoutWidthForArea } from "@/lib/takeoff/geometry";
 import type {
@@ -54,7 +57,6 @@ import type {
 import { newBidFromSeed, type SeedFactories } from "@/lib/takeoff/seed-to-bid";
 import type { SavedBidState } from "@/lib/proposal-bid";
 import {
-  describeTarget,
   downspoutDetailsFor,
   formatInches,
   parseInchNumber,
@@ -67,6 +69,13 @@ import {
 } from "./classify";
 import { pipeStackOpenFromName } from "@/lib/pipe-stack-edit";
 import { inchToken, matchDrainPicks } from "./drain-picks";
+import {
+  catalogRowNote,
+  describePlacement,
+  matchNonDlCatalog,
+  NONDL_GROUP_WORDS,
+  type NonDlImportGroup,
+} from "./nondl-catalog";
 import type { PlanSwiftRow, PlanSwiftSheet } from "./parse";
 
 /** What a bid imported from PlanSwift remembers (SavedBidState.importInfo). */
@@ -96,6 +105,13 @@ export interface PlanSwiftImportInfo {
 export interface PlanSwiftBidSeed extends TakeoffBidSeed {
   /** Non-DL custom lines by group (coping / sheet metal → sheetMetal, panels → customApps). */
   nonDlCustom: Partial<Record<NonDlGroup, NonDlCustomRow[]>>;
+  /**
+   * Quantities for the Non-DL CATALOG's own rows, by group and by the row's description as the
+   * catalog spells it (owner, Dec 2, 2026; nondl-catalog.ts): a sheet row named as a catalog
+   * row goes here and not on a custom line, and two sheet rows of one name add up. Absent when
+   * no row went on the catalog, and on a seed stashed before this existed.
+   */
+  nonDlRows?: Partial<Record<NonDlGroup, Record<string, number>>>;
   /**
    * Metals screen state from the sheet (owner, Oct 6, Towneplace Suites: downspouts are the
    * Metals screen's, not Non-DL): downspouts by size — lengths and their drops / elbows.
@@ -161,6 +177,12 @@ export interface PlanSwiftSeedOptions {
   drainRings?: readonly string[];
   /** Metals › Gutters sizes by style, for a gutter row's pick (owner's Pineville file, Oct 8). */
   gutterSizesByStyle?: Record<string, readonly string[]>;
+  /**
+   * The live Non-DL catalog (the pricing data's `nonDl`, which the import screen already
+   * loads), so a coping / sheet metal / Non-DL row named as a catalog row lands on that row.
+   * Absent: every such row is a custom line, as before.
+   */
+  nonDlCatalog?: NonDlRefData;
   /** The bid's colour, for walk pads whose name says none ("White" when absent). */
   color?: string;
   accountId?: string | null;
@@ -471,6 +493,27 @@ export function planSwiftSeed(
       laborRate: 0,
     });
   };
+  // Quantities for the catalog's own rows (nondl-catalog.ts), added up per row.
+  const nonDlRows: Partial<Record<NonDlImportGroup, Record<string, number>>> = {};
+  const catalogPlaced: Array<{ group: NonDlImportGroup; description: string; unit: string }> = [];
+  /** A row headed for a Non-DL line: on the catalog's row of that name, else a custom line. */
+  const addNonDl = (target: PlanSwiftTarget, r: PlanSwiftRow) => {
+    const m = matchNonDlCatalog(r, target, opts.nonDlCatalog);
+    if (!m) return;
+    if (m.kind === "custom") {
+      if (m.note) warnings.push(m.note);
+      addLine(m.group, collapse(r.name), r.qty);
+      return;
+    }
+    const g = (nonDlRows[m.group] ??= {});
+    if (g[m.description] === undefined)
+      catalogPlaced.push({
+        group: m.group,
+        description: m.description,
+        unit: r.unitKind === "sqft" ? "sq ft" : r.unitKind === "ft" ? "ft" : r.units || "",
+      });
+    g[m.description] = round2((g[m.description] ?? 0) + r.qty);
+  };
   const rowLabel = (c: ClassifiedRow) => {
     const r = c.row;
     return r.unitKind === "ea"
@@ -676,13 +719,11 @@ export function planSwiftSeed(
         tapered.push(ch);
         break;
       case "coping":
-        addLine("sheetMetal", collapse(r.name), r.qty);
-        break;
       case "metals":
-        addLine("sheetMetal", collapse(r.name), r.qty);
-        break;
       case "nondl":
-        addLine("customApps", collapse(r.name), r.qty);
+        // Sheet Metals for coping and metals, Contractor Applications for the rest: on the
+        // catalog's own row when the name is one (owner, Dec 2, 2026), else a custom line.
+        addNonDl(ch.target, r);
         break;
       case "downspout": {
         // Owner, Oct 6 (Towneplace Suites): downspouts and their drops are the Metals screen's
@@ -828,6 +869,14 @@ export function planSwiftSeed(
   if (Object.keys(nonDlCustom).length)
     warnings.push(
       "Non-DL lines were added with the sheet's quantity and no price — enter their cost and labor on the Non-DL screen.",
+    );
+  for (const p of catalogPlaced)
+    warnings.push(
+      catalogRowNote(
+        p.group,
+        p.description,
+        `${num(nonDlRows[p.group]![p.description]!)} ${p.unit}`.trim(),
+      ),
     );
 
   const parapetFt = linears.filter((l) => l.role === "parapet").reduce((s, l) => s + l.lengthFt, 0);
@@ -1038,6 +1087,9 @@ export function planSwiftSeed(
     Object.values(nonDlCustom).flat().length
       ? `${Object.values(nonDlCustom).flat().length} Non-DL line${Object.values(nonDlCustom).flat().length === 1 ? "" : "s"}`
       : null,
+    catalogPlaced.length
+      ? `${catalogPlaced.length} Non-DL catalog row${catalogPlaced.length === 1 ? "" : "s"}`
+      : null,
     downspoutFt > 0 ? `${num(round2(downspoutFt))} ft of downspout` : null,
     downspoutParts > 0 ? `${downspoutParts} downspout drops / elbows` : null,
     twoPieceTotal > 0 ? `${num(round2(twoPieceTotal))} ft of two-piece metal` : null,
@@ -1061,7 +1113,8 @@ export function planSwiftSeed(
       qty: c.row.row.qty,
       units: c.row.row.units,
       target: c.target,
-      detail: `${PLANSWIFT_TARGET_LABELS[c.target]}: ${describeTarget(c.row, c.target)}`,
+      // A row tied to the Non-DL catalog says so ("… (the catalog's Sheet Metals row)").
+      detail: `${PLANSWIFT_TARGET_LABELS[c.target]}: ${describePlacement(c.row, c.target, opts.nonDlCatalog)}`,
     })),
   };
 
@@ -1075,6 +1128,7 @@ export function planSwiftSeed(
     unmapped: allUnmapped,
     summary,
     nonDlCustom,
+    ...(catalogPlaced.length ? { nonDlRows } : {}),
     metalsCalc: { downspouts, gutters },
     twoPieceFt,
     walkPads,
@@ -1112,12 +1166,19 @@ export function planSwiftBidName(
 
 /**
  * The NEW bid from a PlanSwift seed: the takeoff's seed → bid step (`newBidFromSeed`), plus the
- * Non-DL custom lines (labor at the bid's crew rate) and the import record.
+ * Non-DL custom lines (labor at the bid's crew rate), the quantities for the Non-DL catalog's
+ * own rows (owner, Dec 2, 2026; nondl-catalog.ts) and the import record.
+ *
+ * `nonDlCatalog` is the catalog the new bid prices from, when it is loaded. The bid keeps a
+ * catalog row's quantity under the row's description and reads nothing for a description its
+ * catalog does not have, so a row that left the catalog since the import screen read it would
+ * lose its quantity without a word: that one becomes a custom line with no price, and a note.
  */
 export function savedFromPlanSwiftSeed(
   saved: SavedBidState & { sectionDefaults: NonNullable<SavedBidState["sectionDefaults"]> },
   seed: PlanSwiftBidSeed,
   make: SeedFactories,
+  nonDlCatalog?: NonDlRefData,
 ): SavedBidState {
   const merged = newBidFromSeed(saved, seed, make);
   const custom = { ...(saved.nonDlCalc?.custom ?? {}) };
@@ -1126,6 +1187,42 @@ export function savedFromPlanSwiftSeed(
       ...(custom[g] ?? []),
       ...rows.map((r) => ({ ...r, laborRate: r.laborRate || saved.laborRate })),
     ];
+  // The catalog's own rows: the sheet's quantity is the row's typed quantity (`extra`, the shape
+  // the Non-DL screen and the engine already read), on top of any the bid has.
+  const catalogRows: Partial<Record<NonDlGroup, Record<string, NonDlRowState>>> = {
+    ...(saved.nonDlCalc?.rows ?? {}),
+  };
+  const gone: string[] = [];
+  for (const [g, byDesc] of Object.entries(seed.nonDlRows ?? {}) as Array<
+    [NonDlImportGroup, Record<string, number>]
+  >)
+    for (const [desc, qty] of Object.entries(byDesc)) {
+      if (!(qty > 0)) continue;
+      if (nonDlCatalog && !(nonDlCatalog.rows[g] ?? []).some((r) => r.description === desc)) {
+        const taken = new Set((custom[g] ?? []).map((c) => c.description.toLowerCase()));
+        let name = desc;
+        for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${desc} (${n})`;
+        custom[g] = [
+          ...(custom[g] ?? []),
+          {
+            description: name,
+            qty: round2(qty),
+            unitCost: 0,
+            laborPerUnit: 0,
+            laborRate: saved.laborRate,
+          },
+        ];
+        gone.push(
+          `${desc}: the catalog no longer has this ${NONDL_GROUP_WORDS[g] ?? "Non-DL"} row, so it is a line with no price. Enter its cost and labor on the Non-DL screen.`,
+        );
+        continue;
+      }
+      const cur = catalogRows[g]?.[desc];
+      catalogRows[g] = {
+        ...(catalogRows[g] ?? {}),
+        [desc]: { ...(cur ?? {}), extra: round2((cur?.extra ?? 0) + qty) },
+      };
+    }
   // Metals screen: the sheet's downspouts join any the bid has; walk pads join Accessories ›
   // Walk Pads; two-piece metal goes on Base & Snap Cover (owner, Oct 6).
   const metalsCalc = normalizeMetalsState(merged.metalsCalc ?? saved.metalsCalc);
@@ -1155,14 +1252,17 @@ export function savedFromPlanSwiftSeed(
   }
   return {
     ...merged,
-    nonDlCalc: { rows: saved.nonDlCalc?.rows ?? {}, custom },
+    nonDlCalc: { rows: catalogRows, custom },
     metalsCalc: {
       ...metalsCalc,
       downspouts: [...metalsCalc.downspouts, ...(seed.metalsCalc?.downspouts ?? [])],
       gutters: [...metalsCalc.gutters, ...(seed.metalsCalc?.gutters ?? [])],
     },
     accessoriesCalc: { ...acc, walkPads: { ...acc.walkPads, qty: walkQty }, snapCover, termBar },
-    importInfo: seed.importInfo,
+    // A catalog row that could not be kept is said, never dropped quietly.
+    importInfo: gone.length
+      ? { ...seed.importInfo, warnings: [...seed.importInfo.warnings, ...gone] }
+      : seed.importInfo,
   };
 }
 
