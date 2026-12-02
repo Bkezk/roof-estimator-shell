@@ -124,6 +124,7 @@ import {
   PART_PAID_INVOICE_NOTE,
   partlyPaid,
 } from "@/lib/invoice-payment";
+import { PAID_WINDOW_NOTE, paidToast } from "@/lib/ticket-auto-close";
 import { poTotal } from "@/lib/purchase-orders";
 import { accountBillTo, vendorBillTo, type BillToSnapshot } from "@/lib/vendors";
 import { sendToEdited, sendToOf, type SendTo } from "@/lib/invoice-send-to";
@@ -166,6 +167,7 @@ import type { InvoiceListSearch } from "@/lib/invoice-search";
 import {
   asInvoiceStatus,
   deleteDraftNote,
+  sayTicketSettled,
   downloadBlob,
   errText,
   fromPct,
@@ -405,6 +407,8 @@ export function InvoiceEditorPage({
       refreshLists(jid);
       refreshTicket(jid);
       toast.success(`Invoice #${invoiceLabel(r.invoice)} made from the ticket`);
+      // A ticket that had closed by itself is back to Invoiced (Dec 2, 2026): said.
+      sayTicketSettled(r.ticket);
       openInvoice(r.invoice.id);
     },
     onError: (e) => toast.error(`Could not make another invoice: ${errText(e)}`),
@@ -1257,9 +1261,11 @@ function DraftInvoice({ ctx, data }: { ctx: Ctx; data: InvoiceWithLines }) {
   const removeDraft = () =>
     run("delete", "Could not delete the draft", async () => {
       autosave.cancel(); // Nothing waiting may be saved onto a deleted draft.
-      await deleteFn({ data: { id: inv.id } });
+      const gone = await deleteFn({ data: { id: inv.id } });
       setConfirm(null);
       toast.success(`Draft invoice #${no} deleted; its number is free for the next invoice`);
+      // The ticket's other invoices are all paid: it closed by itself (Dec 2, 2026). Said.
+      sayTicketSettled(gone?.ticket);
       ctx.onVoided(inv.id);
     });
 
@@ -2548,17 +2554,22 @@ function FinalInvoice({
     onSuccess: (r) => {
       setBankAsk(null);
       setDialog(null);
-      ctx.applied(r, { stage: r.ticket_closed });
-      // Owner, Oct 5: a manager closes the ticket by hand (its stage); paid no longer does.
+      // The ticket's stage may have moved with the payment (Dec 2, 2026): read it again then.
+      ctx.applied(r, { stage: !!r.ticket?.moved });
+      // Owner, Dec 2, 2026: the ticket closes by itself when every invoice on it is paid in
+      // full ("if we have the payment and the ticket is done it should take care of itself
+      // no?"; lib/ticket-auto-close.ts). Until then the toast told a manager to close it by hand.
       // Nov 9: a payment short of the total is recorded and the invoice stays Final.
       // Nov 10: a $0 amount takes the payment off; the invoice is a plain Final again.
       toast.success(
         r.invoice.status === "paid"
-          ? `Invoice #${invoiceLabel(r.invoice)} marked paid${job ? "; close the ticket from its stage when it is finished" : ""}`
+          ? paidToast(invoiceLabel(r.invoice), r.ticket)
           : !hasPayment(r.invoice)
             ? `Payment taken off invoice #${invoiceLabel(r.invoice)}; it is Final again with ${money(balanceDue(r.invoice))} due`
             : `Payment of ${money(r.invoice.paid_amount)} recorded on invoice #${invoiceLabel(r.invoice)}; balance due ${money(balanceDue(r.invoice))}, so it stays Final`,
       );
+      // A ticket sent back to Invoiced by a payment taken off, or a close that did not happen.
+      sayTicketSettled(r.ticket, { closedSaid: r.invoice.status === "paid" });
     },
     onError: (e) => {
       const said = errText(e);
@@ -2579,11 +2590,13 @@ function FinalInvoice({
   });
   const voidMut = useMutation({
     mutationFn: () => voidFn({ data: { id: inv.id } }),
-    onSuccess: () => {
+    onSuccess: (gone) => {
       setDialog(null);
       toast.success(
         `Invoice #${invoiceLabel(inv)} voided; its number is free for the next invoice`,
       );
+      // The ticket's other invoices are all paid: it closed by itself (Dec 2, 2026). Said.
+      sayTicketSettled(gone?.ticket);
       ctx.onVoided(inv.id);
     },
     onError: (e) => toast.error(`Could not void the invoice: ${errText(e)}`),
@@ -3299,10 +3312,11 @@ function PaidDialog(props: {
             ) : inv.bid_id ? (
               "Records the payment here (Sage stays the ledger)."
             ) : (
-              <>
-                Records the payment here (Sage stays the ledger). The ticket&apos;s stage does not
-                change — close it from the stage picker when it is finished.
-              </>
+              // Owner, Dec 2, 2026: the ticket closes by itself now. Until then this told the
+              // reader to close it from the stage picker, which only a manager can.
+              <span data-note="ticket-closes-itself">
+                Records the payment here (Sage stays the ledger). {PAID_WINDOW_NOTE}
+              </span>
             )}{" "}
             Total {money(inv.total)}. An amount that covers the total marks it paid; a smaller one
             is recorded and the invoice stays final with the balance due.

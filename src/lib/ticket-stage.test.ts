@@ -122,8 +122,13 @@ describe("the server functions apply stageProblem", () => {
     );
   });
   it("setServiceStage refuses with the rule's message", () => {
-    expect(serverFn(svc, "setServiceStage")).toMatch(
-      /const problem = stageProblem\(p, data\.stage, prev\.stage\);\s*if \(problem\) throw new Error\(problem\);/,
+    // Dec 2, 2026: setServiceStage's body is the shared stageMove, which the site's own move
+    // (a ticket closing by itself) runs too.
+    expect(serverFn(svc, "setServiceStage")).toContain("stageMove()({ data, context })");
+    expect(svc.slice(svc.indexOf("const stageMove ="))).toMatch(
+      // Dec 2, 2026: the site's own move (a ticket closing by itself) skips only the role check;
+      // a person's move asks it as before.
+      /const problem = own \? null : stageProblem\(p, data\.stage, prev\.stage\);\s*if \(problem\) throw new Error\(problem\);/,
     );
   });
   it("the old technician-only rule is gone", () => {
@@ -169,10 +174,13 @@ describe("the invoice path still sets Invoiced / Closed, through the database fu
       /async function ticketStageFromInvoice[\s\S]*?sb\.rpc\("set_ticket_stage_from_invoice", \{\s*p_job: jobId,\s*p_stage: stage,\s*p_invoice: invoiceId,\s*\}\);\s*if \(error\)\s*throw new Error/,
     );
   });
-  it("markInvoicePaid no longer closes the ticket (owner, Oct 5: close by hand)", () => {
+  it("markInvoicePaid closes the ticket only through the rule (Oct 5 by hand; Dec 2 by itself)", () => {
     const fn = serverFn(inv, "markInvoicePaid");
     expect(fn).not.toContain("ticketStageFromInvoice(");
-    expect(fn).toContain("ticket_closed: false");
+    // Owner, Dec 2, 2026: an Invoiced ticket closes by itself when every invoice is paid in
+    // full (ticket-auto-close.ts); the move goes through ticketFollowsInvoices, never directly.
+    expect(fn).toContain("ticketFollowsInvoices(");
+    expect(fn).toContain('ticket_closed: ticket?.moved === "closed"');
   });
   it("no invoice function writes Invoiced or Closed to service_jobs directly", () => {
     expect(inv).not.toMatch(/\.update\(\{\s*stage: "(invoiced|closed)"/);

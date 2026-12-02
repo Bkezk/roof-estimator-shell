@@ -67,3 +67,16 @@ export function checklistUnsent<T>(
 ): boolean {
   return draft === null || server === null || !same(draft, server);
 }
+
+/**
+ * The date box beside "Create repair ticket" (owner, Dec 2, 2026: "3. go"). The button is grey
+ * until a day is picked, because every ticket needs a date, and nothing on the screen said so:
+ * the box had no name on it. It is the date of the new repair ticket, the day the repair is to
+ * be done. Now the box wears a label, and while it is empty one line under the row says what to
+ * do; the line goes once a day is picked. The box still starts blank.
+ */
+export const REPAIR_DATE_LABEL = "Repair date";
+export const REPAIR_DATE_NEEDED = "Pick the repair date first.";
+/** The line under the row: said while the date box is empty, null once it holds a day. */
+export const repairDateHint = (date: string | null | undefined): string | null =>
+  (date ?? "").trim() ? null : REPAIR_DATE_NEEDED;

@@ -4,8 +4,11 @@
  * calendar days, status labels and turning the server's base64 PDF / CSV into something the
  * browser opens or saves.
  */
+import { toast } from "sonner";
+
 import { INVOICE_STATUSES, type InvoiceStatus } from "@/lib/invoices.functions";
 import { plainErrText } from "@/lib/plain-error";
+import { settledToast, type TicketSettled } from "@/lib/ticket-auto-close";
 
 /** Every invoice query of a ticket on its card (the prefix). */
 export const invoiceKey = (jobId: string) => ["ticket-invoice", jobId] as const;
@@ -24,6 +27,23 @@ export const deleteDraftNote = (ticketNumber: number, label: string) =>
 
 /** What went wrong, in plain English (lib/plain-error.ts; Nov 3, review item 49). */
 export const errText = plainErrText;
+
+/**
+ * Say what became of the ticket after an invoice changed (owner, Dec 2, 2026: a ticket closes
+ * by itself when its last invoice is paid; lib/ticket-auto-close.ts settledToast). One place
+ * for the invoice card and the invoice page: a move that was due and failed is a warning that
+ * stays up, the ticket closing or going back to Invoiced is one plain line. `closedSaid`: the
+ * invoice's own toast has already said the ticket is closed.
+ */
+export function sayTicketSettled(
+  settled: TicketSettled | null | undefined,
+  opts: { closedSaid?: boolean } = {},
+): void {
+  const say = settledToast(settled, opts);
+  if (!say) return;
+  if (say.tone === "warning") toast.warning(say.text, { duration: 20_000 });
+  else toast.info(say.text);
+}
 
 const USD = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 /** $1,234.56 (and -$5.00). */

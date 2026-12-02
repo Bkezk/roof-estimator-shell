@@ -367,7 +367,8 @@ describe("1. the draft saves itself (invoice-editor.tsx)", () => {
       draft.indexOf("const finalise"),
     );
     expect(rebuild).toMatch(/await autosave\.flush\(\);\s*const r = await rebuildFn/);
-    expect(draft).toMatch(/autosave\.cancel\(\);[^\n]*\n\s*await deleteFn/);
+    // Dec 2, 2026: the delete's answer is kept (`const gone =`) to say what became of the ticket.
+    expect(draft).toMatch(/autosave\.cancel\(\);[^\n]*\n\s*const gone = await deleteFn/);
     expect(draft).toContain(
       "forFinal && untouched && head.invoice_date < todayYmd() ? todayYmd() : head.invoice_date;",
     );

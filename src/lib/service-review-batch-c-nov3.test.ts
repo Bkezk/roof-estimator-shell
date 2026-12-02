@@ -211,7 +211,9 @@ describe("47. the invoice autosave sets the page cache only; the preview waits",
     );
     expect(editor).toContain("ctx.applied(r, { quiet: true });");
     expect(editor).toContain("ctx.applied(r, { stage: true });");
-    expect(editor).toContain("ctx.applied(r, { stage: r.ticket_closed });");
+    // Dec 2, 2026: the ticket closes by itself or goes back to Invoiced (ticket-auto-close.ts),
+    // so the ticket is read again whenever its stage moved, either way.
+    expect(editor).toContain("ctx.applied(r, { stage: !!r.ticket?.moved });");
     expect(editor).not.toContain("ctx.applied(r, true)");
   });
   it("the PDF preview is drawn four seconds after a save, at once when the pane opens", () => {

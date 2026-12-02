@@ -127,14 +127,17 @@ describe("4. a phone draft against a changed ticket", () => {
 });
 
 describe("5. Mark paid and Void say what happens", () => {
-  it("Void: back to Authorized; Mark paid: the stage does not change", () => {
+  it("Void: back to Authorized; Mark paid: the ticket closes by itself when every invoice is paid", () => {
     expect(editor).toContain(
       "The ticket goes back to Authorized unless another of its invoices is still",
     );
     expect(editor).not.toContain("The ticket goes back to Done");
+    // Owner, Dec 2, 2026 ("if we have the payment and the ticket is done it should take care of
+    // itself no?"): the window no longer says the stage does not change.
     expect(editor).toContain(
-      "Records the payment here (Sage stays the ledger). The ticket&apos;s stage does not",
+      "Records the payment here (Sage stays the ledger). {PAID_WINDOW_NOTE}",
     );
+    expect(editor).not.toContain("The ticket&apos;s stage does not");
     expect(editor).not.toContain("and closes the ticket. Total");
     // What the server does: void → authorized; paid → the stage is left alone.
     const fns = read("src/lib/invoices.functions.ts");

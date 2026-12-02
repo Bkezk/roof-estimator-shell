@@ -93,7 +93,7 @@ import {
   type InspectionGrade,
   type InspectionItem,
 } from "@/lib/inspection";
-import { nextStepBox } from "@/lib/inspection-next-step";
+import { nextStepBox, REPAIR_DATE_LABEL, repairDateHint } from "@/lib/inspection-next-step";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -947,13 +947,21 @@ function OfficeActions({
                     <SelectItem value="other">Other</SelectItem>
                   </SelectContent>
                 </Select>
-                <Input
-                  type="date"
-                  className="h-10 w-[170px]"
-                  aria-label="Repair ticket date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                />
+                {/* Owner, Dec 2, 2026 ("3. go"): the box had no name on it, and Create repair
+                    ticket stays grey until a day is picked. It is the day the repair is to be
+                    done, and the label says so. The box still starts blank. */}
+                <label
+                  className="flex items-center gap-2 text-muted-foreground"
+                  data-field="repair-date"
+                >
+                  <span>{REPAIR_DATE_LABEL}</span>
+                  <Input
+                    type="date"
+                    className="h-10 w-[170px] text-foreground"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                  />
+                </label>
                 <Button
                   type="button"
                   variant={pre.repair ? "default" : "outline"}
@@ -1046,6 +1054,14 @@ function OfficeActions({
               </p>
             )}
           </div>
+          {/* Why Create repair ticket is grey (owner, Dec 2, 2026: "3. go"): one line under the
+              row while the date box is empty, gone once a day is picked. Only where the box is
+              (a manager's). */}
+          {manager && repairDateHint(date) && (
+            <p className="text-muted-foreground" data-line="repair-date-needed">
+              {repairDateHint(date)}
+            </p>
+          )}
         </>
       )}
       {/* A repair ticket that looks like one made in the last 24 hours (owner, Dec 1, 2026). */}

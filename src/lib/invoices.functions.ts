@@ -54,6 +54,8 @@ import {
 } from "@/lib/ticket-stage";
 import { stopClocksForOffice } from "@/lib/clock-close.server";
 import { deletedTicketProblem } from "@/lib/ticket-deleted";
+import type { SettleCause, TicketSettled } from "@/lib/ticket-auto-close";
+import type { SettledBy } from "@/lib/ticket-auto-close.server";
 import {
   lineFlagsChanged,
   mergeRebuild,
@@ -187,6 +189,8 @@ type Actor = {
   name: string;
   /** An admin or a manager: who may start an inspection's first invoice (Nov 16). */
   manages?: boolean;
+  /** The person themselves, when a person is acting: for a stage the site moves (Dec 2, 2026). */
+  who?: SettledBy;
 };
 
 /**
@@ -424,6 +428,28 @@ export interface InvoiceWithLines {
    * invoice. Set by getInvoice.
    */
   bid?: InvoiceBidRef | null;
+  /**
+   * What became of the ticket's stage because of this change (Dec 2, 2026; ticket-auto-close.ts):
+   * it closed by itself, went back to Invoiced, or a move that was due did not happen. Absent
+   * when the change could not touch the stage.
+   */
+  ticket?: TicketSettled;
+}
+
+/**
+ * The ticket follows its invoices (owner, Dec 2, 2026: "if we have the payment and the ticket
+ * is done it should take care of itself no?"; lib/ticket-auto-close.ts). The one helper every
+ * path that changes an invoice's paid state, or the invoices a ticket has, goes through. It
+ * never throws: the invoice's own change is saved by now.
+ */
+async function ticketFollowsInvoices(
+  sb: SupabaseClient<Database>,
+  jobId: string,
+  by: SettledBy,
+  cause: SettleCause,
+): Promise<TicketSettled> {
+  const { settleTicketStage } = await import("@/lib/ticket-auto-close.server");
+  return settleTicketStage(sb, jobId, by, cause);
 }
 async function withLines(
   sb: SupabaseClient<Database>,
@@ -548,7 +574,12 @@ export const getOrCreateInvoice = createServerFn({ method: "POST" })
     return createInvoiceFor(
       sb,
       data.job_id,
-      { id: context.userId, name: nameOf(p), manages: managesTickets(p) },
+      {
+        id: context.userId,
+        name: nameOf(p),
+        manages: managesTickets(p),
+        who: { id: context.userId, profile: p },
+      },
       true,
     );
   });
@@ -573,7 +604,12 @@ export const createAnotherInvoice = createServerFn({ method: "POST" })
     return createInvoiceFor(
       context.supabase,
       data.job_id,
-      { id: context.userId, name: nameOf(p), manages: managesTickets(p) },
+      {
+        id: context.userId,
+        name: nameOf(p),
+        manages: managesTickets(p),
+        who: { id: context.userId, profile: p },
+      },
       false,
       data.bill_to_vendor_id ?? null,
     );
@@ -780,7 +816,13 @@ async function createInvoiceFor(
     .eq("id", job.id);
   if (pErr)
     throw new Error(`The invoice was made, but the ticket was not updated: ${pErr.message}`);
-  return withPlanAllowance(sb, inv);
+  const made = await withPlanAllowance(sb, inv);
+  // Another invoice on a Closed ticket (owner, Dec 2, 2026). A ticket that closed by itself
+  // has an unpaid invoice again, so it goes back to Invoiced; one a manager closed by hand
+  // stays Closed, as it has since Oct 12. Asked only of a Closed ticket: at any other stage a
+  // new draft changes nothing.
+  if (job.stage !== "closed" || !actor.who) return made;
+  return { ...made, ticket: await ticketFollowsInvoices(sb, job.id, actor.who, "invoice_made") };
 }
 
 /**
@@ -1736,9 +1778,12 @@ async function invoiceChangedSince(
 }
 
 /**
- * Record the payment (Sage stays the ledger). The ticket is not closed here any more (owner,
- * Oct 5: "close by hand"): a manager moves it to Closed from its stage. `ticket_closed` is
- * always false; kept for the screen that reads it.
+ * Record the payment (Sage stays the ledger). The ticket follows (owner, Dec 2, 2026: "if we
+ * have the payment and the ticket is done it should take care of itself no?"; before, since Oct
+ * 5, a manager closed it by hand): an Invoiced ticket closes by itself when every invoice on it
+ * that is not void is paid in full, and a ticket that closed that way goes back to Invoiced
+ * when a payment is taken off (ticket-auto-close.ts). `ticket` says what became of it;
+ * `ticket_closed` is true when this payment closed it.
  */
 export const markInvoicePaid = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -1870,12 +1915,29 @@ export const markInvoicePaid = createServerFn({ method: "POST" })
         console.error("Could not announce the plan's tickets", e instanceof Error ? e.message : e);
       }
     }
-    // The ticket keeps its stage (owner, Oct 5: a manager closes it by hand).
-    return { ...(await withLines(sb, inv)), ticket_closed: false };
+    // The ticket follows its invoices (owner, Dec 2, 2026; ticket-auto-close.ts): paid in full,
+    // and every other invoice on it too, it closes by itself; a payment taken off or lowered
+    // sends a ticket that closed that way back to Invoiced. An invoice with no ticket (a trade
+    // bid's, a Roof Care plan year's) has no stage to move.
+    const ticket = ofTicket(inv)
+      ? await ticketFollowsInvoices(
+          sb,
+          inv.service_job_id,
+          { id: context.userId, profile: p },
+          inv.status === "paid" ? "payment" : "payment_off",
+        )
+      : null;
+    return {
+      ...(await withLines(sb, inv)),
+      ticket_closed: ticket?.moved === "closed",
+      ...(ticket ? { ticket } : {}),
+    };
   });
 
 /**
  * Void an invoice (a mistake); the ticket goes back to Authorized and a new draft can be made.
+ * When the ticket has other invoices and every one that is left is paid in full, the ticket
+ * closes by itself (Dec 2, 2026; ticket-auto-close.ts): `ticket` in the answer says so.
  * An invoice made from a trade bid (Nov 17) is deleted or voided the same way and that is all:
  * it has no ticket to point elsewhere or to send back (`ofTicket`), and its number and its
  * amount are the bid's to bill again.
@@ -1883,7 +1945,7 @@ export const markInvoicePaid = createServerFn({ method: "POST" })
 export const voidInvoice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
-  .handler(async ({ data, context }): Promise<void> => {
+  .handler(async ({ data, context }): Promise<{ ticket: TicketSettled | null }> => {
     const p = await office(context);
     const sb = context.supabase;
     const { data: inv, error } = await sb
@@ -1939,7 +2001,7 @@ export const voidInvoice = createServerFn({ method: "POST" })
       if (vErr) throw new Error(vErr.message);
     }
     // Everything below is the ticket's (its pointer, its stage): a trade bid's invoice has none.
-    if (!ofTicket(inv)) return;
+    if (!ofTicket(inv)) return { ticket: null };
     const gone = inv.status === "draft" ? "deleted" : "void";
     const ticketFailed = (m: string) =>
       new Error(`The invoice is ${gone}, but the ticket was not updated: ${m}`);
@@ -1953,7 +2015,16 @@ export const voidInvoice = createServerFn({ method: "POST" })
         .eq("id", inv.service_job_id);
       if (oErr) throw ticketFailed(oErr.message);
       await pointerCleared(sb, inv.service_job_id, inv.id, ticketFailed);
-      return;
+      // The unpaid invoice is gone and the ones left may all be paid in full (owner, Dec 2,
+      // 2026; ticket-auto-close.ts): an Invoiced ticket then closes by itself.
+      return {
+        ticket: await ticketFollowsInvoices(
+          sb,
+          inv.service_job_id,
+          { id: context.userId, profile: p },
+          "invoice_gone",
+        ),
+      };
     }
     // Back to Authorized, not Done (owner, Oct 5): the work was reviewed already. Authorized is
     // a manager's stage, so it goes through set_ticket_stage_from_invoice (a sales / PM may void).
@@ -1979,6 +2050,7 @@ export const voidInvoice = createServerFn({ method: "POST" })
         { reason: "void" },
       );
     }
+    return { ticket: null };
   });
 
 export interface InvoiceListRow extends InvoiceRow {

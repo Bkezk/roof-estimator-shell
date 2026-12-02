@@ -156,6 +156,13 @@ type RpcContracts = {
     Args: { p_dots: Json };
     Returns: Json;
   };
+  // 20261202800000_ticket_closes_itself.sql (owner, Dec 2, 2026: a ticket closes by itself when
+  // its last invoice is paid; ticket-auto-close.ts). The database looks at the ticket and its
+  // invoices and answers what it did: 'closed', 'invoiced', or null for nothing.
+  ticket_stage_from_payment: {
+    Args: { p_job: string; p_cause?: string | null };
+    Returns: string | null;
+  };
 };
 type RpcDatabase = Omit<Database, "public"> & {
   public: Omit<Database["public"], "Functions"> & {
