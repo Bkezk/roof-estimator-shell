@@ -80,3 +80,16 @@ word). A Duro-Tech mil or colour with no price still bills the base constants an
 Duro-Tech curb price for …". Every other roof system keeps the old table. Proof:
 `src/lib/engine/duro-tech-curbs-dec02.test.ts`, and the job's two curbs worked from the live
 price list came to the same totals he was shown.
+
+## The wall price false alarm
+
+The same Check inputs box said "No membrane price for the parapet material (bid-default
+thickness/color)" on the 45 mil bid, while its walls were priced. When a bid has walls the
+estimator looks up a default wall price in the Duro-Last price list at the first section's mil
+and colour; only a Duro-Last price-list wall with no mil or colour of its own bills it. A
+Duro-Tech, Non-DL TPO or EPDM wall prices from its own system's list. The Duro-Last list has no
+45 mil, so the lookup warned though no wall used it. He was told so and said "go on the false
+alarm fix": the default is still looked up as before, and is said missing only when a real wall
+bills it (`defaultWallUsed` in `src/lib/engine/bid-builder.ts`, changed at his word). No price
+moved. Proof: `src/lib/engine/parapet-default-price-dec02.test.ts`, which also keeps the warning
+for a Duro-Last wall with no price.

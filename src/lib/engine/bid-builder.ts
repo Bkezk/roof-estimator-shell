@@ -1980,25 +1980,47 @@ export function buildEstimateInputs(bid: BidInput, admin: EngineAdminData): Buil
     // Parapets-tier price for a (thickness, color), with the roll-goods fallback; warnings are
     // deduped per distinct (thickness, color) so a many-wall bid doesn't repeat itself.
     const tierWarned = new Set<string>();
-    const parapetTierPrice = (thickness: number, color: string, label: string): number => {
+    const parapetTierPrice = (
+      thickness: number,
+      color: string,
+      label: string,
+      warn: boolean = anyWall,
+    ): number => {
       let price = priceMatrixLookup(admin.priceMatrix, thickness, "parapet", color);
       if (price === null) {
         price = priceMatrixLookup(admin.priceMatrix, thickness, "rollGoods", color);
-        if (price !== null && anyWall && !tierWarned.has(`rg|${thickness}|${color}`)) {
+        if (price !== null && warn && !tierWarned.has(`rg|${thickness}|${color}`)) {
           tierWarned.add(`rg|${thickness}|${color}`);
           warnings.push(`No Parapets-tier membrane price (${label}) — using roll goods.`);
         }
       }
-      if (anyWall && (price ?? 0) === 0 && !tierWarned.has(`0|${thickness}|${color}`)) {
+      if (warn && (price ?? 0) === 0 && !tierWarned.has(`0|${thickness}|${color}`)) {
         tierWarned.add(`0|${thickness}|${color}`);
         warnings.push(`No membrane price for the parapet material (${label}).`);
       }
       return price ?? 0;
     };
+    // The bid-default price is said missing only when a real wall bills it: one on a Duro-Last
+    // price-list system with no mil or colour of its own. A Duro-Tech, Non-DL TPO or EPDM wall
+    // prices from its own system's list and never reads it (owner, Dec 2, 2026: a 45 mil
+    // Duro-Tech bid warned for a price none of its walls used).
+    const defaultWallUsed = bid.parapets.some(
+      (p) =>
+        parapetGirthInches(p) > 0 &&
+        p.lengthFt > 0 &&
+        p.thicknessMil === undefined &&
+        p.color === undefined &&
+        !WEB_ROLL_GOODS_IDS.has(resolveParapetSystem(bid, p).rsId),
+    );
     let defaultPrice = 0;
     if (first) {
-      defaultPrice = parapetTierPrice(first.thickness, first.color, "bid-default thickness/color");
-    } else if (anyWall) {
+      defaultPrice = parapetTierPrice(
+        first.thickness,
+        first.color,
+        "bid-default thickness/color",
+        defaultWallUsed,
+      );
+    } else if (defaultWallUsed) {
       // No sections at all: keep the old diagnostic — real walls are pricing at $0.
       warnings.push("No membrane price for the parapet material (bid-default thickness/color).");
     }
