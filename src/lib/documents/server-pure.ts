@@ -8,6 +8,7 @@
  */
 import { bidLink } from "@/lib/bid-kind";
 import { staleSavedAtText } from "@/lib/bid-stale-save";
+import { RESTORE_WHERE } from "@/lib/document-deleted";
 import {
   type ChecklistItem,
   type Inspection,
@@ -197,9 +198,13 @@ export function documentStaleMessage(
   return `Not saved: ${saver} at ${staleSavedAtText(updatedAt, now)} after you opened it. Reload it to see that save, then make your changes again.`;
 }
 
-/** The message a save into a deleted document gets; nothing is written. */
+/**
+ * The message a save into a deleted document gets; nothing is written. Dec 2, 2026 (owner:
+ * "9. go"): it names where Restore now is (document-deleted.ts); before, it sent people to a
+ * Documents list that had no Restore.
+ */
 export function documentDeletedMessage(deletedAt: string, now?: Date): string {
-  return `Not saved: this document was deleted at ${staleSavedAtText(deletedAt, now)}. Restore it from the Documents list, then save again — your changes are still here.`;
+  return `Not saved: this document was deleted at ${staleSavedAtText(deletedAt, now)}. Restore it from ${RESTORE_WHERE}, then save again. Your changes are still here.`;
 }
 
 /** Is the saving tab's version the row's? (A save bumps version by one.) */

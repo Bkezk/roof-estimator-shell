@@ -33,6 +33,7 @@ import {
 import {
   getBid,
   listBidFolders,
+  restoreBid,
   saveBid,
   setBidDueDate as setBidDueDateFn,
   setBidStatus as setBidStatusFn,
@@ -161,6 +162,8 @@ import { bidChangedSince, LOCK_BACK_UNSAVED, lockReturnAction } from "@/lib/bid-
 import { PerDiemChartEditor, PerDiemChartView } from "@/components/per-diem-chart";
 import { LaborAdjustDialog } from "@/components/labor-adjust-dialog";
 import { useMarkOthersUnused } from "@/components/bid-siblings-offer";
+import { DELETED_BID_BANNER } from "@/lib/opportunity-bid-gone";
+import { isBidDeletedMessage } from "@/lib/bid-stale-save";
 import { LostReasonDialog } from "@/components/lost-reason-dialog";
 import { tearOffLaborForSection } from "@/lib/engine/quantities";
 import { buildOrderList, describeOrderQty, orderListTotal, type OrderLine } from "@/lib/order-list";
@@ -1195,6 +1198,25 @@ function EstimatePage() {
     queryFn: () => getBidFn({ data: { id: bidParam! } }),
     enabled: authed && !!bidParam,
   });
+  // A deleted bid opened here says so at once, with Restore (owner, Dec 2, 2026, of the audit's
+  // dead ends: "8. go"). Before, it opened with no warning and was refused only at Save.
+  const bidDeleted = !!loadedBid?.deleted_at && loadedBid.kind !== "trade";
+  const restoreBidFn = useServerFn(restoreBid);
+  const [restoringBid, setRestoringBid] = useState(false);
+  const restoreDeletedBid = () => {
+    if (!loadedBid || restoringBid) return;
+    setRestoringBid(true);
+    restoreBidFn({ data: { id: loadedBid.id } })
+      .then(async () => {
+        await refetchBid();
+        void qc.invalidateQueries({ queryKey: ["bids"] });
+        void qc.invalidateQueries({ queryKey: ["opportunities"] });
+        void qc.invalidateQueries({ queryKey: ["opportunity"] });
+        toast.success("Bid restored");
+      })
+      .catch((e: unknown) => toast.error(e instanceof Error ? e.message : "Could not restore"))
+      .finally(() => setRestoringBid(false));
+  };
   // A trade bid (Nov 16: painting, siding) is not this screen's. An old link to one, or an
   // address typed by hand, opens it on Trade Bids; nothing of it is loaded here.
   const loadedTradeId = loadedBid?.kind === "trade" ? loadedBid.id : null;
@@ -3339,6 +3361,9 @@ function EstimatePage() {
     } catch (e) {
       if (sendLink) linkDirty.current = true;
       toast.error(e instanceof Error ? e.message : "Save failed");
+      // Deleted while it was open here: read the row again so the banner with Restore shows
+      // (Dec 2, 2026). What is on the page stays: the same bid is never loaded twice.
+      if (isBidDeletedMessage(e instanceof Error ? e.message : null)) void refetchBid();
       return false;
     } finally {
       setSaving(false);
@@ -3724,6 +3749,25 @@ function EstimatePage() {
             </div>
             <Button size="sm" variant="outline" onClick={() => void refetchBid()}>
               Try again
+            </Button>
+          </div>
+        )}
+        {bidDeleted && (
+          <div
+            role="status"
+            data-banner="bid-deleted"
+            className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm"
+          >
+            <Trash2 className="h-4 w-4 shrink-0 text-destructive" aria-hidden />
+            <span className="min-w-0 flex-1 font-medium">{DELETED_BID_BANNER}</span>
+            <Button
+              size="sm"
+              variant="outline"
+              data-restore="bid"
+              disabled={restoringBid}
+              onClick={restoreDeletedBid}
+            >
+              {restoringBid ? "Restoring…" : "Restore"}
             </Button>
           </div>
         )}

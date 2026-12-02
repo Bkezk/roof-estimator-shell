@@ -12,6 +12,9 @@
  * shows the list. An uploaded PDF is a row like the others that says "Uploaded" with when and
  * by whom where a made one says its version; it opens its file, is shared, emailed and deleted
  * the same way, and is never offered the editor (lib/document-upload.ts).
+ *
+ * Dec 2, 2026 (owner: "9. go"): the same list ends with a folded "Recently deleted" while it
+ * has a deleted document, each with Restore (recently-deleted-documents.tsx).
  */
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -52,6 +55,7 @@ import {
 import { useDocumentActions } from "./document-actions";
 import { type DocumentListRow, documentsKey, errText } from "./document-types";
 import { NewDocumentDialog } from "./new-document-dialog";
+import { RecentlyDeletedDocuments } from "./recently-deleted-documents";
 import { UploadPdfButton } from "./upload-pdf-button";
 import { useDocumentsQuery } from "./use-documents";
 
@@ -170,6 +174,11 @@ export function DocumentsList(props: {
           ))}
         </ul>
       )}
+      {/* Owner, Dec 2, 2026 ("9. go"): a deleted document is brought back here. One ticket's or
+          one bid's list only; it draws nothing while nothing is deleted. */}
+      {oneRecord ? (
+        <RecentlyDeletedDocuments bidId={props.bidId} serviceJobId={props.serviceJobId} />
+      ) : null}
     </div>
   );
 }

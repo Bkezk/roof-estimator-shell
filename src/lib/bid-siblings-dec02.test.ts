@@ -1374,8 +1374,10 @@ describe("the server's own file", () => {
     expect(tie).toBeGreaterThan(-1);
     expect(sync).toBeGreaterThan(tie);
     expect(mark).toBeGreaterThan(sync);
+    // Dec 2, 2026, later: found by its start. linkBid also hands it the deleted bid a new one
+    // takes the place of (opportunity-bid-gone.ts), so its arguments are not one word.
     expect(flat(read("src/lib/opportunities.functions.ts"))).toContain(
-      "const linked = await tieOpportunityToBid(context, data);",
+      "const linked = await tieOpportunityToBid( context,",
     );
   });
   it("reads everything again itself before it marks", () => {

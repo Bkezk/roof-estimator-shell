@@ -1672,7 +1672,9 @@ describe("every link to a bid follows its kind", () => {
       ["src/lib/crm.functions.ts", '.select("id, name, kind, status, grand_total, updated_at")'],
       [
         "src/lib/opportunities.functions.ts",
-        '.select("id, name, kind, status, grand_total, submitted_at")',
+        // Dec 2, 2026: the same read also takes deleted_at (a deleted bid is no bid on its
+        // opportunity; lib/opportunity-bid-gone.ts). The kind is still asked with the row.
+        '.select("id, name, kind, status, grand_total, submitted_at, deleted_at")',
       ],
       ["src/lib/documents.functions.ts", '.from("bids").select("name, kind")'],
     ];

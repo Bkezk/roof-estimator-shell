@@ -543,8 +543,10 @@ describe("the Care plan report button", () => {
     expect(button).toContain(" Care plan report </Button>");
     // One press, one document: nothing is sent, attached or made on its own.
     expect(button).not.toMatch(/useEffect|emailDocument|createDocumentShareLink|setInterval/);
+    // Dec 2, 2026: rewritten. The message says what to do (owner: "14 go";
+    // documents/report-templates.ts); before, it named a page and nothing to do there.
     expect(NO_CARE_PLAN_TEMPLATE).toBe(
-      'There is no "Care plan report" template (Setup › Documents)',
+      'There is no "Care plan report" template: it was deleted. On Setup › Documents, pick Ticket document, press New template and name it "Care plan report". This button uses it from then on.',
     );
   });
   it("finds its own template by name, whatever the case", () => {

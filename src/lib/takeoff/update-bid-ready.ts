@@ -37,3 +37,20 @@ export function linkFailedToast(bidName: string | null, reason: string): string 
   const why = reason.trim().replace(/\.+$/, "");
   return `${bidName ? `“${bidName}”` : "This bid"} is saved, but its takeoff could not be linked to it${why ? ` (${why})` : ""}, so the takeoff is not locked and still says it has no bid. It is tried again each time you save this bid.`;
 }
+
+/**
+ * Why "Create bid" and "Update bid" are greyed, as one line on the page (owner, Dec 2, 2026, of
+ * the audit's dead ends: "20. go"). The reason was only a hover tip, so on an iPad the button
+ * was grey with no words. Null while the takeoff has a roof area on a scaled page.
+ */
+export function bidButtonsOffLine(o: {
+  /** The takeoff has at least one section to hand over (a roof area on a scaled page). */
+  hasArea: boolean;
+  /** Which of the two buttons the page shows. */
+  create: boolean;
+  update: boolean;
+}): string | null {
+  if (o.hasArea || (!o.create && !o.update)) return null;
+  const what = o.create ? "create a bid" : "update the bid";
+  return `To ${what}, draw at least one roof area on a scaled page first.`;
+}

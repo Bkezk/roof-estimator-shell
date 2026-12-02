@@ -20,6 +20,7 @@ import { planName, type VisitKind } from "@/lib/roof-care-plan";
 import { CARE_PLAN_REPORT_TEMPLATE } from "./defaults";
 import { INSPECTION_REPORT_OPTIONS } from "./inspection-report";
 import { type DocModule, type DocOptions, type DocPage, newModule } from "./model";
+import { noReportTemplate } from "./report-templates";
 import { INSPECTION_NOT_CHECKED, type InspectionSnapshot } from "./variables";
 
 /**
@@ -36,8 +37,11 @@ export function findCarePlanTemplate<T extends { name: string; kind: string }>(
   return templates.find((t) => t.kind === "ticket" && t.name.trim().toLowerCase() === want) ?? null;
 }
 
-/** The message when an install has no such template (the office removed it). */
-export const NO_CARE_PLAN_TEMPLATE = `There is no "${CARE_PLAN_REPORT_TEMPLATE}" template (Setup › Documents)`;
+/**
+ * The message when a database has no such template (the office deleted it before Dec 2, 2026;
+ * since then the delete is refused: report-templates.ts). It says what to do.
+ */
+export const NO_CARE_PLAN_TEMPLATE = noReportTemplate(CARE_PLAN_REPORT_TEMPLATE);
 
 /** Which inspection of the plan's year this one is, in plain words. */
 const WHICH_INSPECTION: Record<VisitKind, string> = {

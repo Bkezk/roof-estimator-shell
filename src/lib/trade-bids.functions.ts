@@ -364,7 +364,8 @@ export async function saveTradeBidWith(
     if (cErr) throw new Error(cErr.message);
     if (!cur) throw new Error("Not saved: this bid no longer exists.");
     if (cur.kind !== "trade") throw new Error(NOT_A_TRADE_BID);
-    if (cur.deleted_at) throw new Error(bidDeletedMessage(cur.deleted_at));
+    // A trade bid's bin is on Trade Bids (owner, Dec 2, 2026: "20. go"): the sentence says so.
+    if (cur.deleted_at) throw new Error(bidDeletedMessage(cur.deleted_at, undefined, "trade"));
     if (data.expectUpdatedAt && bidSaveIsStale(data.expectUpdatedAt, cur))
       throw new Error(
         bidStaleMessage(cur.updated_by_name, cur.content_saved_at ?? cur.updated_at, by),

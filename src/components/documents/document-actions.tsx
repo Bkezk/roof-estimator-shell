@@ -5,11 +5,17 @@
  * functions and the dialogs so a menu can call them while the dialogs live outside the menu.
  */
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Loader2, Send } from "lucide-react";
 
+import {
+  canRestoreDocument,
+  DOCUMENT_DELETED_TOAST,
+  DOCUMENT_RESTORED_TOAST,
+  UNDO,
+} from "@/lib/document-deleted";
 import { deleteLine } from "@/lib/document-upload";
 import { emailDefaults } from "@/lib/documents/editor-helpers";
 import {
@@ -18,6 +24,7 @@ import {
   emailDocument,
   getDocumentPdf,
   renderDocumentPdf,
+  restoreDocument,
   revokeDocumentShareLink,
 } from "@/lib/documents.functions";
 import { Button } from "@/components/ui/button";
@@ -72,6 +79,8 @@ export function useDocumentActions(
   const revokeFn = useServerFn(revokeDocumentShareLink);
   const emailFn = useServerFn(emailDocument);
   const deleteFn = useServerFn(deleteDocument);
+  const restoreFn = useServerFn(restoreDocument);
+  const qc = useQueryClient();
   const [emailOpen, setEmailOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
@@ -127,7 +136,31 @@ export function useDocumentActions(
   const remove = useMutation({
     mutationFn: () => deleteFn({ data: { id: target.id } }),
     onSuccess: () => {
-      toast.success("Document deleted");
+      // Undo on the toast (owner, Dec 2, 2026: "9. go"): the delete question promised a way
+      // back and no screen had one. Not for an uploaded PDF: its file went with it. A plain
+      // promise, not this hook's state: the editor has left for the record by the time it is
+      // pressed, and every Documents list is read again.
+      toast.success(
+        DOCUMENT_DELETED_TOAST,
+        canRestoreDocument(target)
+          ? {
+              duration: 10_000,
+              action: {
+                label: UNDO,
+                onClick: () =>
+                  void restoreFn({ data: { id: target.id } })
+                    .then(() => {
+                      toast.success(DOCUMENT_RESTORED_TOAST);
+                      void qc.invalidateQueries({ queryKey: ["documents"] });
+                      void qc.invalidateQueries({ queryKey: ["document", target.id] });
+                    })
+                    .catch((e: unknown) =>
+                      toast.error(`The document was not restored: ${errText(e)}`),
+                    ),
+              },
+            }
+          : undefined,
+      );
       setDeleteOpen(false);
       hooks.onDeleted?.();
       hooks.onChanged?.();

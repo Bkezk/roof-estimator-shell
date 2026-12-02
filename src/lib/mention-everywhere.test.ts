@@ -227,7 +227,9 @@ describe("the servers tell the people named", () => {
   });
   it("saveOpportunity: Notes against the stored Notes, linking the opportunity", () => {
     const s = read("src/lib/opportunities.functions.ts");
-    expect(s).toContain('.select("expected_close, status, notes")');
+    // Dec 2, 2026: rewritten. The same read also takes who it is with now, so a new
+    // assignment to a technician-only person is refused (opportunity-assignee.ts).
+    expect(s).toContain('.select("expected_close, status, notes, assignee_id")');
     expect(s).toContain("oldNotes = cur?.notes ?? null;");
     expect(s).toContain("previous: oldNotes,");
     expect(s).toContain('where: `opportunity "${row.title}"`,');

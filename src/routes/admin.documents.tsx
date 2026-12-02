@@ -46,6 +46,7 @@ import {
   type SavedModuleRow,
 } from "@/lib/documents.functions";
 import { DOC_KINDS, MODULE_LABELS, type DocKind } from "@/lib/documents/model";
+import { templateDeleteRefusal } from "@/lib/documents/report-templates";
 import {
   KIND_HELP,
   KIND_TITLES,
@@ -351,7 +352,15 @@ function TemplatesTab() {
                             className="text-destructive hover:text-destructive"
                             title="Delete this template (documents already made from it keep their pages)"
                             disabled={remove.isPending}
-                            onClick={() => setConfirmDelete(t)}
+                            data-action="delete-template"
+                            onClick={() => {
+                              // Owner, Dec 2, 2026 ("14 go"): the two templates the ticket's
+                              // report buttons use are not deleted. Said in words on the press,
+                              // not on a greyed button: a hover tip says nothing on an iPad.
+                              const refused = templateDeleteRefusal(t);
+                              if (refused) toast.error(refused, { duration: 10_000 });
+                              else setConfirmDelete(t);
+                            }}
                           >
                             <Trash2 className="h-4 w-4" />
                             <span className="sr-only">Delete</span>

@@ -30,6 +30,12 @@ import { bidDataForCustomer } from "@/lib/bid-account-link";
 import { liveLockHeldElsewhere } from "@/lib/bid-locks.functions";
 import { compactName, LOOKALIKE_MIN_CHARS, lookalikeCustomers } from "@/lib/customer-lookalike";
 import {
+  DELETED_CUSTOMERS_NEEDS,
+  type DeletedCustomer,
+  deletedCustomersToList,
+  seesDeletedCustomers,
+} from "@/lib/customers-deleted";
+import {
   ACCOUNT_ALREADY_DELETED,
   ACCOUNT_DELETED,
   ACCOUNT_MERGED,
@@ -379,6 +385,8 @@ export interface AccountOpportunity {
   expected_close: string | null;
   bid_id: string | null;
   bid_status: string | null;
+  /** The linked bid is in Recently deleted (Dec 2, 2026; opportunity-bid-gone.ts): no chip. */
+  bid_deleted?: boolean;
   deleted_at: string | null;
   updated_at: string;
   /** The property's page only (owner, Nov 18: more detail on its rows; lib/property-rows.ts). */
@@ -562,7 +570,7 @@ async function peopleNames(sb: SupabaseClient<Database>): Promise<Map<string, st
 
 async function accountOpportunities(
   sb: SupabaseClient<Database>,
-  rows: readonly Omit<AccountOpportunity, "assignee_name" | "bid_status">[],
+  rows: readonly Omit<AccountOpportunity, "assignee_name" | "bid_status" | "bid_deleted">[],
   /** The people's names, when the caller has read them already (the property's page). */
   known?: Map<string, string>,
 ): Promise<AccountOpportunity[]> {
@@ -571,16 +579,24 @@ async function accountOpportunities(
   const [names, { data: bids }] = await Promise.all([
     known ?? peopleNames(sb),
     bidIds.length
-      ? sb.from("bids").select("id, status").in("id", bidIds)
-      : Promise.resolve({ data: [] as { id: string; status: string }[] }),
+      ? sb.from("bids").select("id, status, deleted_at").in("id", bidIds)
+      : Promise.resolve({
+          data: [] as { id: string; status: string; deleted_at: string | null }[],
+        }),
   ]);
   const bidStatus = new Map<string, string>();
-  for (const b of bids ?? []) bidStatus.set(b.id, b.status);
+  // A bid in Recently deleted is no bid on the customer's page (owner, Dec 2, 2026: "8. go").
+  const bidGone = new Set<string>();
+  for (const b of bids ?? []) {
+    bidStatus.set(b.id, b.status);
+    if (b.deleted_at) bidGone.add(b.id);
+  }
   return orderAccountOpportunities(
     rows.map((r) => ({
       ...r,
       assignee_name: r.assignee_id ? (names.get(r.assignee_id) ?? null) : null,
       bid_status: r.bid_id ? (bidStatus.get(r.bid_id) ?? null) : null,
+      bid_deleted: !!r.bid_id && bidGone.has(r.bid_id),
     })),
   );
 }
@@ -1200,6 +1216,28 @@ export const restoreAccount = createServerFn({ method: "POST" })
       .eq("account_id", data.id)
       .eq("deleted_at", stamp);
     if (cErr) throw new Error(cErr.message);
+  });
+
+/**
+ * The deleted customers, newest first (owner, Dec 2, 2026: "18. go"): the folded "Recently
+ * deleted" at the foot of the Customers list. Admins and managers only, the people who may
+ * restore one. A customer merged into another is left out: it cannot be restored and its own
+ * page says where it went (customers-deleted.ts).
+ */
+export const listDeletedAccounts = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<DeletedCustomer[]> => {
+    const p = await me(context);
+    if (!seesDeletedCustomers(p)) throw new Error(DELETED_CUSTOMERS_NEEDS);
+    const { data, error } = await context.supabase
+      .from("crm_accounts")
+      .select("id, name, deleted_at, merged_into")
+      .not("deleted_at", "is", null)
+      .is("merged_into", null)
+      .order("deleted_at", { ascending: false })
+      .limit(200);
+    if (error) throw new Error(error.message);
+    return deletedCustomersToList(data ?? []);
   });
 
 export const deleteSite = createServerFn({ method: "POST" })

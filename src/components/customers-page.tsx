@@ -67,6 +67,8 @@ import {
 } from "lucide-react";
 
 import { bidLink } from "@/lib/bid-kind";
+import { hasLiveBid } from "@/lib/opportunity-bid-gone";
+import { RecentlyDeletedCustomers } from "@/components/crm/recently-deleted-customers";
 import { cardClickOpens, cardOffBoxes, typingInCard } from "@/lib/card-click";
 import { useAuth } from "@/lib/auth-store";
 import { plainErrText } from "@/lib/plain-error";
@@ -596,6 +598,9 @@ function AccountList() {
           {rows.length} of {list.data.length} customer{list.data.length === 1 ? "" : "s"}
         </p>
       )}
+      {/* Owner, Dec 2, 2026 ("18. go"): the delete question promises a restore, and no screen
+          listed the deleted customers. Admins and managers only; nothing while none is deleted. */}
+      <RecentlyDeletedCustomers />
     </div>
   );
 }
@@ -760,7 +765,7 @@ function AccountDetailPane({ id }: { id: string }) {
               The customer disappears from the list and the searches, with its properties and
               contacts. Its tickets and bids keep the customer name they were saved with. A customer
               with open tickets or open opportunities cannot be deleted. An admin or a manager can
-              restore it.
+              restore it from Recently deleted, at the foot of the Customers list.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -2103,7 +2108,8 @@ export function OpportunitiesSection({
         <Badge variant="outline" className="px-1.5 py-0 text-[11px]">
           {o.deleted_at ? "Deleted" : label(o.status)}
         </Badge>
-        {o.bid_id && (
+        {/* Dec 2, 2026 (owner: "8. go"): a deleted bid is no bid, so it has no chip. */}
+        {hasLiveBid(o) && (
           <Badge variant="outline" className="px-1.5 py-0 text-[11px]" data-chip="bid">
             Bid: {BID_STATUS_LABELS[asBidStatus(o.bid_status)]}
           </Badge>

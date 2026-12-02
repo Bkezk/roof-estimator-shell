@@ -84,9 +84,12 @@ describe("23. on-screen text names each place as the menu has it now", () => {
     const page = flat("src/routes/documents.tsx");
     expect(page).toContain(`Templates are under ${DOCUMENTS}.`);
     expect(page).not.toContain("Templates are under Admin.");
-    const report = read("src/lib/documents/inspection-report.ts");
-    expect(report).toContain(`template (${DOCUMENTS})\`;`);
-    expect(report).not.toContain("template (Admin › Documents)");
+    // Dec 2, 2026: rewritten. The message says what to do there (owner: "14 go"), and its
+    // words moved to documents/report-templates.ts, which both report buttons use.
+    const report = read("src/lib/documents/report-templates.ts");
+    expect(report).toContain(`On ${DOCUMENTS}, pick Ticket document`);
+    expect(report).not.toContain("Admin › Documents");
+    expect(read("src/lib/documents/inspection-report.ts")).not.toContain("Admin › Documents");
   });
 
   it("the unassigned timer: Admin › Settings › Reminders", () => {

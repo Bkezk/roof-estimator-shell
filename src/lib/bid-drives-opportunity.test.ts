@@ -465,7 +465,9 @@ describe("A. the sync on the first save and on link (owner, Oct 12)", () => {
     // Dec 2, 2026: rewritten. The two writes moved, word for word, into tieOpportunityToBid,
     // so that a project's opportunity can follow the bid that was marked Won through the same
     // code (bid-siblings.functions.ts). linkBid calls it, and still syncs only afterwards.
-    const bidSide = link.indexOf("const linked = await tieOpportunityToBid(context, data);");
+    // Dec 2, 2026, later: the call is found by its start. linkBid now hands it the deleted bid
+    // a new one takes the place of (opportunity-bid-gone.ts), so its arguments are not one word.
+    const bidSide = link.indexOf("const linked = await tieOpportunityToBid( context,");
     const sync = link.indexOf("await syncOpportunityFromBid(context, data.bidId);");
     expect(bidSide).toBeGreaterThan(-1);
     expect(sync).toBeGreaterThan(bidSide);
@@ -543,9 +545,10 @@ describe("A. what the pages read", () => {
     expect(BID_DRIVES_OPP_NOTE).toBe(
       "Won/Lost on the bid updates this opportunity; closing the opportunity leaves the bid alone.",
     );
-    // The list row's chip.
+    // The list row's chip. Dec 2, 2026: rewritten. The chip is for a bid that is on file
+    // (hasLiveBid): a deleted bid is no bid (owner: "8. go"; opportunity-bid-gone.ts).
     expect(page).toContain(
-      '{o.bid_id && ( <Badge variant="outline" className="px-1.5 py-0 text-[11px]" data-chip="bid"> Bid: {BID_STATUS_LABELS[asBidStatus(o.bid_status)]} </Badge> )}',
+      '{hasLiveBid(o) && ( <Badge variant="outline" className="px-1.5 py-0 text-[11px]" data-chip="bid"> Bid: {BID_STATUS_LABELS[asBidStatus(o.bid_status)]} </Badge> )}',
     );
   });
   it("the Bids page row and the estimator say 'From opportunity: <title>', linking to /opportunities?id=…", () => {
