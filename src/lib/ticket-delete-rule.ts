@@ -15,6 +15,14 @@ export interface TicketInvoice {
   paid_on?: string | null;
 }
 
+/**
+ * How a paid invoice is undone, in the words every rule uses (owner, Dec 2, 2026: "20. go"): a
+ * paid invoice has no Void button, so "make it void first" sent people looking for one. The
+ * payment comes off first, from Edit payment on the invoice.
+ */
+export const PAYMENT_OFF_THEN_VOID =
+  "Take the payment off (Edit payment, amount 0), void the invoice";
+
 /** Why the ticket cannot be deleted, in plain words — or null when it can. Void invoices do not count. */
 export function ticketDeleteProblem(
   ticketNumber: number | string,
@@ -29,7 +37,7 @@ export function ticketDeleteProblem(
   const how = allDrafts
     ? `Delete the draft${live.length === 1 ? "" : "s"} from the ticket's Invoice card first.`
     : paid
-      ? "Take the payment off (Edit payment, amount 0), void the invoice, then delete the ticket."
+      ? `${PAYMENT_OFF_THEN_VOID}, then delete the ticket.`
       : `Void ${live.length === 1 ? "it" : "them"} first, then delete the ticket.`;
   return `Ticket #${ticketNumber} has ${what}, so it cannot be deleted. ${how}`;
 }

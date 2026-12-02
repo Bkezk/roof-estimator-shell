@@ -120,6 +120,8 @@ import {
   isBankPendingAsk,
   isStaleInvoiceRefusal,
   overpaidBy,
+  PAID_INVOICE_NOTE,
+  PART_PAID_INVOICE_NOTE,
   partlyPaid,
 } from "@/lib/invoice-payment";
 import { poTotal } from "@/lib/purchase-orders";
@@ -2644,9 +2646,11 @@ function FinalInvoice({
         </p>
       )}
       {status === "final" && hasPayment(inv) && (
-        <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
-          This invoice is final with a payment recorded, so it can't be edited or voided. A
-          correction goes through Sage.
+        <p
+          className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground"
+          data-note="part-paid"
+        >
+          {PART_PAID_INVOICE_NOTE}
         </p>
       )}
       {/* Nov 30, 2026: money from the customer's bank account is on its way for this plan. Said
@@ -2661,8 +2665,13 @@ function FinalInvoice({
         </p>
       )}
       {status === "paid" && (
-        <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
-          This invoice is paid, so it can't be edited. A correction goes through Sage.
+        // Owner, Dec 2, 2026 ("20. go"): a paid invoice has no Void button, and how its payment
+        // is taken off was said only inside Edit payment. The note says it now.
+        <p
+          className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground"
+          data-note="paid"
+        >
+          {PAID_INVOICE_NOTE}
         </p>
       )}
       <BillTo inv={inv} />

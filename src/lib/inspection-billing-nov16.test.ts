@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { businessNumbers } from "@/lib/owner-business";
+import { invoiceCardsFor } from "@/lib/ticket-invoice-cards";
 import {
   AWAITS_INVOICE_OR,
   INSPECTION_BILL_LABEL,
@@ -154,8 +155,9 @@ describe("the server", () => {
   const inv = flat("src/lib/invoices.functions.ts");
   it("a stage move reads the ticket's invoice, so a billed inspection may go on", () => {
     // (Nov 20: and whether it is a Roof Care plan's inspection, whose questions are required.)
+    // Dec 2, 2026 (owner: "16. go"): and whether the ticket is deleted, which is refused.
     expect(stage).toContain(
-      '.select("stage, number, service_type, invoice_id, roof_care_visit_id")',
+      '.select("stage, number, service_type, invoice_id, roof_care_visit_id, deleted_at")',
     );
     expect(stage).toContain(
       "if (!stagesForType(prev.service_type, !!prev.invoice_id).includes(data.stage)) throw new Error(INSPECTION_STAGE_MESSAGE);",
@@ -185,12 +187,17 @@ describe("the ticket", () => {
     expect(block).toContain(
       "const signOff = endsAtAuthorized(job.service_type, !!job.invoice_id);",
     );
-    expect(block).toContain(
-      'if (signOff) return job.stage === "authorized" ? <BillInspectionCard job={job} /> : null;',
-    );
-    expect(block.indexOf("if (signOff) return")).toBeLessThan(
-      block.indexOf("return <InvoiceCard job={job} />;"),
-    );
+    // Rewritten Dec 2, 2026 (owner: "7. go"): which card shows is one rule now
+    // (lib/ticket-invoice-cards.ts invoiceCardsFor), read by the block. The inspection's part
+    // is as it was: unbilled and authorized shows the card, billed shows its invoice.
+    expect(block).toContain("const cards = invoiceCardsFor(job);");
+    expect(block).toContain("<BillInspectionCard key={card} job={job} />");
+    expect(invoiceCardsFor({ stage: "authorized", service_type: "inspection" })).toEqual([
+      "bill-inspection",
+    ]);
+    expect(
+      invoiceCardsFor({ stage: "authorized", service_type: "inspection", invoice_id: "i1" }),
+    ).toEqual(["invoice"]);
   });
   it("the button is a manager's, makes the draft from the ticket and opens it", () => {
     const card = block.slice(

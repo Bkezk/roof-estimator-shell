@@ -59,7 +59,10 @@ describe("the ticket page (service-page.tsx)", () => {
   const page = readFileSync("src/components/service-page.tsx", "utf8");
   it("renders the header actions where Delete was, Documents for the office and Delete for a manager", () => {
     expect(page).toContain("<TicketHeaderActions");
-    expect(page).toMatch(/onDelete=\{manager \? \(\) => setConfirmDelete\(true\) : null\}/);
+    // Dec 2, 2026 (owner: "16. go"): a deleted ticket's page has no Delete; its banner has Restore.
+    expect(page).toMatch(
+      /onDelete=\{manager && !deleted \? \(\) => setConfirmDelete\(true\) : null\}/,
+    );
     expect(page).toMatch(/documents=\{\s*officeOrAdmin\s*\?/);
     expect(page).toMatch(/<TicketDocumentsDialog\s+job=\{job\}/);
   });

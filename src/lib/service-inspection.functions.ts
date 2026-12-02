@@ -24,6 +24,12 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware.har
 import type { Database, Json } from "@/integrations/supabase/types";
 import { canAccess, dispatchesTickets, isOffice, managesTickets } from "@/lib/access";
 import { INSPECTION_OUTCOMES, type InspectionOutcome } from "@/lib/inspection";
+import {
+  outcomeAfterDelete,
+  outcomeAfterRestore,
+  repairDeletedNote,
+  repairRestoredNote,
+} from "@/lib/inspection-outcome-follows";
 import { officeStageMessage } from "@/lib/office-stage-message";
 import { ticketDateProblem } from "@/lib/ticket-date";
 import type { TicketDuplicateAnswer } from "@/lib/ticket-duplicate";
@@ -871,6 +877,100 @@ export async function syncInspectionOutcomeAfterBidChange(
   if (!live?.length || job.inspection_outcome || !inspectionComplete(job.stage)) return;
   await recordOutcome(admin, jobId, "bid", ctx.userId, name);
   await note(`Bid "${change.bidName}" was restored — started from this inspection`, "bid");
+}
+
+/**
+ * The repair ticket made from an inspection was deleted or restored (service.functions.ts
+ * deleteServiceJob / restoreServiceJob; owner, Dec 2, 2026: "17. go"). Until now the inspection
+ * kept "Outcome: Repair ticket" for a ticket that was gone and never asked what happens next
+ * again; a deleted bid already cleared its outcome (above). The same rule for both
+ * (lib/inspection-outcome-follows.ts):
+ *
+ *  - Deleted, the outcome is "repair_ticket" and no other live repair ticket of this inspection
+ *    is left: it falls back to "bid" when a live bid came of it, else it is cleared, so the
+ *    "what happens next?" banner returns.
+ *  - Restored, and the inspection has no outcome: "repair_ticket" is recorded again.
+ *
+ * Each leaves a Timeline row. The ticket's side is written with the caller's own client: only a
+ * manager or an admin deletes or restores a ticket, and they may change the inspection. Whether
+ * a live bid is left is asked through the server client, as the bid's path does, because a
+ * manager with no Estimate access reads no bids and the outcome would be cleared over one. A
+ * deleted or non-inspection ticket is left alone.
+ */
+export async function syncInspectionOutcomeAfterRepairChange(
+  ctx: Ctx,
+  inspectionId: string,
+  change: { number: number; deleted: boolean },
+): Promise<void> {
+  const sb = ctx.supabase;
+  const { data: job, error } = await sb
+    .from("service_jobs")
+    .select("id, service_type, stage, deleted_at, inspection_outcome")
+    .eq("id", inspectionId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!job || job.deleted_at || job.service_type !== "inspection") return;
+  const repair = await repairTicketOf(sb, inspectionId);
+  const { data: who } = await sb
+    .from("profiles")
+    .select("full_name, email")
+    .eq("id", ctx.userId)
+    .maybeSingle();
+  const name = who ? nameOf(who) : "";
+  const note = async (text: string, outcome: InspectionOutcome | null) => {
+    const { error: nErr } = await sb.from("service_job_events").insert({
+      service_job_id: inspectionId,
+      kind: "note",
+      note: text,
+      by_user: ctx.userId,
+      by_name: name,
+      meta: { inspection_outcome: outcome } as Json,
+    });
+    if (nErr) throw new Error(nErr.message);
+  };
+  if (!change.deleted) {
+    const again = outcomeAfterRestore(job.inspection_outcome, {
+      live: !!repair,
+      complete: inspectionComplete(job.stage),
+    });
+    if (!again) return;
+    await recordOutcome(sb, inspectionId, "repair_ticket", ctx.userId, name);
+    await note(repairRestoredNote(change.number), "repair_ticket");
+    return;
+  }
+  // Nothing to ask the bids when the outcome stays anyway.
+  if (job.inspection_outcome !== "repair_ticket" || repair) return;
+  const { serverClient } = await import("@/lib/notify.server");
+  const admin = (await serverClient(
+    sb as unknown as Parameters<typeof serverClient>[0],
+  )) as unknown as SupabaseClient<Database>;
+  const { data: bids, error: bErr } = await admin
+    .from("bids")
+    .select("id")
+    .eq("from_job_id", inspectionId)
+    .is("deleted_at", null)
+    .limit(1);
+  if (bErr) throw new Error(bErr.message);
+  const next = outcomeAfterDelete("repair_ticket", job.inspection_outcome, {
+    repair_ticket: !!repair,
+    bid: !!bids?.length,
+  });
+  if (next === undefined) return;
+  const { data: done, error: uErr } = await sb
+    .from("service_jobs")
+    .update({
+      inspection_outcome: next,
+      inspection_outcome_at: next ? new Date().toISOString() : null,
+      inspection_outcome_by: null,
+      updated_by_name: name || null,
+    })
+    .eq("id", inspectionId)
+    // Only while it still says so: a choice made a moment ago is not written over.
+    .eq("inspection_outcome", "repair_ticket")
+    .select("id");
+  if (uErr) throw new Error(uErr.message);
+  if (!done?.length) return;
+  await note(repairDeletedNote(change.number), next);
 }
 
 /**

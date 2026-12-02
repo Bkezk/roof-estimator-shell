@@ -193,6 +193,8 @@ describe("(a) deleting a person takes them off their Open and Scheduled tickets 
       scheduled_date: DUE,
       stage: "open",
       updated_by_name: "Ada Admin",
+      // Dec 2, 2026 (owner: "12. go"): where the lead was goes with the lead, in both writes.
+      field_status: null,
       date_before_board: null,
       no_date_before_board: null,
     });

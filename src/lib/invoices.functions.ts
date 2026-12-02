@@ -53,6 +53,7 @@ import {
   isInspectionType,
 } from "@/lib/ticket-stage";
 import { stopClocksForOffice } from "@/lib/clock-close.server";
+import { deletedTicketProblem } from "@/lib/ticket-deleted";
 import {
   lineFlagsChanged,
   mergeRebuild,
@@ -603,6 +604,11 @@ export interface TicketInvoiceSummary {
   created_at: string;
   /** The purchase orders billed as a line on this invoice (invoice-totals.ts posBilledElsewhere). */
   po_ids: string[];
+  /**
+   * A payment is on record (Dec 2, 2026): the ticket form says how such an invoice is undone
+   * before a change of customer is sent (ticket-form.ts invoiceStopsCustomerChange).
+   */
+  has_payment: boolean;
 }
 export const listTicketInvoices = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -611,7 +617,7 @@ export const listTicketInvoices = createServerFn({ method: "GET" })
     await office(context);
     const { data: rows, error } = await context.supabase
       .from("invoices")
-      .select("id, number, display_number, status, total, created_at")
+      .select("id, number, display_number, status, total, created_at, paid_amount, paid_on")
       .eq("service_job_id", data.job_id)
       .order("created_at");
     if (error) throw new Error(error.message);
@@ -638,6 +644,7 @@ export const listTicketInvoices = createServerFn({ method: "GET" })
       total: Number(r.total),
       created_at: r.created_at,
       po_ids: poIds.get(r.id) ?? [],
+      has_payment: hasPayment(r),
     }));
   });
 
@@ -668,6 +675,10 @@ async function createInvoiceFor(
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!job) throw new Error("Ticket not found");
+  // A deleted ticket is not invoiced (owner, Dec 2, 2026: "16. go"; ticket-deleted.ts): an old
+  // link opened one as an ordinary ticket, and Make the invoice worked on it.
+  const deletedStop = deletedTicketProblem(job);
+  if (deletedStop) throw new Error(deletedStop);
   // M9 (owner, Oct 5): a Done ticket is reviewed (Authorized) before it is invoiced.
   if (!INVOICE_STAGES.includes(job.stage)) throw new Error(INVOICE_NEEDS_AUTH);
   // An inspection is not invoiced unless a manager chooses to bill it (owner, Nov 16): its
@@ -845,7 +856,7 @@ export async function ticketCustomerOnInvoices(
   const label = (inv: InvoiceRow) => invoiceLabel(inv);
   const stop = invoiceStopsCustomerChange(
     change,
-    live.map((inv) => ({ label: label(inv), status: inv.status })),
+    live.map((inv) => ({ label: label(inv), status: inv.status, has_payment: hasPayment(inv) })),
   );
   if (stop) throw new Error(stop);
   const drafts = live.filter((inv) => inv.status === "draft");

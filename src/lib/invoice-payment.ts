@@ -41,6 +41,16 @@ export const overpaidBy = (total: number | string | null, amount: number): numbe
   return over >= 0.01 ? over : 0;
 };
 
+/**
+ * The notes on an invoice with a payment on it (owner, Dec 2, 2026: "20. go"). Such an invoice
+ * has no Void button: the payment comes off first, with Edit payment and an amount of 0, and
+ * until now that was said only inside Edit payment's own window.
+ */
+export const PAYMENT_OFF_HOW =
+  "To take the payment off, press Edit payment and set the amount to 0.";
+export const PAID_INVOICE_NOTE = `This invoice is paid, so it can't be edited. A correction goes through Sage. ${PAYMENT_OFF_HOW} The invoice is then Final again.`;
+export const PART_PAID_INVOICE_NOTE = `This invoice is final with a payment recorded, so it can't be edited or voided. A correction goes through Sage. ${PAYMENT_OFF_HOW}`;
+
 /** Has a payment been recorded (an amount, or a day)? */
 export const hasPayment = (inv: Pick<PaymentFields, "paid_amount" | "paid_on">): boolean =>
   num(inv.paid_amount) > 0 || !!inv.paid_on;

@@ -22,6 +22,7 @@ import { describe, expect, it } from "vitest";
 import { businessNumbers } from "@/lib/owner-business";
 import { SERVICE_STAGES } from "@/lib/service.functions";
 import { ticketStageStrip } from "@/lib/stage-dates";
+import { invoiceCardsFor } from "@/lib/ticket-invoice-cards";
 import {
   endsAtAuthorized,
   INSPECTION_STAGES,
@@ -121,14 +122,19 @@ describe("3. an inspection ends at Authorized", () => {
     expect(block).toContain(
       "const signOff = endsAtAuthorized(job.service_type, !!job.invoice_id);",
     );
-    expect(block).toContain(
-      'if (job.stage === "done" && !job.invoice_id) return <AuthorizeCard job={job} signOff={signOff} />;',
-    );
+    // Rewritten Dec 2, 2026 (owner: "7. go"): which card shows is one rule now
+    // (lib/ticket-invoice-cards.ts invoiceCardsFor), so a Done ticket that still has an invoice
+    // also shows Needs authorization. For an inspection nothing changed, and the rule says so.
+    expect(block).toContain("const cards = invoiceCardsFor(job);");
+    expect(block).toContain("<AuthorizeCard key={card} job={job} signOff={signOff} />");
+    expect(invoiceCardsFor({ stage: "done", service_type: "inspection" })).toEqual(["authorize"]);
     // After the sign-off there is still no invoice card: a manager is offered "Invoice this
     // inspection" for the rare paid one (Nov 16), and nothing else.
-    expect(block).toContain(
-      'if (signOff) return job.stage === "authorized" ? <BillInspectionCard job={job} /> : null;',
-    );
+    expect(block).toContain("<BillInspectionCard key={card} job={job} />");
+    expect(invoiceCardsFor({ stage: "authorized", service_type: "inspection" })).toEqual([
+      "bill-inspection",
+    ]);
+    expect(invoiceCardsFor({ stage: "scheduled", service_type: "inspection" })).toEqual([]);
     expect(block).toContain(
       '"The inspection is done. Once it is reviewed and authorized, it is complete. Nothing is invoiced unless a manager then chooses to bill it."',
     );

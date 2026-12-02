@@ -101,12 +101,16 @@ import { savedWords } from "@/lib/board-phone";
 import {
   canCloseOut,
   isInspectionType,
+  MANAGER_ONLY_NOTE,
+  showsManagerOnlyNote,
   stageChoices,
   stageLocked,
   stagesForType,
   TYPE_LOCK_NOTE,
   typeLockedFor,
 } from "@/lib/ticket-stage";
+import { isDeletedTicket } from "@/lib/ticket-deleted";
+import { DeletedTicketBanner } from "@/components/service/deleted-ticket-banner";
 import {
   FIELD_DETAILS_NOTE,
   FIELD_DETAILS_NOTE_PLAIN,
@@ -1526,7 +1530,11 @@ function TicketEditor({ job, seed }: { job: ServiceJobWithTech | null; seed?: Se
   // Invoiced / Closed are the office's; a technician's ticket there is read-only for them (the
   // server refuses a technician's save of those stages).
   const officeStage = isTech && !!jobStage && !TECH_STAGES.includes(jobStage);
-  const canEdit = !job || officeOrAdmin || (job.technician_id === profile?.id && !officeStage);
+  // A deleted ticket opened from an old link (owner, Dec 2, 2026: "16. go"; ticket-deleted.ts):
+  // the banner says so and the page under it is read-only for everyone, until it is restored.
+  const deleted = isDeletedTicket(job);
+  const canEdit =
+    !deleted && (!job || officeOrAdmin || (job.technician_id === profile?.id && !officeStage));
   // Owner, Oct 1: Invoiced and Closed are a manager's. Anyone else is offered them only as the
   // ticket's current stage, and then the picker is read-only (the server and the database
   // refuse the same; an invoice sets them through its own path).
@@ -2758,6 +2766,9 @@ function TicketEditor({ job, seed }: { job: ServiceJobWithTech | null; seed?: Se
   return (
     // Stacked (owner, Oct 6): the whole ticket is one centred column.
     <div className={stacked ? "mx-auto max-w-5xl space-y-6" : "space-y-6"}>
+      {/* A deleted ticket says so first (owner, Dec 2, 2026: "16. go"), with Restore for the
+          people who may restore; everything under it is read-only. */}
+      {job && deleted && <DeletedTicketBanner job={job} />}
       <div className="space-y-2">
         <BackToList fieldPage={fieldPage} />
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2838,7 +2849,7 @@ function TicketEditor({ job, seed }: { job: ServiceJobWithTech | null; seed?: Se
                             }
                           : null
                       }
-                      onDelete={manager ? () => setConfirmDelete(true) : null}
+                      onDelete={manager && !deleted ? () => setConfirmDelete(true) : null}
                     />
                     {officeOrAdmin && (
                       <TicketDocumentsDialog
@@ -2866,6 +2877,13 @@ function TicketEditor({ job, seed }: { job: ServiceJobWithTech | null; seed?: Se
                   </>
                 )}
               </div>
+              {/* Owner, Dec 2, 2026 ("20. go"): an office person who is not a manager has no
+                trash icon and no Done in the picker, and nothing said who has. One line. */}
+              {!fieldPage && showsManagerOnlyNote(profile) && (
+                <p className="text-xs text-muted-foreground" data-line="manager-only">
+                  {MANAGER_ONLY_NOTE}
+                </p>
+              )}
               {/* Owner, Nov 18: Care Plan and Additional Services, under Open ticket and the
                 stage. They were on the property's line inside the ticket until then. */}
               <RoofCareButtons
@@ -2957,7 +2975,8 @@ function TicketEditor({ job, seed }: { job: ServiceJobWithTech | null; seed?: Se
         {job && <StageStrip cells={stageCells} label="Stages" tones={STAGE_DOTS} />}
       </div>
 
-      {ro && (
+      {/* The lock line is for a live ticket: a deleted one has its banner at the top. */}
+      {ro && !deleted && (
         <p className="flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
           <Lock className="h-4 w-4 shrink-0" />
           {officeStage && jobStage

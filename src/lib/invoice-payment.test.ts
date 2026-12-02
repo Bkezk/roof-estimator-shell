@@ -13,6 +13,7 @@ import {
   openSumOf,
   paidStatusFor,
   paidSumOf,
+  PART_PAID_INVOICE_NOTE,
   partlyPaid,
 } from "./invoice-payment";
 import { businessNumbers } from "./owner-business";
@@ -91,7 +92,10 @@ describe("the screens", () => {
       '{(status === "paid" || (status === "final" && hasPayment(inv))) && (',
     );
     expect(editor).toContain("const again = hasPayment(inv);");
-    expect(editor).toContain(
+    // Rewritten Dec 2, 2026 (owner: "20. go"): the note is a constant now (invoice-payment.ts),
+    // and it also says how the payment is taken off.
+    expect(editor).toContain("{PART_PAID_INVOICE_NOTE}");
+    expect(PART_PAID_INVOICE_NOTE).toContain(
       "This invoice is final with a payment recorded, so it can't be edited or voided.",
     );
     expect(editor).toContain("balance due ${money(balanceDue(r.invoice))}, so it stays Final");

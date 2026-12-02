@@ -41,6 +41,8 @@ import { readProfile } from "@/lib/profile-cache.server";
 import { siteHistorySummarySchema, type SiteHistorySummary } from "@/lib/service-history";
 import { MAX_HELPERS, confirmedCrew } from "@/lib/service-crew";
 import { isAnnotatableRole, photoMarksSchema, serializePhotoMarks } from "@/lib/photo-annotations";
+import { deletedPressProblem, deletedTicketProblem } from "@/lib/ticket-deleted";
+import { stopsOthersClocks } from "@/lib/ticket-taken-off";
 import { easternYmd, resolveFieldDay } from "@/lib/field-day";
 import {
   clockTransition,
@@ -77,7 +79,13 @@ import { googleGate, routedDrive } from "@/lib/drive-route";
 import { parseStreetAddress } from "@/lib/aerial-address";
 import { cleaningStop } from "@/lib/cleaning-required.server";
 import { planRowsStop } from "@/lib/inspection-answers.server";
-import { isFinishedStage, WORK_STAGES } from "@/lib/ticket-stages";
+import { FINISHED_STAGES, isFinishedStage, WORK_STAGES } from "@/lib/ticket-stages";
+import {
+  FINISHED_JOB_SELECT,
+  finishedSince,
+  finishedThisWeek,
+  type FinishedJob,
+} from "@/lib/my-finished-week";
 
 export const SERVICE_BUCKET = "service";
 export type TimeEntryRow = Database["public"]["Tables"]["service_time_entries"]["Row"];
@@ -192,6 +200,9 @@ async function openClock(ctx: Ctx, technicianId: string): Promise<Clock | null> 
 async function editableJob(ctx: Ctx, id: string): Promise<{ job: ServiceJobRow; p: Me }> {
   const p = await me(ctx);
   const job = await ownJob(ctx, id, p);
+  // A deleted ticket is read, not worked (owner, Dec 2, 2026: "16. go"; ticket-deleted.ts).
+  const deleted = deletedTicketProblem(job);
+  if (deleted) throw new Error(deleted);
   const problem = fieldEditProblem(p, job.stage, job.technician_id === ctx.userId);
   if (problem) throw new Error(problem);
   return { job, p };
@@ -393,6 +404,32 @@ export const myDay = createServerFn({ method: "GET" })
   });
 
 /**
+ * My tickets I finished in the last seven days (owner, Dec 2, 2026: "5. go";
+ * lib/my-finished-week.ts). My tickets lists only Open and Scheduled ones, so a ticket a
+ * technician finished was on no screen of his. Mine the way myDay counts a ticket as mine (its
+ * technician), not deleted. One small read: the few columns a row shows, and only tickets whose
+ * stage moved inside the week (a ticket cannot become Done without that); the rule then keeps
+ * the ones finished inside it, newest first.
+ */
+export const myFinishedWeek = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<FinishedJob[]> => {
+    await me(context); // Service access
+    const since = finishedSince();
+    const { data, error } = await context.supabase
+      .from("service_jobs")
+      .select(FINISHED_JOB_SELECT)
+      .is("deleted_at", null)
+      .in("stage", [...FINISHED_STAGES])
+      .eq("technician_id", context.userId)
+      .gte("stage_changed_at", since)
+      .order("stage_changed_at", { ascending: false })
+      .limit(100);
+    if (error) throw new Error(error.message);
+    return finishedThisWeek(data ?? [], since);
+  });
+
+/**
  * site_history_summaries(uuid[]) — one call for several tickets' strips (the generated types do
  * not list it; the same PostgREST call as service-history.functions.ts rawRpc). A failure signs
  * nothing: the cards fall back to their own read.
@@ -549,6 +586,11 @@ export const setFieldStatus = createServerFn({ method: "POST" })
     const who = nameOf(p);
     const open = await openClock(context, tech);
     const clockHere = open?.service_job_id === job.id ? open : null;
+    // A deleted ticket takes no clock press and is not completed (owner, Dec 2, 2026: "16. go";
+    // ticket-deleted.ts). A press that only stops a clock already running there still goes
+    // through, so nobody is left with a clock he cannot stop. Asked before anything is written.
+    const deleted = deletedPressProblem(job, data.to, !!clockHere);
+    if (deleted) throw new Error(deleted);
     // The OTHER ticket the clock is on (its lead, and its name for the toast), read once.
     const other =
       open && open.service_job_id !== job.id
@@ -1846,6 +1888,9 @@ export const saveCloseout = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<ServiceJobRow> => {
     const p = await me(context);
     const job = await ownJob(context, data.id);
+    // A deleted ticket's close-out is not written (owner, Dec 2, 2026; ticket-deleted.ts).
+    const deletedStop = deletedTicketProblem(job);
+    if (deletedStop) throw new Error(deletedStop);
     const { id, ...fields } = data;
     const patch: Database["public"]["Tables"]["service_jobs"]["Update"] = {
       updated_by_name: nameOf(p),
@@ -1891,6 +1936,8 @@ export const setJobCrew = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<ServiceJobRow> => {
     const p = await me(context);
     const job = await ownJob(context, data.id);
+    const deletedStop = deletedTicketProblem(job);
+    if (deletedStop) throw new Error(deletedStop);
     // The lead technician answers; a manager may too. Anyone else in the office asks a manager
     // (RLS service_job_techs_lead lets only the lead write besides a manager).
     if (!managesTickets(p) && job.technician_id !== context.userId)
@@ -1905,6 +1952,18 @@ export const setJobCrew = createServerFn({ method: "POST" })
       await readCrew(sb, job.id, { rates: managesTickets(p) }),
       job.technician_id,
       data.others,
+    );
+    // A crew member left out of the answer while his clock runs on this ticket (owner, Dec 2,
+    // 2026: "12. go"; ticket-taken-off.ts): he could no longer write time here, and his next
+    // press lost what he had worked. A manager's answer stops his clock first, with the office's
+    // own routine, so the time is kept. The lead cannot stop another person's clock (the
+    // database's rule): his answer is refused in plain words, and nothing is written.
+    const { stopClocksOfPeopleTakenOff } = await import("@/lib/ticket-taken-off.server");
+    await stopClocksOfPeopleTakenOff(
+      sb,
+      job,
+      { technician_id: job.technician_id, others: data.others },
+      { id: context.userId, name: nameOf(p), stopsOthers: stopsOthersClocks(p) },
     );
     const helper_count = await writeCrew(sb, job.id, rows);
     const { data: row, error } = await sb

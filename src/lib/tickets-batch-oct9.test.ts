@@ -18,6 +18,7 @@ import { describe, expect, it } from "vitest";
 import { BUSINESS_HREFS, TO_INVOICE_STAGES } from "@/lib/owner-business";
 import { AWAITING_INVOICE_TITLE } from "@/lib/invoice-search";
 import { SERVICE_TYPES } from "@/lib/service.functions";
+import { invoiceCardsFor } from "@/lib/ticket-invoice-cards";
 import {
   assignedStage,
   AWAITING_INVOICE_STAGE,
@@ -156,9 +157,12 @@ describe("S7. at Done the Needs authorization card leads the right column; two s
     expect(last).toBeGreaterThan(aside.indexOf("<TicketFieldSections"));
   });
   it("Mark authorized (AuthorizeCard) and Make the invoice (InvoiceCard) are separate buttons in separate cards", () => {
-    expect(block).toContain(
-      'if (job.stage === "done" && !job.invoice_id) return <AuthorizeCard job={job} signOff={signOff} />;',
-    );
+    // Rewritten Dec 2, 2026 (owner: "7. go"): which card shows is one rule now
+    // (lib/ticket-invoice-cards.ts). A Done ticket shows Needs authorization; one that still
+    // has an invoice shows its Invoice card under it. Still two cards, two buttons.
+    expect(block).toContain("const cards = invoiceCardsFor(job);");
+    expect(block).toContain("<AuthorizeCard key={card} job={job} signOff={signOff} />");
+    expect(invoiceCardsFor({ stage: "done", service_type: "repair" })).toEqual(["authorize"]);
     const auth = block.slice(
       block.indexOf("function AuthorizeCard("),
       block.indexOf("function InvoiceCard("),

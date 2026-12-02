@@ -51,6 +51,7 @@ import { isFieldOnly } from "@/lib/access";
 import {
   myClock,
   myDay,
+  myFinishedWeek,
   setFieldStatus,
   type FieldStatusResult,
   type MyClock,
@@ -59,6 +60,13 @@ import {
 import type { ServiceJobWithTech } from "@/lib/service.functions";
 import { seedJobFromToday } from "@/lib/job-cache";
 import { CLOCK_MOVED_LINE, cardActions, pressLine, runningLabel } from "@/lib/tech-clock";
+import {
+  EVERY_STAGE_LINK,
+  FINISHED_WEEK_NOTE,
+  FINISHED_WEEK_TITLE,
+  finishedAt,
+  finishedTicketSearch,
+} from "@/lib/my-finished-week";
 import { Button } from "@/components/ui/button";
 import { CrewBox } from "@/components/service/crew-box";
 import { RateBadge } from "@/components/service/rate-badge";
@@ -140,7 +148,35 @@ function useClockPress(ticket: { id: string; number: number; customer_name: stri
       for (const k of keys) void qc.invalidateQueries({ queryKey: k });
     },
     onError: (e) => loudError("The clock did not move", e),
+    // A refused press usually means this page is behind (owner, Dec 2, 2026, "12. go": the
+    // office gave the ticket to someone else and stopped his clock there). The day and the
+    // clock are read again, so the banner and the cards show what is true now.
+    onSettled: (_r, e) => {
+      if (!e) return;
+      void qc.invalidateQueries({ queryKey: fieldKeys.today });
+      void qc.invalidateQueries({ queryKey: fieldKeys.clock });
+    },
   });
+}
+
+/**
+ * "Every stage, on the Service page" (owner, Dec 2, 2026: "5. go"). The Service list is the
+ * office's, and a technician-only login is sent straight back to My tickets from it
+ * (routes/service.tsx), so the link went nowhere for him. He is not shown it; everyone else
+ * keeps it. Not shown until the profile is known either, so it never flashes first.
+ */
+function EveryStageLink() {
+  const { profile } = useAuth();
+  if (!profile || isFieldOnly(profile)) return null;
+  return (
+    <Link
+      to="/service"
+      className="inline-flex min-h-11 items-center text-sm text-primary underline-offset-2 hover:underline"
+      data-link="every-stage"
+    >
+      {EVERY_STAGE_LINK}
+    </Link>
+  );
 }
 
 export function TodayPage() {
@@ -184,12 +220,7 @@ export function TodayPage() {
         <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight">My tickets</h1>
           <p className="text-sm text-muted-foreground">{title}</p>
-          <Link
-            to="/service"
-            className="inline-flex min-h-11 items-center text-sm text-primary underline-offset-2 hover:underline"
-          >
-            Every stage, on the Service page
-          </Link>
+          <EveryStageLink />
         </div>
         <Button
           variant="outline"
@@ -249,7 +280,86 @@ export function TodayPage() {
           )}
         </>
       )}
+      <FinishedThisWeek />
     </div>
+  );
+}
+
+/**
+ * "Finished this week" (owner, Dec 2, 2026: "5. go"; lib/my-finished-week.ts): a folded list
+ * under the open tickets of the ones this person finished in the last seven days, newest first.
+ * Until now a finished ticket was on no screen of a technician's. A row opens the ticket's
+ * workflow, where a technician opens a ticket; what can still be changed there is the
+ * workflow's own rule. Nothing is drawn while there is none to list.
+ */
+function FinishedThisWeek() {
+  const { session } = useAuth();
+  const finishedFn = useServerFn(myFinishedWeek);
+  const q = useQuery({
+    // Under My tickets' own key: a Complete that re-reads the day re-reads this too.
+    queryKey: [...fieldKeys.today, "finished"],
+    queryFn: () => finishedFn(),
+    enabled: !!session,
+    staleTime: 60_000,
+  });
+  if (q.error)
+    return (
+      <p
+        className="flex items-center gap-2 rounded-md border border-destructive px-3 py-2 text-sm text-destructive"
+        data-finished-week="error"
+      >
+        <AlertTriangle className="h-4 w-4 shrink-0" /> Could not load your finished tickets:{" "}
+        {errText(q.error)}
+      </p>
+    );
+  const rows = q.data ?? [];
+  if (rows.length === 0) return null;
+  return (
+    <details className="rounded-lg border" data-finished-week>
+      <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-4 text-sm font-semibold">
+        <span>
+          {FINISHED_WEEK_TITLE}
+          <span className="ml-2 font-normal text-muted-foreground">{rows.length}</span>
+        </span>
+      </summary>
+      <div className="space-y-1 border-t px-4 py-3">
+        <ul className="divide-y">
+          {rows.map((t) => {
+            const at = finishedAt(t);
+            return (
+              <li key={t.id}>
+                <Link
+                  to="/service"
+                  search={finishedTicketSearch(t.id)}
+                  className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 py-2 text-sm underline-offset-2 hover:underline"
+                  data-finished-ticket={t.number}
+                >
+                  <span className="min-w-0 font-medium">
+                    #{t.number} · {t.customer_name}
+                    {t.site_name ? (
+                      <span className="font-normal text-muted-foreground"> · {t.site_name}</span>
+                    ) : null}
+                  </span>
+                  {at && (
+                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {new Date(at).toLocaleDateString("en-US", {
+                        weekday: "short",
+                        month: "short",
+                        day: "numeric",
+                      })}
+                    </span>
+                  )}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+        <p className="pt-1 text-sm text-muted-foreground" data-finished-week-note>
+          {FINISHED_WEEK_NOTE}
+        </p>
+      </div>
+    </details>
   );
 }
 

@@ -20,6 +20,12 @@
  * the only clock alive at Done is one the technician forgot, and it would tick until noticed);
  * the technician's own Complete closes its clock itself and never comes through here. Open and
  * Scheduled leave the clock alone.
+ *
+ * `stopClocksBecause` (owner, Dec 2, 2026: "12. go"): the same stop for a reason that is not a
+ * stage. A ticket taken from a technician while his clock runs on it, a crew member no longer
+ * named, a person removed, a ticket deleted: his clock is closed first, the same way, so the
+ * time is kept (ticket-taken-off.ts has the rule and the words). Both go through `stopClocks`,
+ * the one routine that closes a clock for the office.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -90,12 +96,55 @@ export async function stopClocksForOffice(
   now: Date = new Date(),
 ): Promise<{ stopped: number }> {
   if (!CLOCK_CLOSING_STAGES.includes(stage)) return { stopped: 0 };
-  const { data: rows, error } = await sb
+  return stopClocks(sb, job, actor, now, {
+    note: (own) => clockStoppedNote(stage, own),
+  });
+}
+
+/**
+ * The same stop for a reason that is not a stage (owner, Dec 2, 2026, "12. go"; the rule and
+ * the words are ticket-taken-off.ts): the clocks of the people a write takes off the ticket
+ * (`only`), or every clock on a ticket that is being deleted. One routine closes a clock for
+ * the office, whatever the reason, so the entry, the mistap rule and the Timeline row never
+ * drift. With `only`, the ticket's field status is left to the caller's own write: it is
+ * cleared there when the lead is the one taken off, and not when a crew member is.
+ */
+export async function stopClocksBecause(
+  sb: Client,
+  job: { id: string; number: number },
+  why: { note: string; only?: readonly string[] },
+  actor: { id: string; name: string | null },
+  now: Date = new Date(),
+): Promise<{ stopped: number }> {
+  if (why.only && why.only.length === 0) return { stopped: 0 };
+  return stopClocks(sb, job, actor, now, {
+    note: () => why.note,
+    ...(why.only ? { only: why.only, keepFieldStatus: true } : {}),
+  });
+}
+
+/** The one routine: read the clocks on the ticket, close each as Leave site would, log it. */
+async function stopClocks(
+  sb: Client,
+  job: { id: string; number: number },
+  actor: { id: string; name: string | null },
+  now: Date,
+  opts: {
+    /** The Timeline row's words; `own` when the person stopped their own clock. */
+    note: (own: boolean) => string;
+    /** Only these people's clocks; left out, every clock on the ticket. */
+    only?: readonly string[];
+    /** Leave the ticket's field status to the caller. */
+    keepFieldStatus?: boolean;
+  },
+): Promise<{ stopped: number }> {
+  const { data: all, error } = await sb
     .from("service_tech_clock")
     .select("technician_id, service_job_id, kind, started_at, helper_count")
     .eq("service_job_id", job.id);
   if (error)
     throw new Error(`Could not read the clocks on ticket #${job.number}: ${error.message}`);
+  const rows = opts.only ? (all ?? []).filter((r) => opts.only!.includes(r.technician_id)) : all;
   if (!rows?.length) return { stopped: 0 };
   // The office's day is the Eastern one (field-day.ts), the only one the server can see.
   const day = resolveFieldDay(undefined, now);
@@ -123,7 +172,7 @@ export async function stopClocksForOffice(
       service_job_id: job.id,
       kind: "field",
       field_status: null,
-      note: clockStoppedNote(stage, open.technician_id === actor.id),
+      note: opts.note(open.technician_id === actor.id),
       by_user: actor.id,
       by_name: actor.name,
       meta: {
@@ -137,6 +186,7 @@ export async function stopClocksForOffice(
         `The clock on ticket ${label} is stopped and its time written, but the timeline row was not: ${evErr.message}`,
       );
   }
+  if (opts.keepFieldStatus) return { stopped: rows.length };
   // Nobody is en route to or on site at a ticket the office closed: the lead's whereabouts go.
   const { error: fsErr } = await sb
     .from("service_jobs")
