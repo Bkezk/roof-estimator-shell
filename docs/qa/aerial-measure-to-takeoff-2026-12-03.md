@@ -160,5 +160,17 @@ the box's line on the ticket ("1 issue, 2 penetrations") and the takeoff's messa
 The marks keep their names in the code and in the saved data (`pin`, `count`), so saved markups
 read as before.
 
+## Ticket to takeoff to bid, end to end (Dec 3)
+
+Owner: "so the whole workflow from ticket aerial to takeoff to bid works correctly and everything
+is calculated correctly?". Run on a temporary ticket in a browser, the bid not saved: on the
+ticket an Area of 6,398 sq ft, a parapet Line of 92 ft at 36 in drawn on the Area's top corners,
+a curb 26 × 26 × 12, a 4 in pipe and a drain. The takeoff's Quantities: Section 1 6,398 sq ft
+with its top side tagged parapet (92.4 ft), Parapet 1 92.4 ft at 36 in, Curb 1 26 × 26, Pipe 1 at
+4 in, Drain 1. Create bid opened the estimator with one section of 6,397.7 sq ft (323.3 ft of
+edge), Parapet 1 at 92.4 ft with a 36 in vertical (band 31"-48"), and Curb 1 at A 26, B 26, C 12;
+the pipe was placed, and the drain was listed to add by hand because no boot and ring were
+picked, as for a drain drawn in the takeoff. Everything temporary was removed.
+
 Not built: the scroll wheel on the ticket's picture (offered, not asked for), and a line on the
 opportunity.
