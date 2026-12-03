@@ -16,9 +16,11 @@
  * toggle), so adjoining sections share corners and edges. Under the Areas list, the Tags and the
  * Text marks are listed too; clicking a row pulses that mark on the picture.
  *
- * "Save markup" stores a PNG of the picture (imagery + outline + marks + the legend) on
- * the ticket as its aerial photo and the vector JSON beside it; re-opening the section loads the
- * last saved markup for editing. No auto-save. Nothing here creates repairs or bids.
+ * A save stores a PNG of the picture (imagery + outline + marks + the legend) on the ticket as its
+ * aerial photo and the vector JSON beside it; re-opening the section loads the last saved markup
+ * for editing. Since Dec 3, 2026 it saves by itself a moment after each change (owner: "the
+ * markup should auto save please instead of having to manually save"; src/lib/aerial-autosave.ts).
+ * Nothing here creates repairs or bids.
  *
  * Geometry and the PNG painter are pure (src/lib/aerial-geo.ts, src/lib/aerial-markup.ts); the
  * server side is src/lib/service-aerial.functions.ts.
@@ -50,7 +52,8 @@ import {
 } from "lucide-react";
 
 import { canAccess, isOffice } from "@/lib/access";
-import { COUNT_HINT, LINE_HINT } from "@/lib/aerial-measure";
+import { COUNT_HINT, LINE_HINT, MOVE_HINT } from "@/lib/aerial-measure";
+import { AUTOSAVE_MS, autosaveDue, autosaveLine } from "@/lib/aerial-autosave";
 import {
   MeasureForm,
   MeasureLists,
@@ -120,6 +123,8 @@ import {
   markupReducer,
   markupSummary,
   newAnnotationId,
+  markAt,
+  movedMark,
   paintOverlay,
   parseMarkup,
   pathD,
@@ -272,7 +277,8 @@ function AerialBody({ job, canEdit }: { job: ServiceJobRow; canEdit: boolean }) 
       </p>
     );
   return (
-    <AerialEditor key={q.data.saved?.photo.id ?? "new"} job={job} data={q.data} canEdit={canEdit} />
+    // One editor per ticket: its own saves (every few seconds now) must not start it over.
+    <AerialEditor key={job.id} job={job} data={q.data} canEdit={canEdit} />
   );
 }
 
@@ -310,7 +316,17 @@ function AerialEditor({
     data.saved?.markup.annotations ?? [],
     emptyHistory,
   );
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirtyRaw] = useState(false);
+  // Each change bumps `rev`; a save that started at an older rev leaves the markup dirty.
+  const [rev, setRev] = useState(0);
+  const revRef = useRef(0);
+  const setDirty = (d: boolean) => {
+    if (d) {
+      revRef.current += 1;
+      setRev(revRef.current);
+    }
+    setDirtyRaw(d);
+  };
   const dispatch = (a: MarkupAction) => {
     dispatchRaw(a);
     setDirty(true);
@@ -565,8 +581,10 @@ function AerialEditor({
     onError: (e) => toast.error(`Could not pick that building: ${errText(e)}`),
   });
 
+  const [savedAt, setSavedAt] = useState<string | null>(data.saved?.photo.created_at ?? null);
+  const [failed, setFailed] = useState<{ rev: number; why: string } | null>(null);
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (_rev: number) => {
       if (!view || !imagery) throw new Error("No aerial to save");
       const markup = serializeMarkup({
         v: 1,
@@ -587,15 +605,54 @@ function AerialEditor({
         throw e;
       }
     },
-    onSuccess: () => {
-      setDirty(false);
-      toast.success("Markup saved to the ticket");
+    onSuccess: (row, startedAt) => {
+      // Saved quietly (it saves after every change): the line under the picture says so.
+      if (revRef.current === startedAt) setDirtyRaw(false);
+      setFailed(null);
+      setSavedAt(row.created_at);
       void qc.invalidateQueries({ queryKey: fieldKeys.photos(job.id) });
       void qc.invalidateQueries({ queryKey: fieldKeys.events(job.id) });
-      void qc.invalidateQueries({ queryKey: aerialKey(job.id) });
     },
-    onError: (e) => loudError("Could not save the markup", e),
+    onError: (e, startedAt) => {
+      // Said once, loudly; it tries again at the next change or with Try again.
+      if (!failed) loudError("Could not save the markup", e);
+      setFailed({ rev: startedAt, why: errText(e) });
+    },
   });
+  // Something half done waits: a Line or an Area being drawn, a form open.
+  const halfDone = lineDraft.length > 0 || drawing(areaDraw) || !!pending || !!measure;
+  useEffect(() => {
+    if (
+      !autosaveDue({
+        canEdit,
+        dirty,
+        saving: save.isPending,
+        halfDone,
+        noPicture: !view || !imagery,
+      }) ||
+      failed?.rev === rev
+    )
+      return;
+    const id = window.setTimeout(() => save.mutate(revRef.current), AUTOSAVE_MS);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canEdit, dirty, rev, save.isPending, halfDone, !!view, !!imagery, failed?.rev]);
+  // Leaving the page with a change not saved: the browser asks first.
+  useEffect(() => {
+    if (!dirty && !save.isPending) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty, save.isPending]);
+  // Closing the Aerial box (or leaving the ticket) with a change not yet saved saves it then.
+  const flush = useRef<() => void>(() => {});
+  flush.current = () => {
+    if (dirty && !save.isPending && !halfDone && view && imagery) save.mutate(revRef.current);
+  };
+  useEffect(() => () => flush.current(), []);
 
   const pickDialog = (
     <Dialog open={pickOpen} onOpenChange={(o) => !pick.isPending && setPickOpen(o)}>
@@ -754,6 +811,11 @@ function AerialEditor({
           )}
         </div>
       )}
+      {canEdit && tool === "move" && (
+        <p className="text-xs text-muted-foreground" data-hint="move">
+          {MOVE_HINT}
+        </p>
+      )}
       {canEdit && tool === "count" && (
         <p className="text-xs text-muted-foreground" data-hint="count">
           {COUNT_HINT}
@@ -795,6 +857,14 @@ function AerialEditor({
             )
           }
           measure={measure}
+          onMoveMark={
+            canEdit
+              ? (id, at) => {
+                  const m = history.annotations.find((a) => a.id === id);
+                  if (m) dispatch({ type: "update", annotation: movedMark(m, at) });
+                }
+              : undefined
+          }
           flash={flash}
           draft={pending}
         >
@@ -1175,29 +1245,36 @@ function AerialEditor({
       )}
 
       <div className="flex flex-wrap items-center gap-3">
-        {canEdit && (
-          <Button
-            type="button"
-            disabled={save.isPending}
-            onClick={() => save.mutate()}
-            className="h-11"
-          >
-            {save.isPending ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <Save className="mr-2 h-4 w-4" />
-            )}
-            Save markup
-          </Button>
-        )}
-        <span className="text-xs text-muted-foreground">
-          {markupSummary(history.annotations)}
-          {dirty
-            ? " · unsaved"
-            : data.saved
-              ? ` · saved ${whenShort(data.saved.photo.created_at)}`
+        <span
+          className={`flex items-center gap-1 text-xs ${failed ? "font-medium text-destructive" : "text-muted-foreground"}`}
+          data-autosave={failed ? "failed" : save.isPending || dirty ? "saving" : "saved"}
+          role="status"
+        >
+          {save.isPending && <Loader2 className="h-3 w-3 animate-spin" />}
+          {markupSummary(history.annotations)} ·{" "}
+          {canEdit
+            ? autosaveLine({
+                dirty,
+                saving: save.isPending,
+                halfDone,
+                failed: failed?.why ?? null,
+                savedWhen: savedAt ? whenShort(savedAt) : null,
+              })
+            : savedAt
+              ? `saved ${whenShort(savedAt)}`
               : ""}
         </span>
+        {failed && canEdit && (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11"
+            disabled={save.isPending}
+            onClick={() => save.mutate(revRef.current)}
+          >
+            <Save className="mr-2 h-4 w-4" /> Try again
+          </Button>
+        )}
         {data.saved && <PhotoThumb photo={data.saved.photo} size="sm" />}
         {mayTakeoff && (
           <OpenAsTakeoff
@@ -1340,7 +1417,7 @@ function Toolbar(props: {
 export function Stage({
   view,
   sources,
-  annotations,
+  annotations: given,
   tool,
   color,
   areaDraw,
@@ -1351,6 +1428,7 @@ export function Stage({
   onLineTap,
   onCountTap,
   measure = null,
+  onMoveMark,
   flash,
   draft,
   onPicture,
@@ -1373,6 +1451,11 @@ export function Stage({
   onCountTap?: (at: LngLat) => void;
   /** A Line or a Count being named in its form. */
   measure?: MeasurePending | null;
+  /**
+   * A Tag, Text or Count dragged with the Move tool to a new spot (Dec 3, 2026: "you cant move
+   * the text once you have it on there"). Absent: nothing moves (a read-only ticket).
+   */
+  onMoveMark?: ((id: string, at: LngLat) => void) | undefined;
   /** The mark to pulse (its row was clicked), or null. */
   flash: string | null;
   /** A tag being placed (owner, Oct 8): drawn at once, with its label as it is typed. */
@@ -1396,6 +1479,14 @@ export function Stage({
   const [touch, setTouch] = useState(false);
   /** The mouse over the picture while the Line tool is on (the live side); never a finger. */
   const [hover, setHover] = useState<Pt | null>(null);
+  /** A Tag, Text or Count being dragged with the Move tool: drawn where it is being taken. */
+  const [markDrag, setMarkDrag] = useState<{ id: string; at: LngLat; moved: boolean } | null>(null);
+  const markDragRef = useRef<{ id: string; from: Pt; at: LngLat; moved: boolean } | null>(null);
+  const annotations = useMemo(
+    () =>
+      markDrag ? given.map((a) => (a.id === markDrag.id ? movedMark(a, markDrag.at) : a)) : given,
+    [given, markDrag],
+  );
   const tiles = sources.flatMap((s) => tilesForView(view, s));
   // How each tile in view ended: true loaded, false failed, absent still on its way. A tile
   // that leaves the view is forgotten: it is asked for again when it comes back.
@@ -1473,10 +1564,27 @@ export function Stage({
       return;
     }
     svg.current?.setPointerCapture(e.pointerId);
+    // The Move tool: a press on a Tag, Text or Count takes it; anywhere else moves the picture.
+    const hitId = onMoveMark ? markAt(view, p, given, e.pointerType === "touch" ? 14 : 6) : null;
+    const hitMark = hitId ? given.find((a) => a.id === hitId) : undefined;
+    if (hitMark && "at" in hitMark) {
+      markDragRef.current = { id: hitMark.id, from: p, at: hitMark.at, moved: false };
+      setMarkDrag({ id: hitMark.id, at: hitMark.at, moved: false });
+      return;
+    }
     drag.current = { x: p[0], y: p[1], view };
   };
   const move = (e: React.PointerEvent<SVGSVGElement>) => {
     const p = toView(e);
+    const md = markDragRef.current;
+    if (md) {
+      // A few pixels of wobble is still a press, not a move.
+      const moved = md.moved || Math.hypot(p[0] - md.from[0], p[1] - md.from[1]) > 3;
+      const at = unproject(view, p[0], p[1]);
+      markDragRef.current = { ...md, at, moved };
+      setMarkDrag({ id: md.id, at, moved });
+      return;
+    }
     if (drag.current) {
       const d = drag.current;
       onView(panView(d.view, p[0] - d.x, p[1] - d.y));
@@ -1493,6 +1601,13 @@ export function Stage({
   };
   const up = (e: React.PointerEvent<SVGSVGElement>) => {
     drag.current = null;
+    const md = markDragRef.current;
+    if (md) {
+      markDragRef.current = null;
+      setMarkDrag(null);
+      if (md.moved && e.type !== "pointercancel") onMoveMark?.(md.id, md.at);
+      return;
+    }
     if (areaPointer.current === null || e.pointerId !== areaPointer.current) return;
     areaPointer.current = null;
     if (e.type === "pointercancel") {

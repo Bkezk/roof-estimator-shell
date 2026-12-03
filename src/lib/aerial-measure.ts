@@ -187,3 +187,7 @@ export const LINE_HINT =
   "Tap along the edge. Tap the last point again, double-tap or press Finish to end. A tap near a corner joins it.";
 /** The hint under the toolbar while the Count tool is on. */
 export const COUNT_HINT = "Tap each curb, drain, pipe, vent or scupper, then pick what it is.";
+
+/** The hint under the toolbar while the Move tool is on (Dec 3, 2026). */
+export const MOVE_HINT =
+  "Drag a tag, text or count to move it. Drag anywhere else to move the picture.";

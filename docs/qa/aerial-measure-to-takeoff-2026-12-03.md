@@ -105,5 +105,30 @@ bottom sheet; the marked-up PDF printed the section, the parapet, the curb, the 
 deficiency and the three texts on the picture, and the deficiency with its note on its own page.
 Everything temporary was then removed and the ticket counter put back.
 
+## Saving by itself, and moving a mark (Dec 3)
+
+Owner: "the markup should auto save please instead of having to manually save", then "you cant
+move the text once you have it on there can you fix that?".
+
+- The ticket's Aerial saves itself 1.5 seconds after the last change. There is no Save markup
+  button. It waits while a Line or an Area is being drawn or a form is open, saves one at a time,
+  and says where it stands under the picture: "Saving…", "Saved 3:26 PM", "Saves once this is
+  added", or "Not saved: …" with Try again (said loudly once; the next change tries again).
+  Leaving the page with a change not saved asks first; closing the box saves it. The rules are
+  `src/lib/aerial-autosave.ts`.
+- The ticket's timeline gets one "Photo added" line per sitting: a save by the same person within
+  30 minutes of their last aerial line adds none (`aerialEventDue`, in `saveTicketAerial`).
+- The editor is no longer started over by its own saves (its key was the saved picture's id).
+- With the Move tool a Tag, a Text or a Count is dragged to a new spot (a finger gets a wider
+  target); a drag anywhere else still moves the picture. One drag is one Undo. The hint under the
+  toolbar says so. The hit rule is `markAt` in `src/lib/aerial-markup.ts`.
+
+Proof: `src/lib/aerial-autosave-move-dec03.test.ts`. In a browser on a temporary ticket: on a
+computer a text saved itself ("Saving…" then "Saved"), was dragged and saved itself again, with
+one picture row and one timeline line; on an iPhone (emulated, real touch events) a Count was
+added and dragged by touch and saved itself both times; a text from the ticket was dragged in the
+takeoff with the Select tool and stayed there. Everything temporary was removed and the ticket
+counter put back by the largest number left (a real ticket, #6079, had been made that day).
+
 Not built: the scroll wheel on the ticket's picture (offered, not asked for), and a line on the
 opportunity.

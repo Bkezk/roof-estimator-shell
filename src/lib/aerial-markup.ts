@@ -774,3 +774,43 @@ export function tapsLastPoint(
   const [x, y] = project(view, last);
   return Math.hypot(x - p[0], y - p[1]) <= tol;
 }
+
+// ── Moving a mark (Dec 3, 2026) ────────────────────────────────────────────────────────────
+
+/**
+ * The Tag, Text or Count under a press at `p` (view px), topmost first (tags are drawn over text,
+ * text over counts), or null. `pad` widens every target (more on a finger). A text's box is its
+ * words, bold 20 px from its anchor, vertically centred: about 0.62 em a character.
+ */
+export function markAt(
+  view: AerialView,
+  p: Pt,
+  annotations: readonly Annotation[],
+  pad = 6,
+): string | null {
+  const order = [...annotations].reverse();
+  const hit = (kind: Annotation["kind"]) =>
+    order.find((a) => {
+      if (a.kind !== kind || !("at" in a)) return false;
+      const [x, y] = project(view, a.at);
+      if (a.kind === "text") {
+        const w = Math.max(24, a.text.length * 12.4);
+        return p[0] >= x - pad && p[0] <= x + w + pad && Math.abs(p[1] - y) <= 12 + pad;
+      }
+      if (a.kind === "pin") {
+        if (Math.hypot(p[0] - x, p[1] - y) <= PIN_R + pad) return true;
+        // Its label beside it counts too.
+        const w = a.label.length * 9.9;
+        return (
+          p[0] >= x + PIN_R && p[0] <= x + PIN_R + 4 + w + pad && Math.abs(p[1] - y) <= 10 + pad
+        );
+      }
+      return Math.hypot(p[0] - x, p[1] - y) <= COUNT_R + pad;
+    })?.id ?? null;
+  return hit("pin") ?? hit("text") ?? hit("count");
+}
+
+/** A Tag, Text or Count moved to `at`; any other mark is returned as it is. */
+export function movedMark(a: Annotation, at: LngLat): Annotation {
+  return a.kind === "pin" || a.kind === "text" || a.kind === "count" ? { ...a, at } : a;
+}

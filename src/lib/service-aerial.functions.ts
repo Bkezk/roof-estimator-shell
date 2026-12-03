@@ -16,6 +16,7 @@
  * Nothing here creates repairs or bids. Access: Service; a technician saves only on their own
  * tickets (RLS + the checks here).
  */
+import { aerialEventDue } from "@/lib/aerial-autosave";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -1347,15 +1348,26 @@ export const saveTicketAerial = createServerFn({ method: "POST" })
         );
       await sb.storage.from("service").remove(old.map((r) => r.storage_path));
     }
-    await sb.from("service_job_events").insert({
-      service_job_id: job.id,
-      kind: "photo",
-      by_user: context.userId,
-      by_name: nameOf(p),
-      meta: {
-        role: "aerial",
-        tags: data.markup.annotations.filter((a) => a.kind === "pin").length,
-      } as Json,
-    });
+    // The Aerial saves by itself (Dec 3, 2026): one timeline line per sitting, not per save.
+    const { data: lastLine } = await sb
+      .from("service_job_events")
+      .select("by_user, at")
+      .eq("service_job_id", job.id)
+      .eq("kind", "photo")
+      .eq("meta->>role", "aerial")
+      .order("at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (aerialEventDue(lastLine, context.userId, new Date()))
+      await sb.from("service_job_events").insert({
+        service_job_id: job.id,
+        kind: "photo",
+        by_user: context.userId,
+        by_name: nameOf(p),
+        meta: {
+          role: "aerial",
+          tags: data.markup.annotations.filter((a) => a.kind === "pin").length,
+        } as Json,
+      });
     return row;
   });
