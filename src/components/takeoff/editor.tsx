@@ -62,6 +62,7 @@ import {
   bidBlocker,
   deficiencyNumbers,
   feetPerPx,
+  nextColor,
   rotatePoints,
   rotateScale,
   takeoffQuantities,
@@ -669,6 +670,15 @@ function LoadedEditor({ row }: { row: TakeoffWithBid }) {
   const unscaledOtherPages = pages.filter((x) => x.index !== page.index && !x.scale).length;
   const updateObject = (id: string, fn: (o: TakeoffObject) => TakeoffObject) =>
     commit((os) => os.map((o) => (o.id === id ? fn(o) : o)), `update:${id}`);
+  // A text's words typed again on the plan (one undo step; nothing when the text is gone).
+  const editText = (id: string, text: string) =>
+    commit((os) =>
+      os.some((o) => o.id === id && o.kind === "text")
+        ? os.map((o) =>
+            o.id === id && o.kind === "text" ? { ...o, attrs: { ...o.attrs, text } } : o,
+          )
+        : os,
+    );
   const deleteObject = (id: string) => {
     commit((os) => os.filter((o) => o.id !== id));
     if (selectedId === id) setSelectedId(null);
@@ -1279,6 +1289,8 @@ function LoadedEditor({ row }: { row: TakeoffWithBid }) {
             deficiencyNumbers={defNumbers}
             onOpenDeficiency={setLightbox}
             touch={touch}
+            onEditText={editText}
+            textColor={nextColor("text", objects)}
           />
         </div>
 

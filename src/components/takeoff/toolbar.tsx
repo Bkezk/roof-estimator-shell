@@ -38,6 +38,7 @@ import {
   Spline,
   Square,
   SquareDashed,
+  Type,
   ZoomIn,
   ZoomOut,
   type LucideIcon,
@@ -130,6 +131,12 @@ const TOOLS: Array<{ tool: Tool; label: string; purpose: string; icon: LucideIco
     label: "Penetrations",
     purpose: "drop a pin per item: drains, stacks, curbs, deficiencies",
     icon: MapPin,
+  },
+  {
+    tool: "text",
+    label: "Text",
+    purpose: "put words on the plan (a note, never a quantity)",
+    icon: Type,
   },
   {
     tool: "dimension",

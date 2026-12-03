@@ -78,14 +78,30 @@ const pageSchema = z.object({
     .nullable(),
 });
 const pointSchema = z.tuple([z.number().finite(), z.number().finite()]);
-const objectSchema = z.object({
-  id: z.string().min(1).max(64),
-  kind: z.enum(["area", "linear", "count"]),
-  page: z.number().int().min(0),
-  points: z.array(pointSchema).max(5000),
-  color: z.string().max(32).optional(),
-  attrs: z.record(z.string(), z.unknown()),
-});
+const objectSchema = z
+  .object({
+    id: z.string().min(1).max(64),
+    // "text" (Dec 3, 2026): words on the plan, one anchor point (src/lib/takeoff/text.ts).
+    kind: z.enum(["area", "linear", "count", "text"]),
+    page: z.number().int().min(0),
+    points: z.array(pointSchema).max(5000),
+    color: z.string().max(32).optional(),
+    attrs: z.record(z.string(), z.unknown()),
+  })
+  .refine(
+    (o) => {
+      if (o.kind !== "text") return true;
+      const text = o.attrs["text"];
+      const size = o.attrs["size"];
+      return (
+        o.points.length === 1 &&
+        typeof text === "string" &&
+        text.length <= 2000 &&
+        (size === undefined || (typeof size === "number" && size > 0))
+      );
+    },
+    { message: "A text needs one point, its words and a size above 0." },
+  );
 const setupSchema = z.record(z.string(), z.unknown());
 
 /** The request context the handlers use (the caller's RLS-bound client and id). */
