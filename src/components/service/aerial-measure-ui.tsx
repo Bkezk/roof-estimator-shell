@@ -16,15 +16,13 @@ import { toast } from "sonner";
 import { FileStack, Loader2, Pencil, Trash2 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
-import { aerialImageryCanvas, canvasToPng } from "@/lib/aerial-png";
+import { renderAerialImageryPng } from "@/lib/aerial-png";
 import { project, type AerialView, type ImagerySource, type LngLat } from "@/lib/aerial-geo";
 import {
   COUNT_R,
   colorHex,
   countRows,
-  legendHeight,
   lngLatLengthFt,
-  paintOverlay,
   pathD,
   runLabelAt,
   runPictureLabel,
@@ -56,7 +54,6 @@ import {
   OPEN_AS_TAKEOFF,
   OPEN_AS_TAKEOFF_HELP,
   carriedLine,
-  paintedMarks,
   takeoffNameForTicket,
   takeoffObjectsFrom,
   takeoffViewFor,
@@ -518,18 +515,14 @@ export function OpenAsTakeoff({
   const open = useMutation({
     mutationFn: async () => {
       const tv = takeoffViewFor(view, annotations);
-      const painted = paintedMarks(annotations);
       setStep("Making the picture…");
-      const extra = legendHeight(painted);
-      const { canvas, ctx } = await aerialImageryCanvas(tv, sources, extra);
-      paintOverlay(ctx, tv, { annotations: painted, building: null }, { caption: null });
-      const blob = await canvasToPng(canvas);
+      // The imagery alone: every mark, the tags and text too, is the takeoff's own object.
+      const blob = await renderAerialImageryPng(tv, sources);
       const { input } = takeoffFromAerial(tv, address || job.site_address || "Aerial", {
         fileSize: blob.size,
         name: takeoffNameForTicket(job),
         accountId: job.account_id,
       });
-      input.pages[0]!.height = tv.height + extra;
       const { objects, carried } = takeoffObjectsFrom(tv, annotations);
       setStep("Creating the takeoff…");
       const row = await createFn({ data: input });

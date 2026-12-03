@@ -3,9 +3,10 @@
  * ticket (./aerial-measure.ts) because the takeoff opens the bids; the office opens the ticket's
  * Aerial as a takeoff with everything already in it:
  *
- * - the picture: the ticket's imagery at the ticket's zoom, widened so every mark is on it, with
- *   the text painted on it as the ticket shows it (owner: "the tags and texts should show in the
- *   takeoff as they do now");
+ * - the picture: the ticket's imagery alone, at the ticket's zoom, widened so every mark is on it;
+ * - every Text as the takeoff's own Text object (owner, Dec 3: "build the text too"): the same
+ *   words, in the ticket's colour, at the ticket's size, where the ticket shows them, and
+ *   movable, retypable and deletable there (src/lib/takeoff/text.ts);
  * - every Tag as the takeoff's own Deficiency pin, its label the name and its note kept (owner,
  *   Dec 3: "go with deficiency"): movable and editable there, never counted, never on the bid,
  *   listed on the marked-up PDF's Deficiencies page. A deficiency is always red in the takeoff;
@@ -27,11 +28,15 @@ import {
   type AerialView,
   type LngLat,
 } from "@/lib/aerial-geo";
-import type { Annotation } from "@/lib/aerial-markup";
+import { colorHex, type Annotation } from "@/lib/aerial-markup";
 import { aerialPageScale } from "@/lib/takeoff/aerial-scale";
 import { syncSideTags } from "@/lib/takeoff/side-tags";
 import type { CountAttrs, LinearAttrs, PagePoint, TakeoffObject } from "@/lib/takeoff/model";
 import { buildObject } from "@/components/takeoff/shapes";
+
+/** The ticket draws its text bold at 20 px on the picture (aerial-markup.tsx); the takeoff's
+ * picture is the same pixels, so the words come across at the same size. */
+export const TICKET_TEXT_SIZE = 20;
 
 /** The widest or tallest the picture is made (px); past it the zoom steps out one level. */
 export const TAKEOFF_PICTURE_MAX = 4000;
@@ -78,22 +83,19 @@ export function takeoffViewFor(view: AerialView, annotations: readonly Annotatio
   }
 }
 
-/** The marks painted onto the takeoff's picture: the text, as on the ticket. */
-export const paintedMarks = (annotations: readonly Annotation[]): Annotation[] =>
-  annotations.filter((a) => a.kind === "text");
-
 /** How many of each the takeoff gets (said when it opens). */
 export interface TakeoffCarried {
   areas: number;
   lines: number;
   counts: number;
   tags: number;
+  texts: number;
 }
 
 /**
  * The takeoff objects for a ticket's marks on `view` (the takeoff's picture view): areas, Lines
- * Counts and Tags (as Deficiency pins), in the order drawn, ids `ticket-<mark id>`. Text and the
- * old freehand marks are not objects (the text is on the picture).
+ * Counts, Tags (as Deficiency pins) and Text, in the order drawn, ids `ticket-<mark id>`. The
+ * old freehand marks from before Oct 1 are not carried.
  */
 export function takeoffObjectsFrom(
   view: AerialView,
@@ -105,7 +107,7 @@ export function takeoffObjectsFrom(
     return [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000];
   };
   const objects: TakeoffObject[] = [];
-  const carried: TakeoffCarried = { areas: 0, lines: 0, counts: 0, tags: 0 };
+  const carried: TakeoffCarried = { areas: 0, lines: 0, counts: 0, tags: 0, texts: 0 };
   for (const a of annotations) {
     const id = `ticket-${a.id}`;
     if (a.kind === "area") {
@@ -145,6 +147,14 @@ export function takeoffObjectsFrom(
       }
       objects.push(o);
       carried.tags++;
+    } else if (a.kind === "text") {
+      const o = buildObject("text", id, 0, [at(a.at)], objects, {}, scale, {
+        text: a.text,
+        textSize: TICKET_TEXT_SIZE,
+      });
+      o.color = colorHex(a.color);
+      objects.push(o);
+      carried.texts++;
     }
   }
   return { objects: syncSideTags(objects), carried };
@@ -167,6 +177,7 @@ export function carriedLine(c: TakeoffCarried): string {
     c.lines ? `${c.lines} ${c.lines === 1 ? "line" : "lines"}` : null,
     c.counts ? `${c.counts} ${c.counts === 1 ? "count" : "counts"}` : null,
     c.tags ? `${c.tags} ${c.tags === 1 ? "tag" : "tags"}` : null,
+    c.texts ? `${c.texts} ${c.texts === 1 ? "text" : "texts"}` : null,
   ].filter((p): p is string => !!p);
   if (!parts.length) return "The ticket's picture is in the takeoff. Nothing was measured on it.";
   const list =
@@ -177,4 +188,4 @@ export function carriedLine(c: TakeoffCarried): string {
 /** The button's words and who sees it. */
 export const OPEN_AS_TAKEOFF = "Open as takeoff";
 export const OPEN_AS_TAKEOFF_HELP =
-  "Makes a takeoff from this picture with every area, line, count and tag in it. The ticket's markup stays as it is.";
+  "Makes a takeoff from this picture with every area, line, count, tag and text in it. The ticket's markup stays as it is.";

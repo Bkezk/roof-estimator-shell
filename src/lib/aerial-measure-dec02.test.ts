@@ -32,7 +32,6 @@ import { countDetail, measureFields, readInches, runDetail } from "@/lib/aerial-
 import {
   TAKEOFF_PICTURE_MAX,
   carriedLine,
-  paintedMarks,
   takeoffNameForTicket,
   takeoffObjectsFrom,
   takeoffViewFor,
@@ -253,13 +252,9 @@ describe("Open as takeoff", () => {
     expect(wide.width).toBeLessThanOrEqual(TAKEOFF_PICTURE_MAX);
   });
 
-  it("only the text is painted on the picture; a tag is a pin of its own", () => {
-    expect(paintedMarks(all).map((a) => a.id)).toEqual(["x1"]);
-  });
-
   it("every Area, Line and Count becomes the takeoff's own object, sizes kept", () => {
     const { objects, carried } = takeoffObjectsFrom(view, all);
-    expect(carried).toEqual({ areas: 1, lines: 2, counts: 2, tags: 1 });
+    expect(carried).toEqual({ areas: 1, lines: 2, counts: 2, tags: 1, texts: 1 });
     expect(objects.map((o) => [o.id, o.kind])).toEqual([
       ["ticket-a1", "area"],
       ["ticket-r1", "linear"],
@@ -267,8 +262,15 @@ describe("Open as takeoff", () => {
       ["ticket-c1", "count"],
       ["ticket-c2", "count"],
       ["ticket-t1", "count"],
+      ["ticket-x1", "text"],
     ]);
-    const [a, w, g, c, p, d] = objects;
+    const [a, w, g, c, p, d, x] = objects;
+    // Text is the takeoff's own Text object (owner, Dec 3: "build the text too"): the same words,
+    // colour and size, where the ticket shows it.
+    expect(x!.kind === "text" && x!.attrs).toMatchObject({ text: "HVAC", size: 20 });
+    expect(x!.color).toBe("#ffffff");
+    expect(x!.points[0]![0]).toBeCloseTo(310, 2);
+    expect(x!.points[0]![1]).toBeCloseTo(280, 2);
     // A tag is the takeoff's Deficiency pin (owner, Dec 3: "go with deficiency"): its label the
     // name, its note kept, never a quantity.
     expect(d!.kind === "count" && d!.attrs).toMatchObject({
@@ -320,10 +322,10 @@ describe("Open as takeoff", () => {
     expect(
       takeoffNameForTicket({ number: 6061, customer_name: "", site_address: "1 Main St" }),
     ).toBe("Ticket #6061 · 1 Main St");
-    expect(carriedLine({ areas: 1, lines: 2, counts: 2, tags: 1 })).toBe(
-      "1 area, 2 lines, 2 counts and 1 tag came from the ticket.",
+    expect(carriedLine({ areas: 1, lines: 2, counts: 2, tags: 1, texts: 1 })).toBe(
+      "1 area, 2 lines, 2 counts, 1 tag and 1 text came from the ticket.",
     );
-    expect(carriedLine({ areas: 0, lines: 0, counts: 0, tags: 0 })).toBe(
+    expect(carriedLine({ areas: 0, lines: 0, counts: 0, tags: 0, texts: 0 })).toBe(
       "The ticket's picture is in the takeoff. Nothing was measured on it.",
     );
   });
