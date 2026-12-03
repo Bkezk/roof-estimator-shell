@@ -253,21 +253,29 @@ describe("Open as takeoff", () => {
     expect(wide.width).toBeLessThanOrEqual(TAKEOFF_PICTURE_MAX);
   });
 
-  it("only the tags and text are painted on the picture", () => {
-    expect(paintedMarks(all).map((a) => a.id)).toEqual(["t1", "x1"]);
+  it("only the text is painted on the picture; a tag is a pin of its own", () => {
+    expect(paintedMarks(all).map((a) => a.id)).toEqual(["x1"]);
   });
 
   it("every Area, Line and Count becomes the takeoff's own object, sizes kept", () => {
     const { objects, carried } = takeoffObjectsFrom(view, all);
-    expect(carried).toEqual({ areas: 1, lines: 2, counts: 2 });
+    expect(carried).toEqual({ areas: 1, lines: 2, counts: 2, tags: 1 });
     expect(objects.map((o) => [o.id, o.kind])).toEqual([
       ["ticket-a1", "area"],
       ["ticket-r1", "linear"],
       ["ticket-r2", "linear"],
       ["ticket-c1", "count"],
       ["ticket-c2", "count"],
+      ["ticket-t1", "count"],
     ]);
-    const [a, w, g, c, p] = objects;
+    const [a, w, g, c, p, d] = objects;
+    // A tag is the takeoff's Deficiency pin (owner, Dec 3: "go with deficiency"): its label the
+    // name, its note kept, never a quantity.
+    expect(d!.kind === "count" && d!.attrs).toMatchObject({
+      role: "deficiency",
+      name: "Ponding",
+      note: "3 in deep",
+    });
     expect(a!.kind === "area" && a!.attrs.edges?.length).toBe(4);
     expect(w!.kind === "linear" && w!.attrs).toMatchObject({ role: "parapet", heightIn: 36 });
     expect(g!.kind === "linear" && g!.attrs).toMatchObject({
@@ -312,10 +320,10 @@ describe("Open as takeoff", () => {
     expect(
       takeoffNameForTicket({ number: 6061, customer_name: "", site_address: "1 Main St" }),
     ).toBe("Ticket #6061 · 1 Main St");
-    expect(carriedLine({ areas: 1, lines: 2, counts: 2 })).toBe(
-      "1 area, 2 lines and 2 counts came from the ticket.",
+    expect(carriedLine({ areas: 1, lines: 2, counts: 2, tags: 1 })).toBe(
+      "1 area, 2 lines, 2 counts and 1 tag came from the ticket.",
     );
-    expect(carriedLine({ areas: 0, lines: 0, counts: 0 })).toBe(
+    expect(carriedLine({ areas: 0, lines: 0, counts: 0, tags: 0 })).toBe(
       "The ticket's picture is in the takeoff. Nothing was measured on it.",
     );
   });

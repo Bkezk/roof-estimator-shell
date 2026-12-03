@@ -4,8 +4,11 @@
  * Aerial as a takeoff with everything already in it:
  *
  * - the picture: the ticket's imagery at the ticket's zoom, widened so every mark is on it, with
- *   the tags and the text painted on it as the ticket shows them and the tags' legend under it
- *   (owner: "the tags and texts should show in the takeoff as they do now");
+ *   the text painted on it as the ticket shows it (owner: "the tags and texts should show in the
+ *   takeoff as they do now");
+ * - every Tag as the takeoff's own Deficiency pin, its label the name and its note kept (owner,
+ *   Dec 3: "go with deficiency"): movable and editable there, never counted, never on the bid,
+ *   listed on the marked-up PDF's Deficiencies page. A deficiency is always red in the takeoff;
  * - every Area as a takeoff area, every Line as a takeoff line of the same role (a parapet's
  *   height kept), every Count as a takeoff penetration of the same role with its sizes. Each is
  *   made by the takeoff's own `buildObject`, so it is named, coloured and edged exactly as one
@@ -75,21 +78,22 @@ export function takeoffViewFor(view: AerialView, annotations: readonly Annotatio
   }
 }
 
-/** The marks painted onto the takeoff's picture: the tags and the text, as on the ticket. */
+/** The marks painted onto the takeoff's picture: the text, as on the ticket. */
 export const paintedMarks = (annotations: readonly Annotation[]): Annotation[] =>
-  annotations.filter((a) => a.kind === "pin" || a.kind === "text");
+  annotations.filter((a) => a.kind === "text");
 
 /** How many of each the takeoff gets (said when it opens). */
 export interface TakeoffCarried {
   areas: number;
   lines: number;
   counts: number;
+  tags: number;
 }
 
 /**
  * The takeoff objects for a ticket's marks on `view` (the takeoff's picture view): areas, Lines
- * and Counts, in the order drawn, ids `ticket-<mark id>`. Tags, text and the old freehand marks
- * are not objects (the tags and text are on the picture).
+ * Counts and Tags (as Deficiency pins), in the order drawn, ids `ticket-<mark id>`. Text and the
+ * old freehand marks are not objects (the text is on the picture).
  */
 export function takeoffObjectsFrom(
   view: AerialView,
@@ -101,7 +105,7 @@ export function takeoffObjectsFrom(
     return [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000];
   };
   const objects: TakeoffObject[] = [];
-  const carried: TakeoffCarried = { areas: 0, lines: 0, counts: 0 };
+  const carried: TakeoffCarried = { areas: 0, lines: 0, counts: 0, tags: 0 };
   for (const a of annotations) {
     const id = `ticket-${a.id}`;
     if (a.kind === "area") {
@@ -130,6 +134,17 @@ export function takeoffObjectsFrom(
       }
       objects.push(o);
       carried.counts++;
+    } else if (a.kind === "pin") {
+      const o = buildObject("count", id, 0, [at(a.at)], objects, {}, scale, {
+        count: "deficiency",
+      });
+      if (o.kind === "count") {
+        const attrs: CountAttrs = { ...o.attrs, name: a.label };
+        if (a.note) attrs.note = a.note;
+        o.attrs = attrs;
+      }
+      objects.push(o);
+      carried.tags++;
     }
   }
   return { objects: syncSideTags(objects), carried };
@@ -151,6 +166,7 @@ export function carriedLine(c: TakeoffCarried): string {
     c.areas ? `${c.areas} ${c.areas === 1 ? "area" : "areas"}` : null,
     c.lines ? `${c.lines} ${c.lines === 1 ? "line" : "lines"}` : null,
     c.counts ? `${c.counts} ${c.counts === 1 ? "count" : "counts"}` : null,
+    c.tags ? `${c.tags} ${c.tags === 1 ? "tag" : "tags"}` : null,
   ].filter((p): p is string => !!p);
   if (!parts.length) return "The ticket's picture is in the takeoff. Nothing was measured on it.";
   const list =
@@ -161,4 +177,4 @@ export function carriedLine(c: TakeoffCarried): string {
 /** The button's words and who sees it. */
 export const OPEN_AS_TAKEOFF = "Open as takeoff";
 export const OPEN_AS_TAKEOFF_HELP =
-  "Makes a takeoff from this picture with every area, line and count in it. The ticket's markup stays as it is.";
+  "Makes a takeoff from this picture with every area, line, count and tag in it. The ticket's markup stays as it is.";
