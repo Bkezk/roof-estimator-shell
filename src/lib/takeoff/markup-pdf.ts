@@ -9,6 +9,10 @@
  * imported lazily. Deficiency pins are red and carry their number; the pictures are fetched by
  * signed URL in the browser (editor-extras.tsx) and passed in as bytes.
  *
+ * Owner, Dec 3, 2026: text objects are printed on their sheet where they are, as the screen
+ * shows them (bold, their colour, a dark halo, their size scaled with the sheet); the labels of
+ * the other objects keep off them. Text is never a quantity: not in the summary or its totals.
+ *
  * Split so the parts can be tested without a browser:
  *  - pure: `markupRenderScale`, `objectLabelText`, `layoutLabels`, `markupSummary`,
  *    `wrapText`, `layoutDeficiencyPages`, `markupFileName`;
@@ -34,6 +38,7 @@ import {
   type TakeoffPage,
   type TakeoffQuantities,
 } from "./model";
+import { TEXT_HALO, TEXT_HALO_EM, textObjectBox, textSize } from "./text";
 import {
   centroid,
   feetInches,
@@ -74,6 +79,8 @@ export function markupRenderScale(
  * counts as "× n". Objects on a page with no scale say so.
  */
 export function objectLabelText(o: TakeoffObject, q: TakeoffQuantities): string {
+  // A text is printed as its own words, not as a label (see drawMarkup).
+  if (o.kind === "text") return o.attrs.text;
   if (o.kind === "count" && o.attrs.role === "deficiency") {
     const d = q.deficiencies.find((x) => x.objectId === o.id);
     return `Deficiency ${d ? `${d.number}: ` : ""}${o.attrs.name}`;
@@ -94,7 +101,10 @@ export function objectLabelText(o: TakeoffObject, q: TakeoffQuantities): string 
   return `${o.attrs.name}: ${fmtSqFt(s.areaSqFt)}${slope}`;
 }
 
-/** Where an object's label is centred (page px): an area's centroid, a line's midpoint, a pin. */
+/**
+ * Where an object's label is centred (page px): an area's centroid, a line's midpoint, a pin, a
+ * text's anchor.
+ */
 export function labelAnchor(o: TakeoffObject): PagePoint {
   if (o.kind === "area") return centroid(o.points);
   if (o.kind === "linear") return polylineMidpoint(o.points);
@@ -128,14 +138,16 @@ const overlap = (a: PlacedLabel, b: PlacedLabel, gap: number): number => {
  * Place labels near their anchors without covering each other: each label tries its anchor, then
  * steps below / above / right / left of it (growing), and takes the first spot clear of every
  * label already placed; when none is clear it takes the spot with the least overlap. Every label
- * stays inside `bounds`. Order matters: earlier labels keep their preferred spot.
+ * stays inside `bounds`. Order matters: earlier labels keep their preferred spot. `fixed` boxes
+ * (a text's words, Dec 3, 2026) are kept clear the same way and are not returned.
  */
 export function layoutLabels(
   items: readonly LabelRequest[],
   bounds: { width: number; height: number },
   gap = 2,
+  fixed: readonly PlacedLabel[] = [],
 ): PlacedLabel[] {
-  const placed: PlacedLabel[] = [];
+  const placed: PlacedLabel[] = [...fixed];
   const clampBox = (b: PlacedLabel): PlacedLabel => ({
     ...b,
     x: Math.max(0, Math.min(b.x, bounds.width - b.w)),
@@ -164,7 +176,7 @@ export function layoutLabels(
     }
     placed.push(best!);
   }
-  return placed;
+  return placed.slice(fixed.length);
 }
 
 export interface SummaryGroup {
@@ -561,6 +573,28 @@ export function drawMarkup(
     });
   }
 
+  // Text (Dec 3, 2026): the words where they are, as on screen: bold, in their colour, with a
+  // dark halo, their size in page px scaled with the sheet. The labels keep off them.
+  const textBoxes: PlacedLabel[] = [];
+  for (const o of objects) {
+    if (o.kind !== "text" || !o.points[0] || !o.attrs.text.trim()) continue;
+    const size = textSize(o.attrs) * s;
+    const [x, y] = P(o.points[0]);
+    ctx.save();
+    ctx.font = `bold ${size}px sans-serif`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = size * TEXT_HALO_EM;
+    ctx.strokeStyle = TEXT_HALO;
+    ctx.strokeText(o.attrs.text, x, y);
+    ctx.fillStyle = o.color ?? "#facc15";
+    ctx.fillText(o.attrs.text, x, y);
+    ctx.restore();
+    const b = textObjectBox(o);
+    textBoxes.push({ id: o.id, x: b.x * s, y: b.y * s, w: b.w * s, h: b.h * s });
+  }
+
   // The scale line (the page's calibration), dashed orange with end ticks. Not for a scale set
   // from the aerial imagery (owner, Oct 27): that one is a record, not a line on the picture.
   const sc = page.scale;
@@ -608,6 +642,7 @@ export function drawMarkup(
     addLabel("__scale", `Scale ${feetInches(sc.feet)}`, "#c2410c", [mx, my - boxH]);
   }
   for (const o of objects) {
+    if (o.kind === "text") continue; // its words are already on the sheet
     const [x, y] = P(labelAnchor(o));
     const at: [number, number] =
       o.kind === "count"
@@ -617,7 +652,12 @@ export function drawMarkup(
           : [x, y];
     addLabel(o.id, objectLabelText(o, opts.quantities), o.color ?? INK_HEX, at);
   }
-  const placed = layoutLabels(reqs, { width: opts.canvasWidth, height: opts.canvasHeight }, 2 * k);
+  const placed = layoutLabels(
+    reqs,
+    { width: opts.canvasWidth, height: opts.canvasHeight },
+    2 * k,
+    textBoxes,
+  );
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   for (const b of placed) {

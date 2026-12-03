@@ -65,7 +65,12 @@ export interface TakeoffPage {
   roofPlan?: boolean;
 }
 
-export type ObjectKind = "area" | "linear" | "count";
+/**
+ * "text" (owner, Dec 3, 2026: "build the text too"): words on the plan, never a quantity. Every
+ * place that adds up the drawing (`takeoffQuantities`, the bid seed, side tags, edge lines)
+ * leaves a text object out; see ./text.ts for its size and box.
+ */
+export type ObjectKind = "area" | "linear" | "count" | "text";
 
 export const LINEAR_ROLES = ["parapet", "gutter", "expansion_joint", "walkway", "other"] as const;
 export type LinearRole = (typeof LINEAR_ROLES)[number];
@@ -205,6 +210,18 @@ export interface CountAttrs {
   photos?: DeficiencyPhoto[];
 }
 
+/**
+ * A text object's attrs. Its `points` is one anchor: the left middle of the words (page px at
+ * zoom 1), as the ticket's Aerial draws its text: left-aligned, vertically centred, bold.
+ */
+export interface TextAttrs {
+  name: string;
+  /** The words (one line, never empty: an emptied text is removed). */
+  text: string;
+  /** Font size in page px at zoom 1; absent = TEXT_DEFAULT_SIZE (./text.ts). */
+  size?: number;
+}
+
 interface ObjectBase {
   id: string;
   page: number;
@@ -214,7 +231,8 @@ interface ObjectBase {
 export type TakeoffObject =
   | (ObjectBase & { kind: "area"; attrs: AreaAttrs })
   | (ObjectBase & { kind: "linear"; attrs: LinearAttrs })
-  | (ObjectBase & { kind: "count"; attrs: CountAttrs });
+  | (ObjectBase & { kind: "count"; attrs: CountAttrs })
+  | (ObjectBase & { kind: "text"; attrs: TextAttrs });
 
 /**
  * The material answers asked BEFORE drawing (owner, Sep 24): the new bid's defaults, in the
@@ -496,6 +514,8 @@ export function takeoffQuantities(
   };
   const countGroups = new Map<string, CountQuantity>();
   for (const o of objects) {
+    // Words on the plan are never a quantity (and never "not measured").
+    if (o.kind === "text") continue;
     const fpp = fppByPage.get(o.page) ?? null;
     if (o.kind === "count") {
       const a = o.attrs;
@@ -797,6 +817,8 @@ export const OBJECT_COLORS: Record<ObjectKind, string[]> = {
   area: ["#16a34a", "#dc2626", "#0d9488", "#7c3aed", "#ca8a04"],
   linear: ["#1d4ed8", "#c026d3", "#0891b2", "#b45309"],
   count: ["#db2777", "#2563eb", "#65a30d", "#ea580c"],
+  // Bright, with the dark halo the words wear, so they read on an aerial picture and on paper.
+  text: ["#facc15", "#ef4444", "#3b82f6", "#22c55e"],
 };
 export function nextColor(kind: ObjectKind, existing: readonly TakeoffObject[]): string {
   const used = existing.filter((o) => o.kind === kind).length;

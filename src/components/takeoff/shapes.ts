@@ -26,9 +26,12 @@ import {
   type PageScale,
   type TakeoffObject,
   type TakeoffSetup,
+  type TextAttrs,
 } from "@/lib/takeoff/model";
+import { TEXT_MAX_SIZE, TEXT_MIN_SIZE, cleanText } from "@/lib/takeoff/text";
 
-export type Tool = "select" | "scale" | "area" | "linear" | "count" | "dimension" | "cutout";
+export type Tool =
+  "select" | "scale" | "area" | "linear" | "count" | "text" | "dimension" | "cutout";
 
 /** Keyboard shortcut per tool (PlanSwift-style single letters). */
 export const TOOL_KEYS: Record<Tool, string> = {
@@ -37,6 +40,7 @@ export const TOOL_KEYS: Record<Tool, string> = {
   area: "A",
   linear: "L",
   count: "C",
+  text: "T",
   dimension: "D",
   cutout: "X",
 };
@@ -50,6 +54,7 @@ export const DRAFT_COLOR: Record<Tool, string> = {
   area: "#16a34a",
   linear: "#1d4ed8",
   count: "#db2777",
+  text: "#ca8a04",
   dimension: "#0f766e",
   cutout: "#dc2626",
 };
@@ -271,7 +276,10 @@ export function snapTo(
   return best;
 }
 
-/** Every vertex (outline, cut-outs, count pins) of `objects` except `exceptId`'s own. */
+/**
+ * Every vertex (outline, cut-outs, count pins) of `objects` except `exceptId`'s own. A text's
+ * anchor is not a corner: nothing snaps to it.
+ */
 export function snapCandidates(
   objects: readonly TakeoffObject[],
   exceptId: string | null,
@@ -279,7 +287,7 @@ export function snapCandidates(
 ): PagePoint[] {
   const out: PagePoint[] = [];
   for (const o of objects) {
-    if (o.id === exceptId) continue;
+    if (o.id === exceptId || o.kind === "text") continue;
     out.push(...o.points);
     if (o.kind === "area") for (const c of o.attrs.cutouts ?? []) out.push(...c);
   }
@@ -321,10 +329,10 @@ export function boundsCenter(points: readonly PagePoint[]): PagePoint {
 
 /**
  * "Duplicate and stamp": the point of `o` that sits on the cursor — the bounding-box centre of
- * an area's outline or a linear, the (first) pin of a count.
+ * an area's outline or a linear, the (first) pin of a count, a text's anchor.
  */
 export function stampReference(o: TakeoffObject): PagePoint {
-  if (o.kind === "count") return o.points[0] ?? [0, 0];
+  if (o.kind === "count" || o.kind === "text") return o.points[0] ?? [0, 0];
   return boundsCenter(o.points);
 }
 
@@ -333,7 +341,7 @@ export function stampReference(o: TakeoffObject): PagePoint {
  * one pin for a count (each stamp of a count places a single pin).
  */
 export function stampPoints(o: TakeoffObject): PagePoint[] {
-  const pts = o.kind === "count" ? o.points.slice(0, 1) : o.points;
+  const pts = o.kind === "count" || o.kind === "text" ? o.points.slice(0, 1) : o.points;
   return pts.map(([x, y]): PagePoint => [x, y]);
 }
 
@@ -393,10 +401,11 @@ export function ghostPlacement<S extends { p: PagePoint } = { p: PagePoint }>(
 /** The name a copy's name is built from: "East wing copy 2" → "East wing". */
 const copyRoot = (name: string) => name.trim().replace(/\s+copy(?:\s+\d+)?$/i, "");
 
-/** The default-name base of `o`'s kind and role ("Section", "Parapet", "Drain"…). */
+/** The default-name base of `o`'s kind and role ("Section", "Parapet", "Drain", "Text"…). */
 export function defaultBaseName(o: TakeoffObject): string {
   if (o.kind === "area") return AREA_BASE_NAME;
   if (o.kind === "linear") return LINEAR_BASE_NAMES[o.attrs.role] ?? LINEAR_BASE_NAMES.other;
+  if (o.kind === "text") return TEXT_BASE_NAME;
   return COUNT_BASE_NAMES[o.attrs.role] ?? COUNT_BASE_NAMES.other;
 }
 
@@ -442,6 +451,10 @@ export function duplicateObject(
     delete attrs.fromArea;
     return { ...source, id, points, attrs };
   }
+  if (source.kind === "text") {
+    const attrs: TextAttrs = { ...cloneJson(source.attrs), name };
+    return { ...source, id, points, attrs };
+  }
   // A deficiency's copy keeps the note but not the pictures (they belong to the original's
   // storage objects; removing one there would leave the copy pointing at nothing).
   const attrs: CountAttrs = { ...cloneJson(source.attrs), name };
@@ -457,6 +470,8 @@ const cloneJson = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
  * match Bid-Advantage's section names (owner, Sep 30).
  */
 export const AREA_BASE_NAME = "Section";
+/** A text object's default name ("Text 1"); the words themselves are `attrs.text`. */
+export const TEXT_BASE_NAME = "Text";
 /**
  * Areas drawn before that were "Roof 1", "Roof 2"… and saved takeoffs keep those names: "Roof N"
  * is still an untouched default name, and its number counts as taken when numbering new areas.
@@ -917,12 +932,18 @@ export interface NewObjectRoles {
   fromArea?: string;
   /** A parapet line's wall height (in), when the "Edge from this area" panel set one. */
   heightIn?: number;
+  /** A text object's words (cleaned: one line, trimmed). */
+  text?: string;
+  /** A text object's font size in page px at zoom 1; absent = the default size. */
+  textSize?: number;
 }
 
 /**
  * Build a new object of `kind` from drawn points with its default name, colour and attrs. A
  * linear / count takes `roles`' role (default Parapet / Drain) and that role's default name; a
- * drain also takes the setup's drain picks; a deficiency is always red (DEFICIENCY_COLOR).
+ * drain also takes the setup's drain picks; a deficiency is always red (DEFICIENCY_COLOR). A
+ * text is "Text N" with `roles.text` as its words (its first point is its anchor) and
+ * `roles.textSize` as its size when given (else the default size, nothing saved).
  */
 export function buildObject(
   kind: ObjectKind,
@@ -960,6 +981,16 @@ export function buildObject(
     if (linearRole === "parapet" && roles.heightIn && roles.heightIn > 0)
       attrs.heightIn = roles.heightIn;
     return { id, kind, page, points, color, attrs };
+  }
+  if (kind === "text") {
+    const attrs: TextAttrs = {
+      name: uniqueName(TEXT_BASE_NAME, existing),
+      text: cleanText(roles.text ?? ""),
+    };
+    const size = roles.textSize;
+    if (typeof size === "number" && Number.isFinite(size) && size > 0)
+      attrs.size = Math.min(TEXT_MAX_SIZE, Math.max(TEXT_MIN_SIZE, size));
+    return { id, kind, page, points: points.slice(0, 1), color, attrs };
   }
   return {
     id,

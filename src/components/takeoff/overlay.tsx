@@ -10,6 +10,10 @@
  * can be hidden and "Only selected" hides every other object; the selected object always keeps
  * its outline. A deficiency pin (a penetration with the role "deficiency") is red, shows its
  * number across the takeoff and a small camera badge when it has pictures.
+ *
+ * Owner, Dec 3, 2026: a text object is its words, bold, in its colour, with a dark halo so it
+ * reads on an aerial picture (`TextMark`), sized in page px so it grows and shrinks with the plan
+ * like the shapes do. The whole box of the words takes the click (wider on a touch screen).
  */
 import { memo, type PointerEvent as ReactPointerEvent } from "react";
 
@@ -22,6 +26,7 @@ import {
   type PageScale,
   type TakeoffObject,
 } from "@/lib/takeoff/model";
+import { TEXT_HALO, TEXT_HALO_EM, textBox, textSize } from "@/lib/takeoff/text";
 import { DEFAULT_VIEW_FLAGS, objectVisible, type ViewFlags } from "./view-prefs";
 
 import {
@@ -119,6 +124,99 @@ export function SvgLabel(props: {
         fontWeight={props.bold ? 600 : 500}
       >
         {props.children}
+      </text>
+    </g>
+  );
+}
+
+/**
+ * Words on the plan: bold, in `color`, with a dark halo, from `at` (the left middle of the
+ * words) at `size` page px. With `onPointerDown` the box of the words takes the press (grown to
+ * a finger's height on a touch screen: `minHit` page px); `selected` draws a dashed box round it.
+ */
+export function TextMark(props: {
+  at: PagePoint;
+  text: string;
+  size: number;
+  color: string;
+  zoom: number;
+  selected?: boolean;
+  /** The words take presses (Select mode). */
+  interactive?: boolean;
+  onPointerDown?: (e: ReactPointerEvent<SVGElement>) => void;
+  /** The hit box's least height in page px (a finger's on a touch screen). */
+  minHit?: number;
+  opacity?: number;
+}) {
+  const { at, text, size, color, zoom } = props;
+  const box = textBox(at, text, size);
+  const pad = Math.max(size * 0.15, 4 / zoom);
+  const hitH = Math.max(box.h + 2 * pad, props.minHit ?? 0);
+  const hitW = box.w + 2 * pad;
+  return (
+    <g opacity={props.opacity} data-text-mark>
+      {props.onPointerDown && (
+        <rect
+          x={box.x - pad}
+          y={at[1] - hitH / 2}
+          width={hitW}
+          height={hitH}
+          fill="transparent"
+          stroke="none"
+          data-text-hit
+          style={{
+            pointerEvents: props.interactive ? "auto" : "none",
+            cursor: props.interactive ? (props.selected ? "move" : "pointer") : undefined,
+          }}
+          onPointerDown={props.onPointerDown}
+        >
+          {props.interactive && props.selected && <title>Click again to change the words</title>}
+        </rect>
+      )}
+      {props.selected && (
+        <rect
+          x={box.x - pad}
+          y={box.y - pad}
+          width={hitW}
+          height={box.h + 2 * pad}
+          rx={pad}
+          fill="none"
+          stroke="#ffffff"
+          strokeWidth={3}
+          vectorEffect="non-scaling-stroke"
+          style={{ pointerEvents: "none" }}
+        />
+      )}
+      {props.selected && (
+        <rect
+          x={box.x - pad}
+          y={box.y - pad}
+          width={hitW}
+          height={box.h + 2 * pad}
+          rx={pad}
+          fill="none"
+          stroke="#111827"
+          strokeWidth={1.5}
+          strokeDasharray="5 3"
+          vectorEffect="non-scaling-stroke"
+          style={{ pointerEvents: "none" }}
+        />
+      )}
+      <text
+        x={at[0]}
+        y={at[1]}
+        fontSize={size}
+        fontWeight={700}
+        dominantBaseline="middle"
+        textAnchor="start"
+        fill={color}
+        stroke={TEXT_HALO}
+        strokeWidth={size * TEXT_HALO_EM}
+        strokeLinejoin="round"
+        paintOrder="stroke"
+        style={{ pointerEvents: "none", userSelect: "none", whiteSpace: "pre" }}
+      >
+        {text}
       </text>
     </g>
   );
@@ -228,6 +326,7 @@ export const ObjectsLayer = memo(function ObjectsLayer(props: ObjectsLayerProps)
         </SvgLabel>
       );
     }
+    // A text is its own words: no label. A count's pins carry their letter.
     return null;
   });
   return (
@@ -305,6 +404,24 @@ export const ObjectsLayer = memo(function ObjectsLayer(props: ObjectsLayerProps)
             </g>
           );
         }
+        if (o.kind === "text") {
+          const at = o.points[0];
+          if (!at) return null;
+          return (
+            <TextMark
+              key={o.id}
+              at={at}
+              text={o.attrs.text}
+              size={textSize(o.attrs)}
+              color={o.color ?? "#facc15"}
+              zoom={zoom}
+              selected={sel}
+              interactive={props.interactive}
+              onPointerDown={down}
+              minHit={hit !== null ? hit * 2 : 0}
+            />
+          );
+        }
         const deficiency = o.attrs.role === "deficiency";
         const number = deficiency ? props.deficiencyNumbers?.get(o.id) : undefined;
         const glyph = deficiency
@@ -373,7 +490,8 @@ export const ObjectsLayer = memo(function ObjectsLayer(props: ObjectsLayerProps)
       {labels}
       {props.interactive &&
         shown
-          .filter((o) => o.id === props.selectedId && o.kind !== "count")
+          // Corner handles for outlines and lines; a pin drags itself, a text by its words.
+          .filter((o) => o.id === props.selectedId && o.kind !== "count" && o.kind !== "text")
           .map((o) =>
             o.points.map(([x, y], i) => (
               <g key={`${o.id}-${i}`}>
@@ -750,6 +868,15 @@ export function GhostShape(props: {
           </>
         )}
         {o.kind === "linear" && <polyline points={pts(o.points)} fill="none" {...dash} />}
+        {o.kind === "text" && o.points[0] && (
+          <TextMark
+            at={o.points[0]}
+            text={o.attrs.text}
+            size={textSize(o.attrs)}
+            color={color}
+            zoom={zoom}
+          />
+        )}
         {o.kind === "count" &&
           o.points.map(([x, y], i) => (
             <g key={i}>
@@ -778,7 +905,9 @@ export function GhostShape(props: {
             </g>
           ))}
       </g>
-      {o.kind !== "count" && <TargetMarker at={at} zoom={zoom} color={color} />}
+      {o.kind !== "count" && o.kind !== "text" && (
+        <TargetMarker at={at} zoom={zoom} color={color} />
+      )}
       <SvgLabel
         x={at[0] + 14 / zoom}
         y={at[1] + 18 / zoom}

@@ -74,8 +74,23 @@
  * even then: the point stays and the "needs N points" toast shows. Nothing is added off the page
  * or on the last point. Scale / Dimension / Penetrations, the edge session and stamping keep the
  * old right-click ("Stop" / create).
+ *
+ * Owner, Dec 3, 2026 ("build the text too"): the Text tool (T). A click or tap on the plan opens
+ * a box for the words where they go (on a touch screen, a sheet above the keyboard: ./text-entry
+ * .tsx); Enter / Add makes a text object, an empty box makes nothing. In Select, a press on a
+ * text's words selects it, a drag moves it, and a click on an already selected text opens its
+ * words again (emptied and kept, it is removed). The new text's size reads TEXT_SCREEN_PX on
+ * screen at the zoom it is placed at (src/lib/takeoff/text.ts).
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+} from "react";
 import { toast } from "sonner";
 import { Loader2, Ruler, SquareDashed } from "lucide-react";
 
@@ -99,6 +114,16 @@ import {
 } from "@/lib/takeoff/model";
 import { copiedScaleReplacedMessage, sheetScaleVerdict } from "@/lib/takeoff/scale-spread";
 import { CROSSED_OUTLINE_TEXT, outlineCrossesItself } from "@/lib/takeoff/geometry";
+import {
+  inlineFontPx,
+  isTextObject,
+  textFinish,
+  textSize,
+  textSizeForZoom,
+  type TextFinish,
+} from "@/lib/takeoff/text";
+import { scrollToClearSpot } from "@/lib/keyboard-inset";
+import { useKeyboardInset } from "@/hooks/use-keyboard-inset";
 
 import {
   DraftShape,
@@ -111,6 +136,7 @@ import {
   SnapMarker,
   SvgLabel,
   TargetMarker,
+  TextMark,
 } from "./overlay";
 import { pickSnap, type PlanIndex, type SnapHit } from "./plan-lines";
 import { ScaleDialog } from "./scale-dialog";
@@ -179,6 +205,7 @@ import {
 } from "./shapes";
 import { Tip, ViewerToolbar } from "./toolbar";
 import { PENCIL_PREF_KEY, TAP_PX, parsePencilPref, touchDrawBar } from "./touch";
+import { TextEntrySheet, TextInlineInput } from "./text-entry";
 import {
   pdfPointToPage,
   readPlanLines,
@@ -274,6 +301,21 @@ export interface ViewerProps {
   onOpenDeficiency?: (id: string) => void;
   /** A coarse pointer (a finger): bigger targets, the drawing bar, "Pencil draws" (./touch.ts). */
   touch?: boolean;
+  /** A text object's new words (typed again on the plan). */
+  onEditText?: (id: string, text: string) => void;
+  /** The colour the next text object takes (shown while its words are typed). */
+  textColor?: string;
+}
+
+/** The words being typed: a new text (`id` null) at `at`, or an existing one typed again. */
+interface TextDraft {
+  id: string | null;
+  at: PagePoint;
+  value: string;
+  /** The words before (an existing text). */
+  before?: string;
+  size: number;
+  color: string;
 }
 
 export function TakeoffViewer(props: ViewerProps) {
@@ -307,10 +349,26 @@ export function TakeoffViewer(props: ViewerProps) {
     /** A press on an already selected deficiency pin: a release without a move opens it. */
     openOnRelease?: boolean;
   } | null>(null);
-  /** Select mode: a whole selected area / line being dragged. */
-  const [move, setMove] = useState<{ id: string; start: PagePoint; dx: number; dy: number } | null>(
-    null,
-  );
+  /**
+   * Select mode: a whole selected area / line / text being dragged. `openText`: the press was on
+   * an already selected text, so a release without a move opens its words again.
+   */
+  const [move, setMove] = useState<{
+    id: string;
+    start: PagePoint;
+    dx: number;
+    dy: number;
+    openText?: boolean;
+  } | null>(null);
+  /** The Text tool's box (or an existing text typed again); a ref too, so it is finished once. */
+  const [textDraft, setTextDraftState] = useState<TextDraft | null>(null);
+  const textDraftRef = useRef<TextDraft | null>(null);
+  const setTextDraft = (d: TextDraft | null) => {
+    textDraftRef.current = d;
+    setTextDraftState(d);
+  };
+  const sheetInputRef = useRef<HTMLInputElement | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
   /**
    * Area / cut-out / linear with nothing in progress: a left press (page point `a`, screen point
    * sx / sy) that becomes a click on release, or a drag-a-box rectangle to `b` once `active`.
@@ -383,6 +441,8 @@ export function TakeoffViewer(props: ViewerProps) {
   useEffect(() => {
     if (!readOnly) return;
     setTool((t) => (toolAllowed(t, true) ? t : "select"));
+    textDraftRef.current = null;
+    setTextDraftState(null);
     setDraft([]);
     setStamp(null);
     setCountSession(null);
@@ -429,6 +489,8 @@ export function TakeoffViewer(props: ViewerProps) {
     onEdgeChangeRef.current(null);
     setStamp(null);
     setSheetPick(false);
+    textDraftRef.current = null;
+    setTextDraftState(null);
     const c = canvasRef.current;
     if (c) c.width = 0;
   }, [pageKey]);
@@ -773,7 +835,8 @@ export function TakeoffViewer(props: ViewerProps) {
     : typedRect
       ? { a: typedRect[0]!, b: typedRect[2]! }
       : null;
-  const live = drawing && cursor ? resolve(cursor) : null;
+  // The Text tool places its words where clicked: no snap, no target.
+  const live = drawing && tool !== "text" && cursor ? resolve(cursor) : null;
   const snapped: PagePoint | null = live?.p ?? null;
   const dragSnap = drag && cursor ? snapAt(cursor) : null;
   /** The live side's angle from level (whole degrees) while Square corners is off. */
@@ -821,6 +884,7 @@ export function TakeoffViewer(props: ViewerProps) {
     endPress();
     endEdge();
     setStamp(null);
+    finishText(); // words being typed are kept (an empty box is dropped)
     setTool(t);
     setDraft([]);
     setTyped("");
@@ -1008,7 +1072,8 @@ export function TakeoffViewer(props: ViewerProps) {
   };
 
   const cancel = (): boolean => {
-    if (stamp) setStamp(null);
+    if (textDraftRef.current) cancelText();
+    else if (stamp) setStamp(null);
     else if (edge) endEdge();
     else if (press) endPress();
     else if (typed) setTyped("");
@@ -1057,9 +1122,75 @@ export function TakeoffViewer(props: ViewerProps) {
     return true;
   };
 
+  /** Open the Text tool's box at `at` (nothing is made until its words are kept). */
+  const startText = (at: PagePoint) => {
+    if (readOnly) return;
+    setTextDraft({
+      id: null,
+      at,
+      value: "",
+      size: textSizeForZoom(zoom),
+      color: props.textColor ?? "#facc15",
+    });
+  };
+  /** Open an existing text's words again (a click on it while it is selected). */
+  const startRetype = (id: string) => {
+    if (readOnly || !props.onEditText) return;
+    const o = objects.find((x) => x.id === id);
+    if (!isTextObject(o) || !o.points[0]) return;
+    setTextDraft({
+      id,
+      at: o.points[0],
+      value: o.attrs.text,
+      before: o.attrs.text,
+      size: textSize(o.attrs),
+      color: o.color ?? props.textColor ?? "#facc15",
+    });
+  };
+  /** Keep the words being typed (make, change or remove; ./text.ts `textFinish`). Once. */
+  const finishText = () => {
+    const d = textDraftRef.current;
+    if (!d) return;
+    setTextDraft(null);
+    if (readOnlyRef.current) return;
+    const out: TextFinish = textFinish({ id: d.id, value: d.value }, d.before);
+    if (out.kind === "create")
+      props.onCreate("text", [d.at], {
+        ...roles,
+        text: out.text,
+        textSize: d.size,
+      });
+    else if (out.kind === "update") props.onEditText?.(out.id, out.text);
+    else if (out.kind === "remove") {
+      props.onDelete(out.id);
+      toast.info("The text had no words, so it was removed. Undo brings it back.");
+    }
+  };
+  /** Drop the words being typed. */
+  const cancelText = () => setTextDraft(null);
+  const finishTextRef = useRef(finishText);
+  finishTextRef.current = finishText;
+  // The text being typed again went away (deleted from the panel, undone): close its box.
+  const retypeGone = !!textDraft?.id && !objects.some((o) => o.id === textDraft.id);
+  useEffect(() => {
+    if (!retypeGone) return;
+    textDraftRef.current = null;
+    setTextDraftState(null);
+  }, [retypeGone]);
+
   const place = (raw: PagePoint) => {
     if (tool === "select") {
       props.onSelect(null);
+      return;
+    }
+    if (tool === "text") {
+      const d = textDraftRef.current;
+      if (d && props.touch && d.id === null) {
+        // The sheet is open: a tap on the plan moves the new words there.
+        setTextDraft({ ...d, at: raw });
+        sheetInputRef.current?.focus();
+      } else if (d) finishText();
+      else startText(raw);
       return;
     }
     const { p } = resolve(raw);
@@ -1394,6 +1525,8 @@ export function TakeoffViewer(props: ViewerProps) {
     }
     if (move) {
       if (Math.hypot(move.dx, move.dy) * zoom >= 1) props.onMoveObject(move.id, move.dx, move.dy);
+      // A click (no move) on an already selected text: type its words again.
+      else if (move.openText) startRetype(move.id);
       setMove(null);
     }
   };
@@ -1403,6 +1536,11 @@ export function TakeoffViewer(props: ViewerProps) {
     (id: string, e: PointerEvent<SVGElement>) => {
       if (e.button !== 0) return;
       e.stopPropagation();
+      // Words being typed are kept before anything else is picked.
+      if (textDraftRef.current) finishTextRef.current();
+      const text = objects.some((o) => o.id === id && o.kind === "text");
+      // A text's words box may open: keep the focus the press would otherwise move.
+      if (text) e.preventDefault();
       if (id !== selectedId || readOnly) {
         onSelect(id);
         return;
@@ -1415,9 +1553,10 @@ export function TakeoffViewer(props: ViewerProps) {
         start: [(e.clientX - r.left) / zoom, (e.clientY - r.top) / zoom],
         dx: 0,
         dy: 0,
+        openText: text,
       });
     },
-    [onSelect, selectedId, zoom, readOnly],
+    [onSelect, selectedId, zoom, readOnly, objects],
   );
   // A corner handle of the selected area / line, or any penetration pin: drag that one point.
   const onOpenDeficiency = props.onOpenDeficiency;
@@ -1447,17 +1586,41 @@ export function TakeoffViewer(props: ViewerProps) {
     [objects, onSelect, selectedId, readOnly, onOpenDeficiency],
   );
 
-  const shown = useMemo(
-    () =>
-      drag
-        ? objects.map((o) =>
-            o.id === drag.id ? ({ ...o, points: drag.points } as TakeoffObject) : o,
-          )
-        : move && (move.dx || move.dy)
-          ? objects.map((o) => (o.id === move.id ? translateObject(o, move.dx, move.dy) : o))
-          : objects,
-    [objects, drag, move],
-  );
+  const shown = useMemo(() => {
+    const base = drag
+      ? objects.map((o) =>
+          o.id === drag.id ? ({ ...o, points: drag.points } as TakeoffObject) : o,
+        )
+      : move && (move.dx || move.dy)
+        ? objects.map((o) => (o.id === move.id ? translateObject(o, move.dx, move.dy) : o))
+        : objects;
+    // A text whose words are being typed again is drawn by the box (or the live preview).
+    const editing = textDraft?.id;
+    return editing ? base.filter((o) => o.id !== editing) : base;
+  }, [objects, drag, move, textDraft?.id]);
+
+  // A touch screen types the words in a sheet over the bottom of the screen, lifted onto the
+  // keyboard; the plan moves up so the words' spot is not under the sheet.
+  const textSheet = !!props.touch && !!textDraft;
+  const keyboard = useKeyboardInset(textSheet);
+  const textAt = textDraft ? `${textDraft.at[0]},${textDraft.at[1]}` : "";
+  useLayoutEffect(() => {
+    if (!textSheet || !textDraft) return;
+    const box = containerRef.current?.getBoundingClientRect();
+    const sheet = sheetRef.current;
+    if (!box || !sheet) return;
+    const by = scrollToClearSpot({
+      spotY: box.top + view.y + textDraft.at[1] * zoom,
+      sheetTop: window.innerHeight - keyboard.bottom - sheet.offsetHeight,
+      topLimit: box.top,
+    });
+    if (by > 0) {
+      fittedRef.current = false;
+      setView((v) => ({ ...v, y: v.y - by }));
+    }
+    // Only when the sheet opens, the keyboard moves or the spot moves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [textSheet, keyboard.bottom, textAt]);
 
   const cursorStyle = panning
     ? "grabbing"
@@ -1467,7 +1630,9 @@ export function TakeoffViewer(props: ViewerProps) {
         ? "move"
         : tool === "select" && !stamp
           ? "default"
-          : "crosshair";
+          : tool === "text"
+            ? "text"
+            : "crosshair";
 
   /** The touch bar's buttons while something is drawn on a touch screen (./touch.ts). */
   const bar = touchDrawBar({
@@ -1587,6 +1752,15 @@ export function TakeoffViewer(props: ViewerProps) {
         onMouseDown={(e) => {
           // No middle-click autoscroll / paste.
           if (e.button === 1) e.preventDefault();
+          // A press with the Text tool, or on a text's words, may open the box for its words:
+          // it must not take the focus from that box (the box itself still takes clicks).
+          const t = e.target instanceof Element ? e.target : null;
+          if (
+            e.button === 0 &&
+            !t?.closest("[data-text-entry]") &&
+            (tool === "text" || !!t?.closest("[data-text-hit]"))
+          )
+            e.preventDefault();
         }}
         onContextMenu={(e) => {
           // Right-click is "Stop" while a drawing tool is active: no browser menu.
@@ -1634,6 +1808,9 @@ export function TakeoffViewer(props: ViewerProps) {
                   return;
                 }
                 if (e.button !== 0) return;
+                // The Text tool opens a box for the words: the press must not take the focus
+                // from it (a mouse places now, a finger on release).
+                if (tool === "text") e.preventDefault();
                 const p = toPage(e);
                 // Nothing in progress with an outline tool: wait for the release, which is a
                 // click (one corner) or, after a drag, a whole rectangle.
@@ -1706,6 +1883,17 @@ export function TakeoffViewer(props: ViewerProps) {
                   color="#ea580c"
                 />
               )}
+              {textDraft && props.touch && (
+                // The words where they will go, as they are typed in the sheet.
+                <TextMark
+                  at={textDraft.at}
+                  text={textDraft.value || " "}
+                  size={textDraft.size}
+                  color={textDraft.color}
+                  zoom={zoom}
+                  selected
+                />
+              )}
               {tool !== "select" && tool !== "count" && draft.length === 0 && snapped && !press && (
                 <TargetMarker at={snapped} zoom={zoom} color={DRAFT_COLOR[tool]} />
               )}
@@ -1769,7 +1957,39 @@ export function TakeoffViewer(props: ViewerProps) {
               )}
             </svg>
           )}
+          {textDraft && !props.touch && (
+            <TextInlineInput
+              key={textDraft.id ?? textAt}
+              left={textDraft.at[0] * zoom}
+              top={textDraft.at[1] * zoom}
+              fontPx={inlineFontPx(textDraft.size, zoom)}
+              color={textDraft.color}
+              value={textDraft.value}
+              isNew={textDraft.id === null}
+              onChange={(value) => {
+                const d = textDraftRef.current;
+                if (d) setTextDraft({ ...d, value });
+              }}
+              onDone={finishText}
+              onCancel={cancelText}
+            />
+          )}
         </div>
+        {textDraft && props.touch && (
+          <TextEntrySheet
+            value={textDraft.value}
+            isNew={textDraft.id === null}
+            keyboard={keyboard}
+            inputRef={sheetInputRef}
+            sheetRef={sheetRef}
+            onChange={(value) => {
+              const d = textDraftRef.current;
+              if (d) setTextDraft({ ...d, value });
+            }}
+            onDone={finishText}
+            onCancel={cancelText}
+          />
+        )}
 
         {edge && edgeArea && edgeSum && (
           <div

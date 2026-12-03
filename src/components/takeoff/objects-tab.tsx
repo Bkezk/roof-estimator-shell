@@ -27,8 +27,12 @@
  * (`attrs.material`, a snapshot) and the bid import makes a priced line of it × the length in
  * feet (src/lib/takeoff/material.ts). Switching the role to Parapet drops it (a wall's material
  * is the bid's parapet system).
+ *
+ * Owner, Dec 3, 2026: text objects (words on the plan) are listed under "Text", after the
+ * penetrations. The selected one's card has its words (retyped here; an empty box keeps the last
+ * words, Delete removes the text), Smaller / Bigger and its colour. Never a quantity.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
@@ -43,6 +47,8 @@ import {
   SquareDashed,
   Trash2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 
 import { ARP_SIZE_OPTIONS, TERMINATION_OPTIONS } from "@/lib/engine/edges";
@@ -71,6 +77,17 @@ import {
   type TakeoffSetup,
 } from "@/lib/takeoff/model";
 import { areaSideRows, resetEdgesToDefaults } from "@/lib/takeoff/side-tags";
+import {
+  TEXT_COLORS,
+  TEXT_MAX,
+  TEXT_MAX_SIZE,
+  TEXT_MIN_SIZE,
+  cleanText,
+  stepTextSize,
+  textPreview,
+  textSize,
+  type TextObject,
+} from "@/lib/takeoff/text";
 import { removeTakeoffPhoto, takeoffPhotoUploadPath } from "@/lib/takeoff-photos.functions";
 import { loudError } from "@/components/service/field-utils";
 import { AutoTextarea } from "@/components/ui/auto-textarea";
@@ -158,7 +175,14 @@ export interface ObjectsTabProps {
   readOnly?: boolean;
 }
 
-const KIND_TITLES = { area: "Areas", linear: "Linears", count: "Penetrations" } as const;
+const KIND_TITLES = {
+  area: "Areas",
+  linear: "Linears",
+  count: "Penetrations",
+  text: "Text",
+} as const;
+/** The list's sections, in order (text last: it is a note, not a quantity). */
+const OBJECT_LIST_KINDS = ["area", "linear", "count", "text"] as const;
 
 export function ObjectsTab(props: ObjectsTabProps) {
   const { objects, pages, quantities } = props;
@@ -172,6 +196,7 @@ export function ObjectsTab(props: ObjectsTabProps) {
 
   const defNumber = new Map(quantities.deficiencies.map((d) => [d.objectId, d.number]));
   const summary = (o: TakeoffObject): string => {
+    if (o.kind === "text") return `“${textPreview(o.attrs.text, 18)}”`;
     const fpp = feetPerPx(pageOf(o.page)?.scale);
     if (o.kind === "count" && o.attrs.role === "deficiency") {
       const n = o.attrs.photos?.length ?? 0;
@@ -221,7 +246,7 @@ export function ObjectsTab(props: ObjectsTabProps) {
           <p className="text-sm text-muted-foreground">
             {props.readOnly
               ? "Locked: click an object to see it here (use Edit a copy to change anything)."
-              : "Draw with Area, Linear or Penetrations, or click an object (Select tool) to edit it here."}
+              : "Draw with Area, Linear, Penetrations or Text, or click an object (Select tool) to edit it here."}
           </p>
         )}
         {!edgeArea && selected?.kind === "area" && props.onEdgeFromArea && (
@@ -245,7 +270,7 @@ export function ObjectsTab(props: ObjectsTabProps) {
         )}
       </fieldset>
 
-      {(["area", "linear", "count"] as const).map((kind) => {
+      {OBJECT_LIST_KINDS.map((kind) => {
         const list = objects.filter((o) => o.kind === kind);
         return (
           <section key={kind} className="space-y-1">
@@ -428,7 +453,7 @@ function SelectedEditor(props: {
           </Button>
         </Tip>
       </div>
-      {fpp === null && o.kind !== "count" && (
+      {fpp === null && o.kind !== "count" && o.kind !== "text" && (
         <p className="rounded bg-amber-100 px-2 py-1 text-xs text-amber-900 dark:bg-amber-900/60 dark:text-amber-100">
           No scale on this page — set one with the Scale tool to get real sizes.
         </p>
@@ -513,6 +538,7 @@ function SelectedEditor(props: {
           )}
         </div>
       )}
+      {o.kind === "text" && <TextFields object={o} update={update} />}
       {o.kind === "count" && (
         <div className="grid grid-cols-2 gap-2">
           <div className="space-y-1">
@@ -687,6 +713,101 @@ function SelectedEditor(props: {
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * A text's words, size and colour. The words are saved as they are typed (one undo step per
+ * text while typing); an emptied box keeps the last words (Delete removes the text) and shows
+ * them again when it is left.
+ */
+function TextFields(props: {
+  object: TextObject;
+  update: (fn: (o: TakeoffObject) => TakeoffObject) => void;
+}) {
+  const o = props.object;
+  const [draft, setDraft] = useState(o.attrs.text);
+  // Words changed elsewhere (typed on the plan, undo): show them, unless they are what is typed.
+  const [seen, setSeen] = useState(o.attrs.text);
+  if (seen !== o.attrs.text) {
+    setSeen(o.attrs.text);
+    if (cleanText(draft) !== o.attrs.text) setDraft(o.attrs.text);
+  }
+  const size = textSize(o.attrs);
+  const setAttrs = (patch: Partial<TextObject["attrs"]>) =>
+    props.update((x) => (x.kind === "text" ? { ...x, attrs: { ...x.attrs, ...patch } } : x));
+  const empty = !cleanText(draft);
+  const sizeButton = (dir: -1 | 1, label: string, icon: ReactNode) => (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      className="h-8 gap-1 px-2"
+      disabled={dir < 0 ? size <= TEXT_MIN_SIZE : size >= TEXT_MAX_SIZE}
+      onClick={(e) => {
+        setAttrs({ size: stepTextSize(size, dir) });
+        if (e.detail > 0) e.currentTarget.blur();
+      }}
+    >
+      {icon} {label}
+    </Button>
+  );
+  return (
+    <div className="space-y-2" data-text-fields>
+      <div className="space-y-1">
+        <Label htmlFor={`text-${o.id}`} className="text-xs text-muted-foreground">
+          Words on the plan
+        </Label>
+        <Input
+          id={`text-${o.id}`}
+          className="h-9"
+          maxLength={TEXT_MAX}
+          value={draft}
+          autoComplete="off"
+          onChange={(e) => {
+            setDraft(e.target.value);
+            const text = cleanText(e.target.value);
+            if (text && text !== o.attrs.text) setAttrs({ text });
+          }}
+          onBlur={() => {
+            if (cleanText(draft) !== o.attrs.text) setDraft(o.attrs.text);
+          }}
+        />
+        {empty && (
+          <p className="text-xs text-amber-700 dark:text-amber-300">
+            A text needs words. Type some, or use Delete to remove it.
+          </p>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-muted-foreground">Size</span>
+        {sizeButton(-1, "Smaller", <ZoomOut className="h-4 w-4" />)}
+        {sizeButton(1, "Bigger", <ZoomIn className="h-4 w-4" />)}
+        <span className="text-xs tabular-nums text-muted-foreground">{Math.round(size)}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-muted-foreground">Colour</span>
+        {TEXT_COLORS.map(({ hex: c, label }) => (
+          <button
+            key={c}
+            type="button"
+            aria-label={`Colour: ${label}`}
+            title={label}
+            aria-pressed={(o.color ?? "").toLowerCase() === c}
+            className={`h-7 w-7 rounded-full border-2 ${
+              (o.color ?? "").toLowerCase() === c
+                ? "border-foreground ring-2 ring-primary/50"
+                : "border-muted-foreground/40"
+            }`}
+            style={{ backgroundColor: c }}
+            onClick={(e) => {
+              props.update((x) => ({ ...x, color: c }));
+              if (e.detail > 0) e.currentTarget.blur();
+            }}
+          />
+        ))}
+      </div>
+    </div>
   );
 }
 
