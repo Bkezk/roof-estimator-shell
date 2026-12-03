@@ -128,6 +128,8 @@ import { useCoarsePointer, useNarrowScreen, usePanelsSlide } from "./use-screen"
 import { useAutosave, type SaveState } from "./use-autosave";
 import { TIP_DELAY_MS, Tip } from "./toolbar";
 import { TakeoffViewer } from "./viewer";
+import { BidAskDialog } from "./bid-ask-dialog";
+import { bidAsk, drainsWithPicks } from "@/lib/takeoff/bid-ask";
 
 export function TakeoffEditor({ id }: { id: string }) {
   const { session } = useAuth();
@@ -541,11 +543,30 @@ function LoadedEditor({ row }: { row: TakeoffWithBid }) {
     },
     onError: (e) => toast.error(errText(e)),
   });
-  const toBid = async (bidId: string | null) => {
+  // "Before the bid" (Dec 3, 2026; src/lib/takeoff/bid-ask.ts): Create bid on a takeoff whose
+  // Setup has not said the roof, or with a drain that has no boot and ring, asks first. The
+  // answers are put on the takeoff, and the bid goes once they are on screen (the autosave reads
+  // what was last drawn), through `bidAfterAsk`.
+  const [ask, setAsk] = useState<{ drains: number } | null>(null);
+  const [bidAfterAsk, setBidAfterAsk] = useState(false);
+  useEffect(() => {
+    if (!bidAfterAsk) return;
+    setBidAfterAsk(false);
+    void toBid(null, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bidAfterAsk]);
+  const toBid = async (bidId: string | null, asked = false) => {
     const blocker = bidBlocker(quantities);
     if (blocker) {
       toast.error(blocker, { duration: 15000 });
       return;
+    }
+    if (!bidId && !asked) {
+      const need = bidAsk(setup, objectsRef.current);
+      if (need) {
+        setAsk({ drains: need.drains });
+        return;
+      }
     }
     const ok = await flushSave();
     if (!ok) {
@@ -1066,6 +1087,20 @@ function LoadedEditor({ row }: { row: TakeoffWithBid }) {
           )}
         </div>
       </div>
+      {ask && (
+        <BidAskDialog
+          open
+          onOpenChange={(o) => !o && setAsk(null)}
+          setup={setup}
+          drains={ask.drains}
+          onDone={(next, picks) => {
+            setSetup(next);
+            commit((os) => drainsWithPicks(os, picks) as TakeoffObject[]);
+            setAsk(null);
+            setBidAfterAsk(true);
+          }}
+        />
+      )}
       {/* Owner, Dec 2, 2026 ("20. go"): why the bid button is grey, in words on the page. The
           reason was only a hover tip, and an iPad has no hover. */}
       {bidOffLine && (

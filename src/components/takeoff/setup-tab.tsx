@@ -15,10 +15,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
 
 import { useAuth } from "@/lib/auth-store";
-import { getEngineAdminData } from "@/lib/engine.functions";
-import { attachedWithOptions, STANDARD_DECK_ORDER } from "@/lib/engine/adapters";
 import { ARP_SIZE_OPTIONS, TERMINATION_OPTIONS } from "@/lib/engine/edges";
-import { DESIGN_TABLE_OPTIONS, LEGACY_ROOF_SYSTEM_IDS } from "@/lib/engine/fastener-spacing";
+import { DESIGN_TABLE_OPTIONS } from "@/lib/engine/fastener-spacing";
 import type { Attachment } from "@/lib/engine/estimate";
 import {
   listTakeoffs,
@@ -46,10 +44,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { pointerCloseAutoFocus } from "./focus";
 import { DrainFields } from "./drain-fields";
 import { withDrainPick } from "./shapes";
+import { opts, useSetupChoices, type Opt } from "./setup-choices";
 
-type Opt = { value: string; label: string };
-const opts = (xs: readonly (string | number)[]): Opt[] =>
-  xs.map((x) => ({ value: String(x), label: String(x) }));
 /** Keep a saved value that is no longer offered visible in its list. */
 const withCurrent = (list: Opt[], cur: string | undefined): Opt[] =>
   cur && !list.some((o) => o.value === cur) ? [{ value: cur, label: cur }, ...list] : list;
@@ -202,14 +198,6 @@ export function SetupTab(props: {
 }) {
   const { setup, onChange } = props;
   const { session } = useAuth();
-  const getAdminFn = useServerFn(getEngineAdminData);
-  const { data: admin } = useQuery({
-    queryKey: ["engine-admin"],
-    queryFn: () => getAdminFn(),
-    enabled: !!session,
-    staleTime: 5 * 60_000,
-  });
-
   // "Use the setup from …": the most recently updated OTHER takeoff with any setup answers
   // (the list comes newest first).
   const listFn = useServerFn(listTakeoffs);
@@ -237,35 +225,7 @@ export function SetupTab(props: {
     });
   };
 
-  const systems = useMemo(() => {
-    const fromAdmin = admin
-      ? [...new Set(Object.keys(admin.labor).map((k) => k.split("|")[0]!))]
-      : [];
-    return opts(fromAdmin.length ? fromAdmin : Object.keys(LEGACY_ROOF_SYSTEM_IDS));
-  }, [admin]);
-  const colors = useMemo(() => {
-    const set = new Set<string>();
-    for (const byTier of Object.values(admin?.priceMatrix ?? {}))
-      for (const byColor of Object.values(byTier ?? {}))
-        for (const c of Object.keys(byColor ?? {})) set.add(c);
-    return opts(set.size ? [...set] : ["White", "Gray", "Tan"]);
-  }, [admin]);
-  const decks = opts(admin?.deckOrder.length ? admin.deckOrder : [...STANDARD_DECK_ORDER]);
-
-  const combo =
-    setup.roofSystem &&
-    admin?.labor[
-      `${setup.roofSystem}|${setup.attachment === "adhered" ? "adhesive" : "mechanical"}`
-    ];
-  const mils = Object.keys((combo && combo.thicknessLaborByMil) || {})
-    .map(Number)
-    .filter((n) => n > 0)
-    .sort((a, b) => a - b);
-  const thicknesses = opts(mils.length ? mils : [40, 50, 60]);
-  const sheetSizes = combo ? Object.keys(combo.sheetSizeMultiByLabel) : [];
-  const adhesives = attachedWithOptions(admin, setup.roofSystem ?? "Duro-Last", "roof")
-    .filter((o) => o.attachment === "adhered")
-    .map((o) => o.adhesiveName);
+  const { decks, systems } = useSetupChoices(setup);
 
   const set = <K extends keyof TakeoffSetup>(k: K, v: TakeoffSetup[K] | undefined) => {
     const nx: TakeoffSetup = { ...setup };
@@ -334,69 +294,7 @@ export function SetupTab(props: {
           </Button>
         )}
 
-        <Group title="Roof membrane">
-          <Field label="Roofing system">
-            <Pick
-              value={setup.roofSystem}
-              options={systems}
-              onChange={(v) => set("roofSystem", v)}
-            />
-          </Field>
-          <Field label="Attachment">
-            <Pick
-              value={setup.attachment}
-              options={ATTACHMENTS}
-              onChange={(v) => {
-                const nx: TakeoffSetup = { ...setup, attachment: v as Attachment };
-                if (v !== "adhered") delete nx.membraneAdhesiveName;
-                onChange(nx);
-              }}
-            />
-          </Field>
-          {setup.attachment === "adhered" && (
-            <Field label="Adhesive" className="col-span-2">
-              {adhesives.length ? (
-                <Pick
-                  value={setup.membraneAdhesiveName}
-                  options={opts(adhesives)}
-                  onChange={(v) => set("membraneAdhesiveName", v)}
-                />
-              ) : (
-                <Input
-                  className="h-8"
-                  value={setup.membraneAdhesiveName ?? ""}
-                  onChange={(e) => set("membraneAdhesiveName", e.target.value)}
-                />
-              )}
-            </Field>
-          )}
-          <Field label="Membrane (mil)">
-            <Pick
-              value={setup.thickness === undefined ? undefined : String(setup.thickness)}
-              options={thicknesses}
-              onChange={(v) => set("thickness", Number(v))}
-            />
-          </Field>
-          <Field label="Colour">
-            <Pick value={setup.color} options={colors} onChange={(v) => set("color", v)} />
-          </Field>
-          <Field label="Sheet size" className="col-span-2">
-            {sheetSizes.length ? (
-              <Pick
-                value={setup.sheetSizeLabel}
-                options={opts(sheetSizes)}
-                onChange={(v) => set("sheetSizeLabel", v)}
-              />
-            ) : (
-              <Input
-                className="h-8"
-                placeholder="e.g. 1500 sf"
-                value={setup.sheetSizeLabel ?? ""}
-                onChange={(e) => set("sheetSizeLabel", e.target.value)}
-              />
-            )}
-          </Field>
-        </Group>
+        <RoofMembraneGroup setup={setup} onChange={onChange} />
 
         <Group title="Deck and fastening">
           <Field label="Deck type">
@@ -508,5 +406,103 @@ export function SetupTab(props: {
         </section>
       </fieldset>
     </div>
+  );
+}
+
+/** A takeoff Setup answer set, or cleared when emptied (as the Setup tab's own `set`). */
+function setterFor(setup: TakeoffSetup, onChange: (next: TakeoffSetup) => void) {
+  return <K extends keyof TakeoffSetup>(k: K, v: TakeoffSetup[K] | undefined) => {
+    const nx: TakeoffSetup = { ...setup };
+    if (v === undefined || v === "" || (typeof v === "number" && !(v > 0))) delete nx[k];
+    else nx[k] = v;
+    onChange(nx);
+  };
+}
+
+/**
+ * The roof membrane questions (roof system, attachment, adhesive, mil, colour, sheet size): the
+ * Setup tab's group, and the "Before the bid" popup on Create bid (Dec 3, 2026).
+ */
+export function RoofMembraneGroup(props: {
+  setup: TakeoffSetup;
+  onChange: (next: TakeoffSetup) => void;
+}) {
+  const { setup, onChange } = props;
+  const { systems, colors, thicknesses, sheetSizes, adhesives } = useSetupChoices(setup);
+  const set = setterFor(setup, onChange);
+  return (
+    <Group title="Roof membrane">
+      <Field label="Roofing system">
+        <Pick value={setup.roofSystem} options={systems} onChange={(v) => set("roofSystem", v)} />
+      </Field>
+      <Field label="Attachment">
+        <Pick
+          value={setup.attachment}
+          options={ATTACHMENTS}
+          onChange={(v) => {
+            const nx: TakeoffSetup = { ...setup, attachment: v as Attachment };
+            if (v !== "adhered") delete nx.membraneAdhesiveName;
+            onChange(nx);
+          }}
+        />
+      </Field>
+      {setup.attachment === "adhered" && (
+        <Field label="Adhesive" className="col-span-2">
+          {adhesives.length ? (
+            <Pick
+              value={setup.membraneAdhesiveName}
+              options={opts(adhesives)}
+              onChange={(v) => set("membraneAdhesiveName", v)}
+            />
+          ) : (
+            <Input
+              className="h-8"
+              value={setup.membraneAdhesiveName ?? ""}
+              onChange={(e) => set("membraneAdhesiveName", e.target.value)}
+            />
+          )}
+        </Field>
+      )}
+      <Field label="Membrane (mil)">
+        <Pick
+          value={setup.thickness === undefined ? undefined : String(setup.thickness)}
+          options={thicknesses}
+          onChange={(v) => set("thickness", Number(v))}
+        />
+      </Field>
+      <Field label="Colour">
+        <Pick value={setup.color} options={colors} onChange={(v) => set("color", v)} />
+      </Field>
+      <Field label="Sheet size" className="col-span-2">
+        {sheetSizes.length ? (
+          <Pick
+            value={setup.sheetSizeLabel}
+            options={opts(sheetSizes)}
+            onChange={(v) => set("sheetSizeLabel", v)}
+          />
+        ) : (
+          <Input
+            className="h-8"
+            placeholder="e.g. 1500 sf"
+            value={setup.sheetSizeLabel ?? ""}
+            onChange={(e) => set("sheetSizeLabel", e.target.value)}
+          />
+        )}
+      </Field>
+    </Group>
+  );
+}
+
+/** The deck question alone (the popup on Create bid asks it with the membrane). */
+export function DeckTypeField(props: {
+  setup: TakeoffSetup;
+  onChange: (next: TakeoffSetup) => void;
+}) {
+  const { decks } = useSetupChoices(props.setup);
+  const set = setterFor(props.setup, props.onChange);
+  return (
+    <Field label="Deck type">
+      <Pick value={props.setup.deckType} options={decks} onChange={(v) => set("deckType", v)} />
+    </Field>
   );
 }

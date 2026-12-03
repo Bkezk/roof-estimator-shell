@@ -174,3 +174,29 @@ picked, as for a drain drawn in the takeoff. Everything temporary was removed.
 
 Not built: the scroll wheel on the ticket's picture (offered, not asked for), and a line on the
 opportunity.
+
+## Before the bid (Dec 3)
+
+Owner: "can you make a popup occur if someone tries to make a bid without selecting a roof
+system?", then "go with A and include the drains". A bid takes its roof from the takeoff's Setup,
+and with none it quietly started on Duro-Last, 40 mil, White, on a wood deck; a takeoff opened
+from a ticket's Aerial always starts with an empty Setup. Now Create bid on a takeoff asks first
+("Before the bid") when the Setup has not said the roof system, attachment, mil, colour or deck,
+or when a drain has no boot and ring. The roof questions are the Setup tab's own
+(`RoofMembraneGroup`, `DeckTypeField` in `src/components/takeoff/setup-tab.tsx`, their lists from
+`useSetupChoices` in `src/components/takeoff/setup-choices.ts`), so the two always offer the same
+choices. Create bid in the popup stays grey until the five roof answers are given, and says which
+are missing. The drain picks are optional: they fill only what each drain is missing and become
+the Setup's drain defaults; left blank, the drains stay on the bid's add-by-hand list as before.
+The answers are saved on the takeoff, so the next Create bid goes straight to the bid. Update bid
+(a copy's) never asks. The rules and words: `src/lib/takeoff/bid-ask.ts`; the popup:
+`src/components/takeoff/bid-ask-dialog.tsx`.
+
+Proof: `src/lib/takeoff/bid-ask-dec03.test.ts`. In a browser on a temporary ticket: Open as
+takeoff, then Create bid opened the popup with Create bid grey and "Pick the roof system,
+attachment, membrane mil, colour and deck type first."; with Duro-Tech TPO, Mechanically fastened,
+45, White, Steel and a 2" boot and ring picked, the estimator opened with Steel, Duro-Tech TPO,
+45 mil, White on the section and "Everything measured has been placed" (the drains priced). The
+takeoff kept the answers and both drains their boot and ring, and a second Create bid went to the
+estimator without asking. On a phone the popup fits the screen and scrolls. Everything temporary
+was removed.
