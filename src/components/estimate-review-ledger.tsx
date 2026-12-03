@@ -114,6 +114,11 @@ function PerDiemCalcDialog(props: {
     setTotal(t);
     if (days > 0) setRate(f32(f32(t) / f32(days)));
   };
+  // The boxes show two decimals (owner, Dec 3, 2026: "the boxes have a ton of decimal points ...
+  // we need the calculations to be correct but visually we need to round to two decimal
+  // points"). Only what is shown is rounded: the days, rate and total behind them keep every
+  // digit, and Ok stores the rate as worked out. A typed number is taken as typed.
+  const shown2 = (n: number) => Math.round(n * 100) / 100;
   return (
     <Dialog open={props.open} onOpenChange={(o) => !o && props.onClose()}>
       <DialogContent className="sm:max-w-sm">
@@ -128,11 +133,11 @@ function PerDiemCalcDialog(props: {
           <Label className="text-xs">Est. Man-Days :</Label>
           <span className="tabular-nums">{num2(props.estManDays)}</span>
           <Label className="text-xs">Man Days :</Label>
-          <NumberField value={days} step="0.01" className="h-8" onChange={fromDays} />
+          <NumberField value={shown2(days)} step="0.01" className="h-8" onChange={fromDays} />
           <Label className="text-xs">Per-Diem Charge :</Label>
-          <NumberField value={rate} step="0.01" className="h-8" onChange={fromRate} />
+          <NumberField value={shown2(rate)} step="0.01" className="h-8" onChange={fromRate} />
           <Label className="text-xs">Total :</Label>
-          <NumberField value={total} step="0.01" className="h-8" onChange={fromTotal} />
+          <NumberField value={shown2(total)} step="0.01" className="h-8" onChange={fromTotal} />
         </div>
         <DialogFooter className="gap-2">
           <Button variant="outline" onClick={props.onClose}>
