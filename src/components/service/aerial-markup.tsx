@@ -30,6 +30,7 @@ import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import {
   Building2,
+  CircleDot,
   Eraser,
   Hand,
   Loader2,
@@ -37,6 +38,7 @@ import {
   Map as MapIcon,
   MapPin,
   Pentagon,
+  Ruler,
   Save,
   Scan,
   Trash2,
@@ -47,7 +49,15 @@ import {
   ZoomOut,
 } from "lucide-react";
 
-import { isOffice } from "@/lib/access";
+import { canAccess, isOffice } from "@/lib/access";
+import { COUNT_HINT, LINE_HINT } from "@/lib/aerial-measure";
+import {
+  MeasureForm,
+  MeasureLists,
+  MeasureMarks,
+  OpenAsTakeoff,
+} from "@/components/service/aerial-measure-ui";
+import { formFromMark, pendingSpot, type MeasurePending } from "@/lib/aerial-measure-form";
 import { useAuth } from "@/lib/auth-store";
 import { aerialImageryCanvas, canvasToPng } from "@/lib/aerial-png";
 import { placePercent, popoverSide, textBoxWidthCh } from "@/lib/aerial-place";
@@ -97,6 +107,7 @@ import {
   TAG_NOTE_MAX,
   TAG_PRESETS,
   TEXT_MAX,
+  LINE_JOIN_PX,
   areaCornersLngLat,
   areaLinkPolys,
   areaMarkSqFt,
@@ -105,12 +116,15 @@ import {
   colorHex,
   emptyHistory,
   legendHeight,
+  lineTapAt,
   markupReducer,
   markupSummary,
   newAnnotationId,
   paintOverlay,
+  parseMarkup,
   pathD,
   serializeMarkup,
+  tapsLastPoint,
   tagNumbers,
   tagRows,
   textRows,
@@ -171,11 +185,16 @@ const ProspectMap = lazy(() => import("@/components/prospect-map"));
 
 const aerialKey = (jobId: string) => ["service-aerial", jobId] as const;
 
-/** Owner, Oct 1: Area replaced Draw and Line (old free / line marks still draw). */
-type Tool = "move" | "area" | "pin" | "text";
+/**
+ * Owner, Oct 1: Area replaced Draw and Line (old free / line marks still draw). Dec 2, 2026:
+ * Line and Count measure what the takeoff needs, on every ticket (src/lib/aerial-measure.ts).
+ */
+type Tool = "move" | "area" | "line" | "count" | "pin" | "text";
 const TOOLS: { id: Tool; label: string; icon: typeof Hand }[] = [
   { id: "move", label: "Move", icon: Hand },
   { id: "area", label: "Area", icon: Pentagon },
+  { id: "line", label: "Line", icon: Ruler },
+  { id: "count", label: "Count", icon: CircleDot },
   { id: "pin", label: "Tag", icon: MapPin },
   { id: "text", label: "Text", icon: Type },
 ];
@@ -204,6 +223,9 @@ export function AerialSection({
   const saved = (photos.data ?? [])
     .filter((p) => p.role === "aerial")
     .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  // What was measured shows on the ticket without opening the box (owner, Dec 2, 2026: "it
+  // doesn't need to notify anyone it just needs to be visually seen").
+  const savedMarks = saved ? parseMarkup(saved.annotations)?.annotations : undefined;
   return (
     <Box
       title="Aerial"
@@ -211,7 +233,13 @@ export function AerialSection({
       collapsible
       defaultOpen={false}
       storageKey="aerial"
-      summary={saved ? `markup saved ${whenShort(saved.created_at)}` : "the property from above"}
+      summary={
+        saved
+          ? savedMarks?.length
+            ? `${markupSummary(savedMarks)} · saved ${whenShort(saved.created_at)}`
+            : `markup saved ${whenShort(saved.created_at)}`
+          : "the property from above"
+      }
       plain={plain}
     >
       <AerialBody job={job} canEdit={canEdit} />
@@ -289,6 +317,48 @@ function AerialEditor({
   };
   const [tool, setTool] = useState<Tool>(canEdit ? "area" : "move");
   const [color, setColor] = useState<MarkupColor>("red");
+  // A Line in progress (lng/lat, so a zoom or a pan keeps it on the roof), and a Line or a Count
+  // being named in its form (Dec 2, 2026). The last role picked is the next one's start.
+  const [lineDraft, setLineDraft] = useState<LngLat[]>([]);
+  const [measure, setMeasure] = useState<MeasurePending | null>(null);
+  const [lastLineRole, setLastLineRole] = useState<string>("parapet");
+  const [lastCountRole, setLastCountRole] = useState<string>("curb");
+  /** End the Line in progress: two points or more open its form. */
+  const finishLine = (pts: LngLat[] = lineDraft) => {
+    setLineDraft([]);
+    if (pts.length < 2) return;
+    setMeasure({ kind: "run", points: pts, form: { role: lastLineRole, boxes: {}, label: "" } });
+  };
+  /** The form's Add or Save: the mark is made, or changed in place. */
+  const doneMeasure = (fields: Record<string, number | string>) => {
+    if (!measure) return;
+    const old = measure.editId
+      ? history.annotations.find((a) => a.id === measure.editId)
+      : undefined;
+    const base = {
+      id: measure.editId ?? newAnnotationId(),
+      color: old && "color" in old ? old.color : color,
+      ...fields,
+    };
+    const annotation = (
+      measure.kind === "run"
+        ? { ...base, kind: "run", points: measure.points, role: measure.form.role }
+        : { ...base, kind: "count", at: measure.at, role: measure.form.role }
+    ) as Annotation;
+    if (measure.kind === "run") setLastLineRole(measure.form.role);
+    else setLastCountRole(measure.form.role);
+    dispatch(measure.editId ? { type: "update", annotation } : { type: "add", annotation });
+    setMeasure(null);
+  };
+  const editMark = (m: Extract<Annotation, { kind: "run" | "count" }>) => {
+    setPending(null);
+    setLineDraft([]);
+    setMeasure(
+      m.kind === "run"
+        ? { kind: "run", points: m.points, editId: m.id, form: formFromMark(m) }
+        : { kind: "count", at: m.at, editId: m.id, form: formFromMark(m) },
+    );
+  };
   // The area in progress (view px). A ref mirrors it so pointer events that arrive before a
   // re-render (a move then a release) step from the latest shape.
   const [areaDraw, setAreaDrawState] = useState<AreaDraw>(emptyAreaDraw);
@@ -351,12 +421,13 @@ function AerialEditor({
   // (lib/keyboard-inset.ts), with thumb-sized buttons. The picture is not dimmed, the page moves
   // up when the tag would sit under the sheet, and a tap on the picture moves the tag there.
   const coarse = useMemo(() => coarsePointer(), []);
-  const phoneSheet = coarse && canEdit && !!pending;
+  const phoneSheet = coarse && canEdit && (!!pending || !!measure);
   const keyboard = useKeyboardInset(phoneSheet);
   const spot = useRef<HTMLSpanElement | null>(null);
   const sheetBox = useRef<HTMLDivElement | null>(null);
   const sheetInput = useRef<HTMLInputElement | null>(null);
-  const pendingAt = pending ? `${pending.at[0]},${pending.at[1]}` : "";
+  const spotAt = pending ? pending.at : measure ? pendingSpot(measure) : null;
+  const pendingAt = spotAt ? `${spotAt[0]},${spotAt[1]}` : "";
   useEffect(() => {
     if (!phoneSheet) return;
     // Once the sheet is laid out: move the page so the spot shows above it.
@@ -379,6 +450,8 @@ function AerialEditor({
   // address or its town was found.
   const { profile } = useAuth();
   const office = isOffice(profile);
+  // "Open as takeoff" is for the people who have the takeoff (it opens the bids).
+  const mayTakeoff = canAccess(profile, "takeoff");
   const [here, setHere] = useState<HereState>({ status: "idle" });
   const openPicker = () => {
     setPickOpen(true);
@@ -441,7 +514,19 @@ function AerialEditor({
   // (the tag form) are left alone.
   const areaKeys = useRef<(e: KeyboardEvent) => void>(() => {});
   areaKeys.current = (e: KeyboardEvent) => {
-    if (tool !== "area" || isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (tool === "line" && lineDraft.length > 0) {
+      // As the Area: Esc drops the Line in progress, Enter ends it.
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setLineDraft([]);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        finishLine();
+      }
+      return;
+    }
+    if (tool !== "area") return;
     if (e.key === "Escape" && drawing(areaRef.current)) {
       e.preventDefault();
       areaInput({ type: "cancel" });
@@ -604,21 +689,27 @@ function AerialEditor({
           onTool={(t) => {
             setTool(t);
             setPending(null);
+            setMeasure(null);
+            setLineDraft([]);
             areaInput({ type: "cancel" });
           }}
           snap={areaDraw.snap}
           onSnap={(on) => areaInput({ type: "snap", on })}
           color={color}
           onColor={setColor}
-          canUndo={history.past.length > 0 || areaDraw.points.length > 0}
+          canUndo={history.past.length > 0 || areaDraw.points.length > 0 || lineDraft.length > 0}
           onUndo={() =>
-            // A corner of the area in progress first, then the marks.
-            areaRef.current.points.length > 0
-              ? areaInput({ type: "undo" })
-              : dispatch({ type: "undo" })
+            // A point of the Line or a corner of the area in progress first, then the marks.
+            lineDraft.length > 0
+              ? setLineDraft(lineDraft.slice(0, -1))
+              : areaRef.current.points.length > 0
+                ? areaInput({ type: "undo" })
+                : dispatch({ type: "undo" })
           }
-          canClear={history.annotations.length > 0 || drawing(areaDraw)}
+          canClear={history.annotations.length > 0 || drawing(areaDraw) || lineDraft.length > 0}
           onClear={() => {
+            setLineDraft([]);
+            setMeasure(null);
             if (!history.annotations.length) {
               areaInput({ type: "cancel" });
               return;
@@ -634,6 +725,38 @@ function AerialEditor({
         <p className="text-xs text-muted-foreground">
           Tap each corner, or hold and drag for a rectangle. Tap the first corner, double-tap or
           right-click to finish · Esc cancels.
+        </p>
+      )}
+      {canEdit && tool === "line" && (
+        <div className="flex flex-wrap items-center gap-2" data-hint="line">
+          <p className="flex-1 text-xs text-muted-foreground">{LINE_HINT}</p>
+          {lineDraft.length > 0 && (
+            <>
+              <Button
+                type="button"
+                className="h-11 px-4"
+                disabled={lineDraft.length < 2}
+                onClick={() => finishLine()}
+                data-action="finish-line"
+              >
+                Finish line
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-11"
+                onClick={() => setLineDraft([])}
+                data-action="cancel-line"
+              >
+                Cancel
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+      {canEdit && tool === "count" && (
+        <p className="text-xs text-muted-foreground" data-hint="count">
+          {COUNT_HINT}
         </p>
       )}
       <div ref={stageBox}>
@@ -655,6 +778,23 @@ function AerialEditor({
                 : { kind, at, label: "" },
             )
           }
+          lineDraft={lineDraft}
+          onLineTap={(at, ends) => {
+            if (measure) return;
+            if (ends) finishLine();
+            else setLineDraft([...lineDraft, at]);
+          }}
+          onCountTap={(at) =>
+            // As a tag on a phone: a tap while the sheet is open moves the new Count there. One
+            // being changed stays where it is until its form is closed.
+            !measure?.editId &&
+            setMeasure(
+              measure?.kind === "count" && !measure.editId
+                ? { ...measure, at }
+                : { kind: "count", at, form: { role: lastCountRole, boxes: {}, label: "" } },
+            )
+          }
+          measure={measure}
           flash={flash}
           draft={pending}
         >
@@ -790,6 +930,87 @@ function AerialEditor({
                 </div>
               );
             })()}
+          {measure &&
+            canEdit &&
+            (() => {
+              const [x, y] = project(view, pendingSpot(measure));
+              const pos = placePercent(x, y, view);
+              const form = (phone: boolean) => (
+                <MeasureForm
+                  key={measure.editId ?? "new"}
+                  pending={measure}
+                  phone={phone}
+                  onForm={(f) => setMeasure({ ...measure, form: f })}
+                  onDone={doneMeasure}
+                  onCancel={() => setMeasure(null)}
+                  onRemove={
+                    measure.editId
+                      ? () => {
+                          dispatch({ type: "remove", id: measure.editId! });
+                          setMeasure(null);
+                        }
+                      : undefined
+                  }
+                />
+              );
+              if (coarse)
+                return (
+                  <>
+                    <span
+                      ref={spot}
+                      className="pointer-events-none absolute h-0 w-0"
+                      style={pos}
+                      data-spot="new-measure"
+                    />
+                    <Sheet open modal={false} onOpenChange={(o) => !o && setMeasure(null)}>
+                      <SheetContent
+                        ref={sheetBox}
+                        side="bottom"
+                        className="max-h-[75vh] overflow-y-auto rounded-t-xl px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-neutral-700 [&>button]:right-1 [&>button]:top-1 [&>button]:flex [&>button]:h-[44px] [&>button]:w-[44px] [&>button]:items-center [&>button]:justify-center"
+                        style={sheetStyleFor(keyboard)}
+                        data-sheet="measure"
+                        onOpenAutoFocus={(e) => e.preventDefault()}
+                        onEscapeKeyDown={() => setMeasure(null)}
+                        onInteractOutside={(e) => {
+                          // A tap on the picture moves a new Count (onCountTap); the sheet stays.
+                          e.preventDefault();
+                        }}
+                      >
+                        <SheetHeader className="space-y-0 pr-8 text-left">
+                          <SheetTitle className="text-base">
+                            {measure.kind === "run" ? "What is this line?" : "What is this?"}
+                          </SheetTitle>
+                          <SheetDescription className="text-xs">
+                            {measure.kind === "count" && !measure.editId
+                              ? "Tap the picture to move it."
+                              : "Pick what it is. Sizes you leave blank are not measured."}
+                          </SheetDescription>
+                        </SheetHeader>
+                        {form(true)}
+                      </SheetContent>
+                    </Sheet>
+                  </>
+                );
+              return (
+                <Popover open modal={false}>
+                  <PopoverAnchor asChild>
+                    <span className="pointer-events-none absolute h-0 w-0" style={pos} />
+                  </PopoverAnchor>
+                  <PopoverContent
+                    side={popoverSide(x, view.width)}
+                    align="start"
+                    sideOffset={18}
+                    className="w-96 p-3"
+                    onEscapeKeyDown={() => setMeasure(null)}
+                    // A click elsewhere leaves the form open: it holds sizes being typed.
+                    onInteractOutside={(e) => e.preventDefault()}
+                    onOpenAutoFocus={(e) => e.preventDefault()}
+                  >
+                    {form(false)}
+                  </PopoverContent>
+                </Popover>
+              );
+            })()}
         </Stage>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -883,6 +1104,17 @@ function AerialEditor({
         </div>
       )}
 
+      <MeasureLists
+        annotations={history.annotations}
+        canEdit={canEdit}
+        onShow={showMark}
+        onEdit={editMark}
+        onRemove={(id) => {
+          if (measure?.editId === id) setMeasure(null);
+          dispatch({ type: "remove", id });
+        }}
+      />
+
       {tags.length > 0 && (
         <div className="space-y-1 text-sm">
           <p className="text-xs font-medium text-muted-foreground">Tags</p>
@@ -967,11 +1199,23 @@ function AerialEditor({
               : ""}
         </span>
         {data.saved && <PhotoThumb photo={data.saved.photo} size="sm" />}
+        {mayTakeoff && (
+          <OpenAsTakeoff
+            job={job}
+            view={view}
+            sources={imagery.sources}
+            annotations={history.annotations}
+            address={data.address ?? ""}
+          />
+        )}
       </div>
       {pickDialog}
     </div>
   );
 }
+
+/** No Line in progress (a stable empty list for Stage's default). */
+const NO_POINTS: readonly LngLat[] = [];
 
 /** How long a mark pulses after its row is clicked. */
 const FLASH_MS = 1500;
@@ -1103,6 +1347,10 @@ export function Stage({
   onArea,
   onView,
   onPlace,
+  lineDraft = NO_POINTS,
+  onLineTap,
+  onCountTap,
+  measure = null,
   flash,
   draft,
   onPicture,
@@ -1117,6 +1365,14 @@ export function Stage({
   onArea: (a: AreaDrawAction) => void;
   onView: (v: AerialView) => void;
   onPlace: (kind: "pin" | "text", at: LngLat) => void;
+  /** The Line in progress (Dec 2, 2026); the measure window has no Line tool. */
+  lineDraft?: readonly LngLat[];
+  /** A Line tap: where it landed (on a corner when near one), and whether it ends the Line. */
+  onLineTap?: (at: LngLat, ends: boolean) => void;
+  /** A Count tap: where it goes. */
+  onCountTap?: (at: LngLat) => void;
+  /** A Line or a Count being named in its form. */
+  measure?: MeasurePending | null;
   /** The mark to pulse (its row was clicked), or null. */
   flash: string | null;
   /** A tag being placed (owner, Oct 8): drawn at once, with its label as it is typed. */
@@ -1138,6 +1394,8 @@ export function Stage({
   /** Screen px per view px (the SVG is stretched to the screen): on-screen tolerances. */
   const [scale, setScale] = useState(1);
   const [touch, setTouch] = useState(false);
+  /** The mouse over the picture while the Line tool is on (the live side); never a finger. */
+  const [hover, setHover] = useState<Pt | null>(null);
   const tiles = sources.flatMap((s) => tilesForView(view, s));
   // How each tile in view ended: true loaded, false failed, absent still on its way. A tile
   // that leaves the view is forgotten: it is asked for again when it comes back.
@@ -1190,6 +1448,22 @@ export function Stage({
       onPlace(tool, unproject(view, p[0], p[1]));
       return;
     }
+    if (tool === "count") {
+      onCountTap?.(unproject(view, p[0], p[1]));
+      return;
+    }
+    if (tool === "line") {
+      // A tap near a corner joins it; a tap on the last point (or a double-tap) ends the Line.
+      const r = svg.current!.getBoundingClientRect();
+      const k = screenScale(r, view) || scale;
+      const tol = LINE_JOIN_PX / k;
+      if (tapsLastPoint(view, p, tol, lineDraft)) {
+        onLineTap?.(lineDraft[lineDraft.length - 1]!, true);
+        return;
+      }
+      onLineTap?.(lineTapAt(view, p, tol, annotations, lineDraft).at, false);
+      return;
+    }
     if (tool === "area") {
       if (areaPointer.current !== null) return;
       areaPointer.current = e.pointerId;
@@ -1206,6 +1480,10 @@ export function Stage({
     if (drag.current) {
       const d = drag.current;
       onView(panView(d.view, p[0] - d.x, p[1] - d.y));
+      return;
+    }
+    if (tool === "line") {
+      setHover(e.pointerType === "mouse" && lineDraft.length > 0 ? p : null);
       return;
     }
     if (tool !== "area") return;
@@ -1278,6 +1556,7 @@ export function Stage({
           onPointerUp={up}
           onPointerCancel={up}
           onPointerLeave={() => {
+            setHover(null);
             if (tool === "area" && areaPointer.current === null) onArea({ type: "leave" });
           }}
           onContextMenu={(e) => {
@@ -1397,6 +1676,14 @@ export function Stage({
               </g>
             );
           })}
+          <MeasureMarks
+            view={view}
+            annotations={annotations}
+            lineDraft={lineDraft}
+            hover={tool === "line" ? hover : null}
+            pending={measure}
+            color={color}
+          />
           {tool === "area" && (
             <AreaDraft
               view={view}
@@ -1445,6 +1732,25 @@ export function Stage({
           )}
           {flashed && (flashed.kind === "pin" || flashed.kind === "text") && (
             <FlashRing mark={flashed} at={px(flashed.at)} />
+          )}
+          {flashed && flashed.kind === "count" && <FlashRing mark={flashed} at={px(flashed.at)} />}
+          {flashed && flashed.kind === "run" && (
+            <path
+              d={pathD(flashed.points.map(px))}
+              fill="none"
+              stroke="#fff"
+              strokeWidth={10}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ pointerEvents: "none" }}
+            >
+              <animate
+                attributeName="opacity"
+                values="1;0.15;1"
+                dur="0.5s"
+                repeatCount="indefinite"
+              />
+            </path>
           )}
         </svg>
         {children}

@@ -11,6 +11,12 @@
  * and Line. An `area` mark is a closed outline whose sq ft is measured with the imagery's own
  * Web Mercator scale (aerial-geo's metresPerPixel). `free` and `line` marks stay in the schema so
  * markups saved before then still load, draw and save; no tool makes new ones.
+ *
+ * Owner, Dec 2, 2026: technicians measure on every ticket's Aerial what the office's takeoff
+ * needs, without the takeoff (it opens the bids): a `run` is a Line along an edge with the
+ * takeoff's own line roles (a parapet wall takes its height), and a `count` is a curb, drain,
+ * pipe, vent, scupper or other spot with its sizes (./aerial-measure.ts). "Open as takeoff"
+ * carries them into a takeoff as its own objects (./aerial-to-takeoff.ts).
  */
 import { z } from "zod";
 
@@ -21,11 +27,27 @@ import {
   footprintLabel,
   footprintPolygons,
   lngLatAreaSqFt,
+  lngLatToWorld,
+  metresPerPixel,
   project,
   unproject,
+  worldToLngLat,
   type AerialView,
   type LngLat,
 } from "@/lib/aerial-geo";
+import {
+  MEASURE_COUNT_ROLES,
+  MEASURE_LINE_ROLES,
+  MEASURE_LABEL_MAX,
+  MEASURE_INCHES_MAX,
+  countDetail,
+  countLetter,
+  countName,
+  feetLabel,
+  runDetail,
+  runName,
+  runShort,
+} from "@/lib/aerial-measure";
 
 /** The fixed colour set (readable on aerial imagery). */
 export const MARKUP_COLORS = [
@@ -70,6 +92,8 @@ const lngLat = z.tuple([
   z.number().finite().min(-90).max(90),
 ]);
 const idSchema = z.string().min(1).max(40);
+/** A measured size in inches: above 0, at most MEASURE_INCHES_MAX. */
+const inches = z.number().finite().positive().max(MEASURE_INCHES_MAX);
 const colorSchema = z.enum(COLOR_IDS);
 
 export const annotationSchema = z.discriminatedUnion("kind", [
@@ -106,6 +130,33 @@ export const annotationSchema = z.discriminatedUnion("kind", [
     color: colorSchema,
     at: lngLat,
     text: z.string().trim().min(1).max(TEXT_MAX),
+  }),
+  z.object({
+    /** A Line (Dec 2, 2026): the points along an edge, in order, open (not closed). */
+    kind: z.literal("run"),
+    id: idSchema,
+    color: colorSchema,
+    points: z.array(lngLat).min(2).max(500),
+    role: z.enum(MEASURE_LINE_ROLES),
+    /** A parapet wall's height (in); blank = not measured. */
+    heightIn: inches.optional(),
+    /** The technician's own name for it ("Coping on the east wall"); blank = the role's. */
+    label: z.string().trim().max(MEASURE_LABEL_MAX).optional(),
+  }),
+  z.object({
+    /** A Count (Dec 2, 2026): one curb, drain, pipe, vent, scupper or other spot. */
+    kind: z.literal("count"),
+    id: idSchema,
+    color: colorSchema,
+    at: lngLat,
+    role: z.enum(MEASURE_COUNT_ROLES),
+    /** A pipe's or a drain's size (in). */
+    sizeIn: inches.optional(),
+    /** A curb's footprint and height (in). */
+    widthIn: inches.optional(),
+    lengthIn: inches.optional(),
+    heightIn: inches.optional(),
+    label: z.string().trim().max(MEASURE_LABEL_MAX).optional(),
   }),
 ]);
 export type Annotation = z.output<typeof annotationSchema>;
@@ -161,7 +212,7 @@ export function serializeMarkup(m: AerialMarkup): AerialMarkup {
     zoom: m.zoom,
     building: m.building,
     annotations: m.annotations.map((a) =>
-      a.kind === "area"
+      a.kind === "area" || a.kind === "run"
         ? { ...a, points: a.points.map(roundLL8) }
         : a.kind === "free" || a.kind === "line"
           ? { ...a, points: a.points.map(roundLL) }
@@ -181,6 +232,8 @@ export interface MarkupHistory {
 export type MarkupAction =
   | { type: "add"; annotation: Annotation }
   | { type: "remove"; id: string }
+  /** A mark changed in place (a Line's or a Count's details edited): same id, same spot. */
+  | { type: "update"; annotation: Annotation }
   | { type: "undo" }
   | { type: "clear" }
   | { type: "load"; annotations: Annotation[] };
@@ -202,6 +255,10 @@ export function markupReducer(s: MarkupHistory, a: MarkupAction): MarkupHistory 
     case "remove":
       return s.annotations.some((x) => x.id === a.id)
         ? push(s.annotations.filter((x) => x.id !== a.id))
+        : s;
+    case "update":
+      return s.annotations.some((x) => x.id === a.annotation.id)
+        ? push(s.annotations.map((x) => (x.id === a.annotation.id ? a.annotation : x)))
         : s;
     case "clear":
       return s.annotations.length ? push([]) : s;
@@ -343,30 +400,124 @@ export function areaCornersLngLat(
   });
 }
 
+// ── Lines and counts (Dec 2, 2026) ─────────────────────────────────────────────────────────
+
+export type RunMark = Extract<Annotation, { kind: "run" }>;
+export type CountMark = Extract<Annotation, { kind: "count" }>;
+export const isRunMark = (a: Annotation): a is RunMark => a.kind === "run";
+export const isCountMark = (a: Annotation): a is CountMark => a.kind === "count";
+
+/** Feet in a metre (as the takeoff's aerial scale, src/lib/takeoff/aerial-scale.ts). */
+const FT_PER_M = 3.28084;
+
+/**
+ * A Line's length in feet (unrounded): each side's length in Web Mercator pixels × the metres per
+ * pixel at that side's middle latitude. The same at any zoom.
+ */
+export function lngLatLengthFt(points: LngLat[], zoom: number = MAX_VIEW_ZOOM): number {
+  let ft = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = lngLatToWorld(points[i - 1]![0], points[i - 1]![1], zoom);
+    const b = lngLatToWorld(points[i]![0], points[i]![1], zoom);
+    const mid = worldToLngLat((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, zoom);
+    ft += Math.hypot(b[0] - a[0], b[1] - a[1]) * metresPerPixel(mid[1], zoom) * FT_PER_M;
+  }
+  return ft;
+}
+
+/** Every Line, numbered within its role in the order drawn ("Parapet wall 2"), with its feet. */
+export function runRows(
+  annotations: Annotation[],
+): { mark: RunMark; name: string; ft: number; detail: string }[] {
+  const seen = new Map<string, number>();
+  return annotations.filter(isRunMark).map((mark) => {
+    const n = (seen.get(mark.role) ?? 0) + 1;
+    seen.set(mark.role, n);
+    const ft = lngLatLengthFt(mark.points);
+    return { mark, name: runName(mark, n), ft, detail: runDetail(mark, ft) };
+  });
+}
+
+/** Every Count, numbered within its role ("Curb 3"), with its sizes in words. */
+export function countRows(
+  annotations: Annotation[],
+): { mark: CountMark; name: string; letter: string; detail: string }[] {
+  const seen = new Map<string, number>();
+  return annotations.filter(isCountMark).map((mark) => {
+    const n = (seen.get(mark.role) ?? 0) + 1;
+    seen.set(mark.role, n);
+    return {
+      mark,
+      name: countName(mark, n),
+      letter: countLetter(mark.role),
+      detail: countDetail(mark),
+    };
+  });
+}
+
 /**
  * The PNG's legend: "1. Ponding — 3 in. deep at the NE drain" per tag, then
- * "Area 1 — 2,340 sq ft" per area and "Areas total — 4,680 sq ft".
+ * "Area 1 — 2,340 sq ft" per area and "Areas total — 4,680 sq ft", then each Line
+ * ("Parapet wall 1 — 120 ft, 36 in high") and each Count ("Curb 1 — 26 × 26 in, 12 in high").
  */
 export function legendLines(annotations: Annotation[], zoom: number = MAX_VIEW_ZOOM): string[] {
   const tags = tagRows(annotations).map((r) => r.line);
   const { rows, total } = areaRows(annotations, zoom);
   const areas = rows.map((r) => `Area ${r.n} — ${areaLabel(r.sqft)}`);
   if (rows.length) areas.push(`Areas total — ${areaLabel(total)}`);
-  return [...tags, ...areas];
+  const runs = runRows(annotations).map((r) => `${r.name} — ${r.detail}`);
+  const counts = countRows(annotations).map((r) => (r.detail ? `${r.name} — ${r.detail}` : r.name));
+  return [...tags, ...areas, ...runs, ...counts];
 }
 
-/** One-line summary for the section header. */
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * One-line summary for the section header (and the Aerial box's line on a ticket, owner Dec 2:
+ * "it just needs to be visually seen"): "3 tags, 2 areas, 4 lines, 6 counts".
+ */
 export function markupSummary(annotations: Annotation[]): string {
-  const tags = annotations.filter((a) => a.kind === "pin").length;
-  const areas = annotations.filter((a) => a.kind === "area").length;
-  const marks = annotations.length - tags - areas;
+  const n = (k: Annotation["kind"]) => annotations.filter((a) => a.kind === k).length;
+  const tags = n("pin");
+  const areas = n("area");
+  const runs = n("run");
+  const counts = n("count");
+  const marks = annotations.length - tags - areas - runs - counts;
   const parts = [
-    tags ? `${tags} ${tags === 1 ? "tag" : "tags"}` : null,
-    areas ? `${areas} ${areas === 1 ? "area" : "areas"}` : null,
-    marks ? `${marks} ${marks === 1 ? "mark" : "marks"}` : null,
+    tags ? plural(tags, "tag", "tags") : null,
+    areas ? plural(areas, "area", "areas") : null,
+    runs ? plural(runs, "line", "lines") : null,
+    counts ? plural(counts, "count", "counts") : null,
+    marks ? plural(marks, "mark", "marks") : null,
   ].filter(Boolean);
   return parts.length ? parts.join(", ") : "no marks";
 }
+
+/** True when a markup holds something the office measures from (an area, a Line or a Count). */
+export const hasMeasurements = (annotations: Annotation[]): boolean =>
+  annotations.some((a) => a.kind === "area" || a.kind === "run" || a.kind === "count");
+
+/** Where a Line's label sits: the middle of its longest side (view px). */
+export function runLabelAt(pts: [number, number][]): [number, number] {
+  let best = 0;
+  let at: [number, number] = pts[0] ?? [0, 0];
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1]!;
+    const [bx, by] = pts[i]!;
+    const d = Math.hypot(bx - ax, by - ay);
+    if (d > best) {
+      best = d;
+      at = [(ax + bx) / 2, (ay + by) / 2];
+    }
+  }
+  return at;
+}
+
+/** A Line's words on the picture: "Parapet 120 ft · 36 in". */
+export const runPictureLabel = (mark: RunMark): string =>
+  `${runShort(mark)} ${feetLabel(lngLatLengthFt(mark.points))}${
+    mark.role === "parapet" && mark.heightIn ? ` · ${mark.heightIn} in` : ""
+  }`;
 
 // ── Canvas painter (the saved PNG) ─────────────────────────────────────────────────────────
 
@@ -399,6 +550,8 @@ export const FOOTPRINT_STROKE = "#22d3ee";
 const STROKE_W = 4;
 const AREA_STROKE_W = 3;
 const PIN_R = 13;
+/** A Count's dot on the picture and in the PNG. */
+export const COUNT_R = 11;
 const LEGEND_LINE = 22;
 const LEGEND_PAD = 10;
 const LEGEND_MAX_LINES = 12;
@@ -438,7 +591,7 @@ export function paintOverlay(
   // the property, it just muddles the picture"); its footprint area stays in the caption.
 
   // Areas at the bottom, then lines, then text, then tags on top.
-  const order = { area: -1, free: 0, line: 0, text: 1, pin: 2 } as const;
+  const order = { area: -1, free: 0, line: 0, run: 0, count: 1, text: 1, pin: 2 } as const;
   const sorted = [...markup.annotations].sort((a, b) => order[a.kind] - order[b.kind]);
   const numbers = tagNumbers(markup.annotations);
   for (const a of sorted) {
@@ -474,6 +627,35 @@ export function paintOverlay(
       ctx.strokeStyle = color;
       ctx.lineWidth = STROKE_W;
       ctx.stroke();
+    } else if (a.kind === "run") {
+      const pts = a.points.map(at);
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.strokeStyle = "rgba(0,0,0,0.55)";
+      ctx.lineWidth = STROKE_W + 3;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = STROKE_W;
+      ctx.stroke();
+      const [lx, ly] = runLabelAt(pts);
+      ctx.font = "bold 14px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      outlinedText(ctx, runPictureLabel(a), lx, ly - 4, "#ffffff");
+    } else if (a.kind === "count") {
+      const [x, y] = at(a.at);
+      ctx.beginPath();
+      ctx.arc(x, y, COUNT_R, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#000000";
+      ctx.stroke();
+      ctx.font = "bold 12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = a.color === "white" || a.color === "yellow" ? "#000000" : "#ffffff";
+      ctx.fillText(countLetter(a.role), x, y + 0.5);
     } else if (a.kind === "text") {
       const [x, y] = at(a.at);
       ctx.font = "bold 20px sans-serif";
@@ -542,3 +724,50 @@ export function paintOverlay(
 /** A short unique id for an annotation. */
 export const newAnnotationId = (): string =>
   `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+
+// ── Drawing a Line (Dec 2, 2026) ───────────────────────────────────────────────────────────
+
+/** How near (screen px) a tap joins a corner, or ends the Line on its last point. */
+export const LINE_JOIN_PX = 18;
+
+/**
+ * Where a Line tap lands: on the nearest Area corner, Line point or point of the Line in progress
+ * within `tol` view px, taking that point's stored lng/lat exactly (so a Line drawn on an Area's
+ * corners runs along that Area's sides to the last digit, and the takeoff tags the sides); else
+ * where it was tapped. `joined` says it landed on a point.
+ */
+export function lineTapAt(
+  view: AerialView,
+  p: Pt,
+  tol: number,
+  annotations: readonly Annotation[],
+  draft: readonly LngLat[],
+): { at: LngLat; joined: boolean } {
+  const candidates: LngLat[] = [...draft];
+  for (const a of annotations)
+    if (a.kind === "area" || a.kind === "run") candidates.push(...a.points);
+  let best: LngLat | null = null;
+  let bestD = tol;
+  for (const ll of candidates) {
+    const [x, y] = project(view, ll);
+    const d = Math.hypot(x - p[0], y - p[1]);
+    if (d <= bestD) {
+      bestD = d;
+      best = ll;
+    }
+  }
+  return best ? { at: best, joined: true } : { at: unproject(view, p[0], p[1]), joined: false };
+}
+
+/** True when a tap at `p` (view px) is on the Line's last point: the Line ends there. */
+export function tapsLastPoint(
+  view: AerialView,
+  p: Pt,
+  tol: number,
+  draft: readonly LngLat[],
+): boolean {
+  const last = draft[draft.length - 1];
+  if (!last || draft.length < 2) return false;
+  const [x, y] = project(view, last);
+  return Math.hypot(x - p[0], y - p[1]) <= tol;
+}
