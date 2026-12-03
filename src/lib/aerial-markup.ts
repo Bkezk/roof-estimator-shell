@@ -482,12 +482,15 @@ export function markupSummary(annotations: Annotation[]): string {
   const areas = n("area");
   const runs = n("run");
   const counts = n("count");
-  const marks = annotations.length - tags - areas - runs - counts;
+  const texts = n("text");
+  const marks = annotations.length - tags - areas - runs - counts - texts;
   const parts = [
     tags ? plural(tags, "tag", "tags") : null,
     areas ? plural(areas, "area", "areas") : null,
     runs ? plural(runs, "line", "lines") : null,
     counts ? plural(counts, "count", "counts") : null,
+    // A text is said as a text (Dec 3, 2026); "marks" are the old freehand lines from before Oct 1.
+    texts ? plural(texts, "text", "texts") : null,
     marks ? plural(marks, "mark", "marks") : null,
   ].filter(Boolean);
   return parts.length ? parts.join(", ") : "no marks";

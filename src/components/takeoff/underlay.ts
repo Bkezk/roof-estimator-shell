@@ -136,11 +136,15 @@ export function renderUnderlayPage(
     canvas.height = Math.max(1, Math.floor(height * s));
     const ctx = canvas.getContext("2d");
     if (ctx) {
+      // Saved and restored (Dec 3, 2026): the marked-up PDF draws its marks on this same canvas
+      // in canvas pixels; a transform left behind here moved every mark off an aerial sheet.
+      ctx.save();
       ctx.setTransform(s, 0, 0, s, 0, 0);
       ctx.translate(width / 2, height / 2);
       ctx.rotate((rotation * Math.PI) / 2);
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, -img.width / 2, -img.height / 2);
+      ctx.restore();
     }
     return { width, height, canvas };
   })();

@@ -484,6 +484,9 @@ export function drawMarkup(
     ctx.closePath();
   };
   ctx.save();
+  // The marks are placed in canvas pixels: whatever transform the sheet's own drawing left on
+  // the canvas is cleared first (an aerial sheet's left every mark off the page; Dec 3, 2026).
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
 

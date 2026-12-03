@@ -71,5 +71,39 @@ The rule is `src/lib/aerial-to-takeoff.ts`. From the takeoff, Create bid works a
   saved. They are ordinary takeoff objects. The tags and text are part of the picture and are not
   objects there. The temporary rows and files were removed again and the counter put back.
 
+## Tags and text in the takeoff (Dec 3)
+
+He asked why the tags and text could not be edited in the takeoff (they were painted on its
+picture) and whether editing a takeoff changes the ticket. Told: the takeoff is a copy, and the
+ticket keeps what the technician saved. Given what a tag as an "Other" pin and as a "Deficiency"
+pin would each do to a bid, he said "go with deficiency and build the text too".
+
+- **A tag** opens as the takeoff's Deficiency pin: its label the name, its note kept, movable,
+  editable and deletable. It is never counted, never on the bid, and is listed on the marked-up
+  PDF's Deficiencies page. It is always red there.
+- **Text** is a new kind of takeoff object (`src/lib/takeoff/text.ts`, built by a helper and
+  reviewed and merged here): a Text tool (key T) places it, a press selects it, a drag moves it,
+  a second press retypes it, Delete removes it, and Undo, Duplicate and page turns work. The
+  Objects tab lists it under "Text" with "Words on the plan", Smaller and Bigger, and five
+  colours. A locked takeoff refuses it. It is never a quantity and never reaches the bid. On a
+  phone or an iPad the words are typed in a sheet at the bottom of the screen above the
+  keyboard, with 44 px buttons. A ticket's text opens as one, in the ticket's colour and size.
+- The takeoff's picture is now the imagery alone: every mark from the ticket is an object.
+- **Export marked-up PDF on an aerial takeoff printed none of its marks**, found while proving the
+  text: the aerial sheet was drawn with a scale, a move and a turn that stayed on the canvas the
+  marks are then drawn on, so every mark landed off the page. The code from before that day did
+  the same (checked by exporting the same takeoff from it). A plan sheet (a PDF) never showed it.
+  Fixed in both places (`src/components/takeoff/underlay.ts`, `drawMarkup` in
+  `src/lib/takeoff/markup-pdf.ts`); proof `src/lib/takeoff/markup-pdf-aerial-dec03.test.ts`.
+- The ticket's Aerial line says a text as "1 text" (it said "1 mark").
+
+Proof in a browser on another temporary ticket: the takeoff opened with "1 area, 1 line, 2 counts,
+1 tag and 1 text came from the ticket."; the tag was the Deficiency "Ponding" with its note "3 in
+deep"; the text "HVAC" was retyped to "HVAC unit 2" in its card and saved; a new text "Ladder here"
+was placed with the Text tool on a computer and "Roof hatch" on an iPad (emulated) through the
+bottom sheet; the marked-up PDF printed the section, the parapet, the curb, the pipe, the
+deficiency and the three texts on the picture, and the deficiency with its note on its own page.
+Everything temporary was then removed and the ticket counter put back.
+
 Not built: the scroll wheel on the ticket's picture (offered, not asked for), and a line on the
 opportunity.

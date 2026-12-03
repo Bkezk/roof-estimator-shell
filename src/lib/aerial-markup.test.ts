@@ -183,7 +183,8 @@ describe("strokes, tags and the legend", () => {
       "1. Ponding — 3 in. deep at the NE drain",
       "2. Open seam",
     ]);
-    expect(markupSummary(markup.annotations)).toBe("2 tags, 3 marks");
+    // Dec 3, 2026: a text is said as a text; the old freehand and line marks stay "marks".
+    expect(markupSummary(markup.annotations)).toBe("2 tags, 1 text, 2 marks");
     expect(markupSummary([])).toBe("no marks");
     expect(legendHeight([])).toBe(0);
     expect(legendHeight(markup.annotations)).toBeGreaterThan(40);

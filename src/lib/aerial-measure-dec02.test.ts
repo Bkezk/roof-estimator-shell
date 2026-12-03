@@ -139,7 +139,7 @@ describe("Lines and Counts are marks of the ticket's Aerial", () => {
   });
 
   it("show on the ticket without opening the box, and in the saved picture's legend", () => {
-    expect(markupSummary(all)).toBe("1 tag, 1 area, 2 lines, 2 counts, 1 mark");
+    expect(markupSummary(all)).toBe("1 tag, 1 area, 2 lines, 2 counts, 1 text");
     expect(hasMeasurements([tag, text])).toBe(false);
     expect(hasMeasurements([pipe])).toBe(true);
     const legend = legendLines(all);
