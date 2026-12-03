@@ -130,7 +130,12 @@ describe("Knox County Fiscal Court .bax", () => {
     expect(s.markup).toBe(35);
     expect(s.markupMode).toBe(2);
     expect(s.commission).toBe(1.5);
-    expect(s.perDiem).toBeCloseTo(110.6415, 4);
+    // Dec 3, 2026: the notes hold a per diem chart, which the old rate of 110.6415 a man-day held;
+    // the chart drives the per diem here, so the rate comes in as 0 and the message names it.
+    expect(s.perDiem).toBe(0);
+    expect(r.warnings.some((w) => w.includes("The old per diem rate of $110.64 a man-day"))).toBe(
+      true,
+    );
     expect(s.extraShipping).toBe(2000);
     expect(s.salesTaxRate).toBe(0.0625);
     expect(s.taxExempt).toBe(false);

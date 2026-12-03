@@ -50,7 +50,10 @@ import {
 } from "@/lib/engine/fastener-spacing";
 import type { MarkupMode } from "@/lib/engine/money";
 import type { PriceTier } from "@/lib/engine/pricing";
-import { PER_DIEM_ITEMS, type PerDiemChart } from "@/lib/per-diem-chart";
+import { PER_DIEM_ITEMS, perDiemChartTotal, type PerDiemChart } from "@/lib/per-diem-chart";
+
+/** Dollars with cents, for the import's messages: "$110.64". */
+const usd2 = (n: number): string => `$${n.toFixed(2)}`;
 import { asBidStatus, type BidStatus } from "@/lib/bid-status";
 import {
   cityStZip,
@@ -1232,6 +1235,20 @@ export function convertBax(doc: XNode, opts: ConvertOptions): BaxConversion {
     );
   const description = text(est, "description");
   const perDiemChart = parsePerDiemChart(description);
+  // The per diem (owner, Dec 3, 2026: a Montgomery bid "imported the notes properly and added
+  // them to the proper per diem ... but it also added the per diem number from the summary page
+  // so essentially the per diem was doubled"; he picked "Chart drives it"). In the old program
+  // the notes' per diem chart was typed into the summary page's rate by hand, so the rate is the
+  // chart's total spread over the job's man-days (true of every legacy file kept for the tests).
+  // Here the chart's total joins the per diem by itself (per-diem-from-chart.ts), so a bid whose
+  // notes hold a chart comes in with a rate of 0, and the message names the old rate.
+  const legacyPerDiem = num(est, "perdiem");
+  const chartTotal = perDiemChart ? perDiemChartTotal(perDiemChart) : 0;
+  const perDiem = chartTotal > 0 ? 0 : legacyPerDiem;
+  if (chartTotal > 0 && legacyPerDiem > 0)
+    warn(
+      `The old per diem rate of ${usd2(legacyPerDiem)} a man-day was not brought in: it held the per diem chart in the notes (${usd2(chartTotal)}), and the chart is added to the per diem by itself. If the old rate held more than the notes, type the rest on the Review's Per-Diem Charge.`,
+    );
   if (num(est, "discount") !== 0)
     warn(`A legacy discount of ${num(est, "discount")} was not imported.`);
   if (num(est, "tearoffadjust", 1) !== 1)
@@ -1297,7 +1314,7 @@ export function convertBax(doc: XNode, opts: ConvertOptions): BaxConversion {
     prepayDiscount: false,
     stdSizeDiscount: bool(text(est, "largesheetdiscount")),
     volumeDiscount: false,
-    perDiem: num(est, "perdiem"),
+    perDiem,
     perDiemInMarkup: bool(text(est, "perdieminmarkup")),
     commissionInMarkup: bool(text(est, "commissioninmarkup")),
     adjustLaborPct: 0,
