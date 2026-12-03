@@ -200,8 +200,8 @@ const TOOLS: { id: Tool; label: string; icon: typeof Hand }[] = [
   { id: "move", label: "Move", icon: Hand },
   { id: "area", label: "Area", icon: Pentagon },
   { id: "line", label: "Line", icon: Ruler },
-  { id: "count", label: "Count", icon: CircleDot },
-  { id: "pin", label: "Tag", icon: MapPin },
+  { id: "count", label: "Penetration", icon: CircleDot },
+  { id: "pin", label: "Issue", icon: MapPin },
   { id: "text", label: "Text", icon: Type },
 ];
 
@@ -772,7 +772,7 @@ function AerialEditor({
               areaInput({ type: "cancel" });
               return;
             }
-            if (window.confirm("Clear every mark and tag? (Undo brings them back.)")) {
+            if (window.confirm("Clear every mark and issue? (Undo brings them back.)")) {
               areaInput({ type: "cancel" });
               dispatch({ type: "clear" });
             }
@@ -927,7 +927,7 @@ function AerialEditor({
                       >
                         <SheetHeader className="space-y-0 pr-8 text-left">
                           <SheetTitle className="text-base">
-                            {pending.kind === "pin" ? "New tag" : "New text"}
+                            {pending.kind === "pin" ? "New issue" : "New text"}
                           </SheetTitle>
                           <SheetDescription className="text-xs">
                             Goes where you tapped. Tap the picture to move it.
@@ -1188,8 +1188,8 @@ function AerialEditor({
 
       {tags.length > 0 && (
         <div className="space-y-1 text-sm">
-          <p className="text-xs font-medium text-muted-foreground">Tags</p>
-          <ol className="space-y-1" aria-label="Tags">
+          <p className="text-xs font-medium text-muted-foreground">Issues</p>
+          <ol className="space-y-1" aria-label="Issues">
             {tags.map((r) => (
               <li key={r.mark.id} className="flex items-start gap-2 rounded-md border px-2 py-1.5">
                 <button
@@ -1208,7 +1208,7 @@ function AerialEditor({
                 </button>
                 {canEdit && (
                   <RemoveButton
-                    label={`Remove tag ${r.n}`}
+                    label={`Remove issue ${r.n}`}
                     onClick={() => dispatch({ type: "remove", id: r.mark.id })}
                   />
                 )}
@@ -1920,7 +1920,7 @@ export function Stage({
             />
           )}
           {draft && draft.kind === "pin" && (
-            <g aria-label="New tag being placed">
+            <g aria-label="New issue being placed">
               <circle
                 cx={px(draft.at)[0]}
                 cy={px(draft.at)[1]}
@@ -2197,7 +2197,7 @@ function PlaceForm({
             disabled={!ok}
             data-action="done"
           >
-            {kind === "pin" ? "Add tag" : "Add text"}
+            {kind === "pin" ? "Add issue" : "Add text"}
           </Button>
         </div>
         {kind === "pin" && (noteOpen || note) && (
@@ -2247,7 +2247,7 @@ function PlaceForm({
         if (ok) onAdd({ label: label.trim(), note: note.trim() });
       }}
     >
-      <p className="text-sm font-medium">{kind === "pin" ? "New tag here" : "Text here"}</p>
+      <p className="text-sm font-medium">{kind === "pin" ? "New issue here" : "Text here"}</p>
       {kind === "pin" && (
         <div className="flex flex-wrap gap-1">
           {TAG_PRESETS.map((t) => (
@@ -2295,7 +2295,7 @@ function PlaceForm({
       )}
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={!ok}>
-          {kind === "pin" ? "Add tag" : "Add text"}
+          {kind === "pin" ? "Add issue" : "Add text"}
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
           <Trash2 className="mr-1 h-4 w-4" /> Cancel

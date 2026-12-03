@@ -190,4 +190,4 @@ export const COUNT_HINT = "Tap each curb, drain, pipe, vent or scupper, then pic
 
 /** The hint under the toolbar while the Move tool is on (Dec 3, 2026). */
 export const MOVE_HINT =
-  "Drag a tag, text or count to move it. Drag anywhere else to move the picture.";
+  "Drag an issue, text or penetration to move it. Drag anywhere else to move the picture.";

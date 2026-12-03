@@ -474,7 +474,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 /**
  * One-line summary for the section header (and the Aerial box's line on a ticket, owner Dec 2:
- * "it just needs to be visually seen"): "3 tags, 2 areas, 4 lines, 6 counts".
+ * "it just needs to be visually seen"): "3 issues, 2 areas, 4 lines, 6 penetrations".
  */
 export function markupSummary(annotations: Annotation[]): string {
   const n = (k: Annotation["kind"]) => annotations.filter((a) => a.kind === k).length;
@@ -485,10 +485,10 @@ export function markupSummary(annotations: Annotation[]): string {
   const texts = n("text");
   const marks = annotations.length - tags - areas - runs - counts - texts;
   const parts = [
-    tags ? plural(tags, "tag", "tags") : null,
+    tags ? plural(tags, "issue", "issues") : null,
     areas ? plural(areas, "area", "areas") : null,
     runs ? plural(runs, "line", "lines") : null,
-    counts ? plural(counts, "count", "counts") : null,
+    counts ? plural(counts, "penetration", "penetrations") : null,
     // A text is said as a text (Dec 3, 2026); "marks" are the old freehand lines from before Oct 1.
     texts ? plural(texts, "text", "texts") : null,
     marks ? plural(marks, "mark", "marks") : null,

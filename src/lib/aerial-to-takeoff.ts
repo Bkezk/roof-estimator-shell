@@ -175,8 +175,8 @@ export function carriedLine(c: TakeoffCarried): string {
   const parts = [
     c.areas ? `${c.areas} ${c.areas === 1 ? "area" : "areas"}` : null,
     c.lines ? `${c.lines} ${c.lines === 1 ? "line" : "lines"}` : null,
-    c.counts ? `${c.counts} ${c.counts === 1 ? "count" : "counts"}` : null,
-    c.tags ? `${c.tags} ${c.tags === 1 ? "tag" : "tags"}` : null,
+    c.counts ? `${c.counts} ${c.counts === 1 ? "penetration" : "penetrations"}` : null,
+    c.tags ? `${c.tags} ${c.tags === 1 ? "issue" : "issues"}` : null,
     c.texts ? `${c.texts} ${c.texts === 1 ? "text" : "texts"}` : null,
   ].filter((p): p is string => !!p);
   if (!parts.length) return "The ticket's picture is in the takeoff. Nothing was measured on it.";
@@ -188,4 +188,4 @@ export function carriedLine(c: TakeoffCarried): string {
 /** The button's words and who sees it. */
 export const OPEN_AS_TAKEOFF = "Open as takeoff";
 export const OPEN_AS_TAKEOFF_HELP =
-  "Makes a takeoff from this picture with every area, line, count, tag and text in it. The ticket's markup stays as it is.";
+  "Makes a takeoff from this picture with every area, line, penetration, issue and text in it. The ticket's markup stays as it is.";

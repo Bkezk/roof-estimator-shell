@@ -133,7 +133,8 @@ describe("the aerial's tag and text on a phone: a bottom sheet, never the side b
   it("every button in the sheet is a thumb: 44 px, not the smaller rem sizes", () => {
     const form = src.slice(
       src.indexOf("if (phone) return ("),
-      src.indexOf('<p className="text-sm font-medium">{kind === "pin" ? "New tag here"'),
+      // Dec 3, 2026: a tag is called an issue on the screen.
+      src.indexOf('<p className="text-sm font-medium">{kind === "pin" ? "New issue here"'),
     );
     expect(form.length).toBeGreaterThan(200);
     expect(form.match(/h-\[44px\]/g)!.length).toBeGreaterThanOrEqual(5);

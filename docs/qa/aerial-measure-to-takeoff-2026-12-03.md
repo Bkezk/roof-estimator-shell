@@ -150,5 +150,15 @@ Count tool zoomed and placed nothing, and a one-finger tap still placed a count.
 on a computer and a phone showed the box and the line under it. Everything temporary was removed
 (the aerial cover the customer page made for the temporary property included).
 
+## The two buttons renamed (Dec 3)
+
+Asked for better names for Count and Tag, he was offered Issue for Tag (a problem seen on the roof,
+which opens in a takeoff as a Deficiency) and Penetration for Count (the takeoff's own word), and
+said "go with issue and penetration". Every word on the ticket's Aerial follows: the buttons, the
+forms ("New issue", "Add penetration"), the lists under the picture, the hint under the Move tool,
+the box's line on the ticket ("1 issue, 2 penetrations") and the takeoff's message when it opens.
+The marks keep their names in the code and in the saved data (`pin`, `count`), so saved markups
+read as before.
+
 Not built: the scroll wheel on the ticket's picture (offered, not asked for), and a line on the
 opportunity.

@@ -184,7 +184,8 @@ describe("strokes, tags and the legend", () => {
       "2. Open seam",
     ]);
     // Dec 3, 2026: a text is said as a text; the old freehand and line marks stay "marks".
-    expect(markupSummary(markup.annotations)).toBe("2 tags, 1 text, 2 marks");
+    // Dec 3, 2026: Tag is Issue and Count is Penetration on the ticket's Aerial (owner: "go with issue and penetration").
+    expect(markupSummary(markup.annotations)).toBe("2 issues, 1 text, 2 marks");
     expect(markupSummary([])).toBe("no marks");
     expect(legendHeight([])).toBe(0);
     expect(legendHeight(markup.annotations)).toBeGreaterThan(40);
@@ -318,7 +319,7 @@ describe("area marks", () => {
       `Areas total — ${total.toLocaleString("en-US")} sq ft`,
     ]);
     expect(legendHeight([area1])).toBeGreaterThan(0);
-    expect(markupSummary([pin1, area1, area2, free])).toBe("1 tag, 2 areas, 1 mark");
+    expect(markupSummary([pin1, area1, area2, free])).toBe("1 issue, 2 areas, 1 mark");
   });
 
   it("the PNG draws the area filled, outlined and labelled with its sq ft", () => {

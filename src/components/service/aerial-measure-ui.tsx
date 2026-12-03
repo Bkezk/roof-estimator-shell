@@ -252,10 +252,10 @@ export function MeasureForm({
   const title = pending.editId
     ? kind === "run"
       ? "Line"
-      : "Count"
+      : "Penetration"
     : kind === "run"
       ? "New line"
-      : "New count";
+      : "New penetration";
   return (
     <form
       className="space-y-2"
@@ -346,7 +346,7 @@ export function MeasureForm({
       )}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" className={phone ? "h-[44px] flex-1 px-5" : "h-9"} data-action="done">
-          {pending.editId ? "Save" : kind === "run" ? "Add line" : "Add count"}
+          {pending.editId ? "Save" : kind === "run" ? "Add line" : "Add penetration"}
         </Button>
         {onRemove && (
           <Button
@@ -456,8 +456,8 @@ export function MeasureLists({
       )}
       {counts.length > 0 && (
         <div className="space-y-1 text-sm">
-          <p className="text-xs font-medium text-muted-foreground">Counts</p>
-          <ol className="space-y-1" aria-label="Counts">
+          <p className="text-xs font-medium text-muted-foreground">Penetrations</p>
+          <ol className="space-y-1" aria-label="Penetrations">
             {counts.map((r) =>
               row(
                 r.mark.id,

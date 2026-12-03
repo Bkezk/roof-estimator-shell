@@ -139,7 +139,7 @@ describe("Lines and Counts are marks of the ticket's Aerial", () => {
   });
 
   it("show on the ticket without opening the box, and in the saved picture's legend", () => {
-    expect(markupSummary(all)).toBe("1 tag, 1 area, 2 lines, 2 counts, 1 text");
+    expect(markupSummary(all)).toBe("1 issue, 1 area, 2 lines, 2 penetrations, 1 text");
     expect(hasMeasurements([tag, text])).toBe(false);
     expect(hasMeasurements([pipe])).toBe(true);
     const legend = legendLines(all);
@@ -323,7 +323,7 @@ describe("Open as takeoff", () => {
       takeoffNameForTicket({ number: 6061, customer_name: "", site_address: "1 Main St" }),
     ).toBe("Ticket #6061 · 1 Main St");
     expect(carriedLine({ areas: 1, lines: 2, counts: 2, tags: 1, texts: 1 })).toBe(
-      "1 area, 2 lines, 2 counts, 1 tag and 1 text came from the ticket.",
+      "1 area, 2 lines, 2 penetrations, 1 issue and 1 text came from the ticket.",
     );
     expect(carriedLine({ areas: 0, lines: 0, counts: 0, tags: 0, texts: 0 })).toBe(
       "The ticket's picture is in the takeoff. Nothing was measured on it.",
@@ -336,7 +336,9 @@ describe("the screen", () => {
   const ui = readFileSync("src/components/service/aerial-measure-ui.tsx", "utf8");
   it("Line and Count are tools on every ticket's Aerial", () => {
     expect(src).toContain('{ id: "line", label: "Line", icon: Ruler }');
-    expect(src).toContain('{ id: "count", label: "Count", icon: CircleDot }');
+    expect(src).toContain('{ id: "count", label: "Penetration", icon: CircleDot }');
+    // Dec 3, 2026: the owner's names for the two buttons ("go with issue and penetration").
+    expect(src).toContain('{ id: "pin", label: "Issue", icon: MapPin }');
   });
   it("Open as takeoff is only for people with the takeoff", () => {
     expect(src).toContain('const mayTakeoff = canAccess(profile, "takeoff");');
