@@ -55,7 +55,8 @@ describe("a property card opens its page", () => {
     const page = read("src/components/customers-page.tsx");
     const at = page.indexOf("data-site-card={s.id}");
     expect(at).toBeGreaterThan(-1);
-    const card = page.slice(at, at + 900);
+    // Dec 3, 2026: 1,000 characters (was 900): the card's phone layout added class names.
+    const card = page.slice(at, at + 1000);
     // Nov 30, 2026, later the same day (the audit's fault 12): the card now also hands over
     // where its greyed-out buttons are and whether a box on it was being typed in, so the call
     // has a third part. The rules it follows are in src/lib/card-click-fix-nov30.test.ts.

@@ -242,7 +242,7 @@ export function SiteCoverPhoto({
         // Said plainly (owner: bugs announced loudly), never a quiet "No cover photo".
         <span
           role="alert"
-          className={`flex ${wide} shrink-0 items-center justify-center rounded-md border border-destructive/40 p-1 text-center text-[10px] text-destructive`}
+          className={`flex ${wide} shrink-0 items-center justify-center overflow-hidden rounded-md border border-destructive/40 p-1 text-center text-[10px] text-destructive`}
           title={errText(cover.error)}
           data-cover-error
         >
@@ -256,8 +256,10 @@ export function SiteCoverPhoto({
           <Loader2 className="h-3 w-3 animate-spin" /> Finding the aerial…
         </span>
       ) : (
+        // The box holds two words; why there is no aerial is a line of its own under the row
+        // (owner, Dec 3, 2026: the reason filled the small box and spilled over the card).
         <span
-          className={`flex ${box} shrink-0 items-center justify-center rounded-md border border-dashed p-1 text-center text-[10px] text-muted-foreground`}
+          className={`flex ${box} shrink-0 items-center justify-center overflow-hidden rounded-md border border-dashed p-1 text-center text-[10px] text-muted-foreground`}
           title={
             note
               ? `${NO_AERIAL_PREFIX}: ${note}`
@@ -265,7 +267,7 @@ export function SiteCoverPhoto({
           }
           data-cover-none
         >
-          {note ? `${NO_AERIAL_PREFIX}: ${note}` : "No cover photo"}
+          {note ? NO_AERIAL_PREFIX : "No cover photo"}
         </span>
       )}
       {canEdit && (
@@ -336,6 +338,11 @@ export function SiteCoverPhoto({
             </Button>
           )}
         </div>
+      )}
+      {!has && note && !cover.isError && !(cover.isPending && willMake) && (
+        <p className="basis-full break-words text-xs text-muted-foreground" data-cover-why>
+          {note}
+        </p>
       )}
     </div>
   );

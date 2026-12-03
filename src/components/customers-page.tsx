@@ -1918,7 +1918,7 @@ function SitesSection({
                 typingAtPress.current = typingInCard(e.currentTarget, document.activeElement);
               }}
             >
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-full sm:basis-0">
                 <p className="flex flex-wrap items-baseline gap-x-2">
                   {/* Oct 15: the property's own page — its details, tickets, sites. */}
                   <Link
@@ -1958,7 +1958,7 @@ function SitesSection({
                 {/* Phase 2 of the documents (Oct 26): the cover photo a document's cover page prints. */}
                 <SiteCoverPhoto site={s} canEdit={!readOnly} />
               </div>
-              <div className="flex flex-col items-end gap-1.5">
+              <div className="flex flex-col items-start gap-1.5 sm:items-end">
                 <div className="flex items-center gap-1">
                   {canNewTicket && (
                     <Button

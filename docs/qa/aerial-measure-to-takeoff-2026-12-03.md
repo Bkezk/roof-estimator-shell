@@ -130,5 +130,25 @@ added and dragged by touch and saved itself both times; a text from the ticket w
 takeoff with the Select tool and stayed there. Everything temporary was removed and the ticket
 counter put back by the largest number left (a real ticket, #6079, had been made that day).
 
+## Pinch to zoom, and a property with no aerial (Dec 3)
+
+Owner: "you also need to be able to zoom by pinching on the iphone and ipad. also on the properties
+list for a customer if theres no picture the text that fills the box spills over badly".
+
+- Two fingers on the ticket's Aerial picture (and the Roof Care Measure window, which is the same
+  picture) zoom it: the picture stretches while the fingers are down and lands on the nearest
+  imagery level when they lift, with the ground between the fingers kept under them
+  (`src/lib/aerial-pinch.ts`). Two fingers never draw: a Tag, Text, Count or Line tap waits for
+  its finger to lift, and an Area press is dropped when a second finger comes.
+- A customer's property with no aerial says "No aerial" in its small box, and why is a line of its
+  own under the card's row. On a phone the card's details take the whole width and its buttons go
+  under them.
+
+Proof: `src/lib/aerial-pinch-dec03.test.ts`. In a browser with real two-finger touch on an iPhone
+and an iPad (emulated): spreading went from zoom 20 to 21, pinching back to 20, a pinch with the
+Count tool zoomed and placed nothing, and a one-finger tap still placed a count. The customer page
+on a computer and a phone showed the box and the line under it. Everything temporary was removed
+(the aerial cover the customer page made for the temporary property included).
+
 Not built: the scroll wheel on the ticket's picture (offered, not asked for), and a line on the
 opportunity.

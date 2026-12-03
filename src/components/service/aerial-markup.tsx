@@ -54,6 +54,7 @@ import {
 import { canAccess, isOffice } from "@/lib/access";
 import { COUNT_HINT, LINE_HINT, MOVE_HINT } from "@/lib/aerial-measure";
 import { AUTOSAVE_MS, autosaveDue, autosaveLine } from "@/lib/aerial-autosave";
+import { TAP_SLOP_PX, pinchCss, pinchedView } from "@/lib/aerial-pinch";
 import {
   MeasureForm,
   MeasureLists,
@@ -1525,6 +1526,77 @@ export function Stage({
     if (k > 0 && Math.abs(k - scale) > 1e-6) setScale(k);
     return screenToView(r, view, e.clientX, e.clientY);
   };
+  // Pinch to zoom (Dec 3, 2026; src/lib/aerial-pinch.ts): the fingers on the picture, the pinch
+  // in progress (its start in the picture box's own px and in view px), and a one-finger tap that
+  // waits for its lift so the first finger of a pinch never places anything.
+  const fingers = useRef(new Map<number, Pt>());
+  const pinch = useRef<{
+    d0: number;
+    from: Pt;
+    fromView: Pt;
+    view: AerialView;
+    to: Pt;
+    scale: number;
+  } | null>(null);
+  const [pinchStyle, setPinchStyle] = useState<{
+    transform: string;
+    transformOrigin: string;
+  } | null>(null);
+  const tapWait = useRef<{ id: number; sx: number; sy: number; p: Pt } | null>(null);
+  /** The picture's box as laid out (the SVG itself is stretched during a pinch). */
+  const boxRect = () => (svg.current?.parentElement ?? svg.current!).getBoundingClientRect();
+  const fingerPair = (): { mid: Pt; d: number } | null => {
+    const [a, b] = [...fingers.current.values()];
+    if (!a || !b) return null;
+    return { mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d: Math.hypot(b[0] - a[0], b[1] - a[1]) };
+  };
+  const startPinch = () => {
+    const pair = fingerPair();
+    if (!pair || pair.d <= 0) return;
+    // Whatever the first finger started is dropped: a pinch never draws, moves a mark or pans.
+    tapWait.current = null;
+    drag.current = null;
+    if (markDragRef.current) {
+      markDragRef.current = null;
+      setMarkDrag(null);
+    }
+    if (areaPointer.current !== null) {
+      areaPointer.current = null;
+      onArea({ type: "lift" });
+    }
+    const r = boxRect();
+    const from: Pt = [pair.mid[0] - r.left, pair.mid[1] - r.top];
+    pinch.current = {
+      d0: pair.d,
+      from,
+      fromView: screenToView(r, view, pair.mid[0], pair.mid[1]),
+      view,
+      to: from,
+      scale: 1,
+    };
+    setPinchStyle(pinchCss(from, from, 1));
+  };
+  /** A tap with a Tag, Text, Count or Line tool at `p` (view px). */
+  const tapAt = (p: Pt) => {
+    if (tool === "pin" || tool === "text") {
+      onPlace(tool, unproject(view, p[0], p[1]));
+      return;
+    }
+    if (tool === "count") {
+      onCountTap?.(unproject(view, p[0], p[1]));
+      return;
+    }
+    // The Line: a tap near a corner joins it; a tap on the last point (or a double-tap) ends it.
+    const r = svg.current!.getBoundingClientRect();
+    const k = screenScale(r, view) || scale;
+    const tol = LINE_JOIN_PX / k;
+    if (tapsLastPoint(view, p, tol, lineDraft)) {
+      onLineTap?.(lineDraft[lineDraft.length - 1]!, true);
+      return;
+    }
+    onLineTap?.(lineTapAt(view, p, tol, annotations, lineDraft).at, false);
+  };
+  const tapTool = tool === "pin" || tool === "text" || tool === "count" || tool === "line";
   const down = (e: React.PointerEvent<SVGSVGElement>) => {
     if (tool === "area" && e.button === 2) {
       // Right-click: finish the area (the takeoff's "Stop").
@@ -1535,24 +1607,21 @@ export function Stage({
     if (e.button !== 0) return;
     e.preventDefault();
     const p = toView(e);
-    if (tool === "pin" || tool === "text") {
-      onPlace(tool, unproject(view, p[0], p[1]));
-      return;
-    }
-    if (tool === "count") {
-      onCountTap?.(unproject(view, p[0], p[1]));
-      return;
-    }
-    if (tool === "line") {
-      // A tap near a corner joins it; a tap on the last point (or a double-tap) ends the Line.
-      const r = svg.current!.getBoundingClientRect();
-      const k = screenScale(r, view) || scale;
-      const tol = LINE_JOIN_PX / k;
-      if (tapsLastPoint(view, p, tol, lineDraft)) {
-        onLineTap?.(lineDraft[lineDraft.length - 1]!, true);
+    if (e.pointerType === "touch") {
+      fingers.current.set(e.pointerId, [e.clientX, e.clientY]);
+      svg.current?.setPointerCapture?.(e.pointerId);
+      if (fingers.current.size === 2) {
+        startPinch();
         return;
       }
-      onLineTap?.(lineTapAt(view, p, tol, annotations, lineDraft).at, false);
+      if (fingers.current.size > 2 || pinch.current) return;
+      if (tapTool) {
+        tapWait.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, p };
+        return;
+      }
+    }
+    if (tapTool) {
+      tapAt(p);
       return;
     }
     if (tool === "area") {
@@ -1575,6 +1644,27 @@ export function Stage({
     drag.current = { x: p[0], y: p[1], view };
   };
   const move = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === "touch" && fingers.current.has(e.pointerId)) {
+      fingers.current.set(e.pointerId, [e.clientX, e.clientY]);
+      const pc = pinch.current;
+      if (pc) {
+        const pair = fingerPair();
+        if (!pair) return;
+        const r = boxRect();
+        const to: Pt = [pair.mid[0] - r.left, pair.mid[1] - r.top];
+        const sc = pair.d / pc.d0;
+        pinch.current = { ...pc, to, scale: sc };
+        setPinchStyle(pinchCss(pc.from, to, sc));
+        return;
+      }
+      const tw = tapWait.current;
+      if (
+        tw &&
+        tw.id === e.pointerId &&
+        Math.hypot(e.clientX - tw.sx, e.clientY - tw.sy) > TAP_SLOP_PX
+      )
+        tapWait.current = null;
+    }
     const p = toView(e);
     const md = markDragRef.current;
     if (md) {
@@ -1600,6 +1690,25 @@ export function Stage({
     onArea({ type: "move", p, sx: e.clientX, sy: e.clientY });
   };
   const up = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === "touch") fingers.current.delete(e.pointerId);
+    const pc = pinch.current;
+    if (pc) {
+      // The first finger to lift ends the pinch on the nearest whole zoom level.
+      if (fingers.current.size < 2) {
+        pinch.current = null;
+        setPinchStyle(null);
+        const r = boxRect();
+        const endMid = screenToView(r, pc.view, pc.to[0] + r.left, pc.to[1] + r.top);
+        onView(pinchedView(pc.view, pc.fromView, endMid, pc.scale));
+      }
+      return;
+    }
+    const tw = tapWait.current;
+    if (tw && tw.id === e.pointerId) {
+      tapWait.current = null;
+      if (e.type !== "pointercancel") tapAt(tw.p);
+      return;
+    }
     drag.current = null;
     const md = markDragRef.current;
     if (md) {
@@ -1663,6 +1772,7 @@ export function Stage({
           style={{
             cursor,
             aspectRatio: `${view.width} / ${view.height}`,
+            ...(pinchStyle ?? {}),
           }}
           role="img"
           aria-label="Aerial view of the property"
