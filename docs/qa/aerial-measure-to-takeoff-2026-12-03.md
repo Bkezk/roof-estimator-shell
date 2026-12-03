@@ -65,5 +65,11 @@ The rule is `src/lib/aerial-to-takeoff.ts`. From the takeoff, Create bid works a
   by touch through the bottom sheet, with no sideways scroll. The takeoff, the pictures, the
   ticket, the property and the customer were then removed and the ticket counter put back.
 
+- Asked the next day whether what came from the ticket can be changed in the takeoff: in a
+  browser on a second temporary ticket, the imported parapet's height was changed from 36 to 42
+  in, its end was dragged out (92.4 ft to 113.2 ft) and the imported pipe was deleted; all three
+  saved. They are ordinary takeoff objects. The tags and text are part of the picture and are not
+  objects there. The temporary rows and files were removed again and the counter put back.
+
 Not built: the scroll wheel on the ticket's picture (offered, not asked for), and a line on the
 opportunity.
