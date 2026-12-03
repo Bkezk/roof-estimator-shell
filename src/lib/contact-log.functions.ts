@@ -34,7 +34,7 @@ import {
   holdDateProblem,
 } from "@/lib/followup-holds";
 import { canManageFollowup } from "@/lib/followup-rules";
-import { type MentionOutcome, NO_MENTIONS } from "@/lib/mentions";
+import { type MentionOutcome, NO_MENTIONS, opportunityWhat } from "@/lib/mentions";
 import { techVisibleOnSave } from "@/lib/tech-visible";
 import { ticketLate } from "@/lib/ticket-reminders";
 import { officeDay } from "@/lib/working-days";
@@ -162,12 +162,15 @@ export type LogContactResult = ContactLogRow &
     hold: { until: string; hold_count: number } | null;
   };
 
-/** Where a contact log note's @mention happened, for the notice: "Ticket #6016 Bell County" or 'opportunity "Courthouse roof"'. */
+/**
+ * Where a contact log note's @mention happened, for the notice's title: the customer first, then
+ * "Ticket #6016" or "Opportunity: Courthouse roof" (owner, Dec 3, 2026: "go on all 3").
+ */
 async function contactPlace(
   sb: Ctx["supabase"],
   kind: ContactKind,
   itemId: string,
-): Promise<{ where: string; url: string }> {
+): Promise<{ customer: string | null; what: string; url: string }> {
   if (kind === "ticket") {
     const { data } = await sb
       .from("service_jobs")
@@ -175,17 +178,21 @@ async function contactPlace(
       .eq("id", itemId)
       .maybeSingle();
     return {
-      where: data ? `Ticket #${data.number} ${data.customer_name}` : "a ticket",
+      customer: data?.customer_name ?? null,
+      what: data ? `Ticket #${data.number}` : "A ticket",
       url: `/service?id=${itemId}`,
     };
   }
   const { data } = await sb
     .from("crm_opportunities")
-    .select("title")
+    .select("title, account_id")
     .eq("id", itemId)
     .maybeSingle();
   return {
-    where: data ? `opportunity "${data.title}"` : "an opportunity",
+    customer: data
+      ? await (await import("@/lib/mention-notify")).accountName(sb, data.account_id)
+      : null,
+    what: data ? opportunityWhat(data.title) : "An opportunity",
     url: `/opportunities?id=${itemId}`,
   };
 }
@@ -259,7 +266,8 @@ export const logContact = createServerFn({ method: "POST" })
       mentions = await sendMentions(context, {
         text: data.note,
         writer: by_name ?? "Someone",
-        where: place.where,
+        customer: place.customer,
+        what: place.what,
         url: place.url,
       });
     }

@@ -107,6 +107,36 @@ export function toldSuffix(n: number): string {
   return n > 0 ? ` — told ${n} ${n === 1 ? "person" : "people"}` : "";
 }
 
+/**
+ * A mention notice's title: the customer first, then the place, "Legacy Auto Network · Ticket
+ * #6058" (owner, Dec 3, 2026: "its hard to see what customer its for, is there any way to have
+ * tags show the most important info like the customer name and the message?", then "go on all
+ * 3"). A phone shows only the start of a title, so the customer comes first; the writer moves to
+ * the body with the message (`mentionNoticeBody`). Extra spaces in a name are closed up.
+ */
+export function mentionTitle(
+  customer: string | null | undefined,
+  what: string | null | undefined,
+): string {
+  const tidy = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
+  const c = tidy(customer);
+  const w = tidy(what);
+  return c && w ? `${c} · ${w}` : c || w || "A mention";
+}
+
+/** A mention notice's body: who wrote it, then the message. "Brian Folden: check the drain". */
+export function mentionNoticeBody(writer: string | null | undefined, text: string): string {
+  const who = (writer ?? "").trim() || "Someone";
+  return `${who}: ${mentionBody(text)}`;
+}
+
+/** What an opportunity is called in a mention notice's title, after its customer. */
+export const opportunityWhat = (title: string | null | undefined): string =>
+  `Opportunity: ${(title ?? "").trim() || "untitled"}`;
+
+/** What a customer's own Notes are called in a mention notice's title. */
+export const CUSTOMER_NOTES_WHAT = "Customer notes";
+
 /** A notice body is the text itself, cut short when a Notes box runs long. */
 export const MENTION_BODY_MAX = 1000;
 export function mentionBody(text: string): string {

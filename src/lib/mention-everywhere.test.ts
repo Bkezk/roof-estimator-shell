@@ -75,7 +75,8 @@ describe("sendMentions", () => {
       {
         text: "Roof is clear @Garry Peters @Brandon Keck",
         writer: "Brandon Keck",
-        where: 'opportunity "Courthouse roof"',
+        customer: "Bell County",
+        what: "Opportunity: Courthouse roof",
         url: "/opportunities?id=o1",
       },
       deps,
@@ -86,8 +87,8 @@ describe("sendMentions", () => {
         ids: ["gp"],
         msg: {
           kind: "mention",
-          title: 'Brandon Keck mentioned you on opportunity "Courthouse roof"',
-          body: "Roof is clear @Garry Peters @Brandon Keck",
+          title: "Bell County · Opportunity: Courthouse roof",
+          body: "Brandon Keck: Roof is clear @Garry Peters @Brandon Keck",
           url: "/opportunities?id=o1",
         },
       },
@@ -97,7 +98,7 @@ describe("sendMentions", () => {
     let rosterRead = false;
     const out = await sendMentions(
       ctx,
-      { text: "plain note", writer: "x", where: "y", url: "/z" },
+      { text: "plain note", writer: "x", customer: null, what: "y", url: "/z" },
       {
         ...deps,
         roster: async () => {
@@ -117,7 +118,8 @@ describe("sendMentions", () => {
         text: "@Garry Peters @Mark Barger",
         previous: "@Garry Peters",
         writer: "x",
-        where: "customer Bell County",
+        customer: "Bell County",
+        what: "Customer notes",
         url: "/customers?id=a1",
       },
       deps,
@@ -128,7 +130,7 @@ describe("sendMentions", () => {
   it("a roster or delivery problem never throws: it comes back as mention_error", async () => {
     const out = await sendMentions(
       ctx,
-      { text: "@Garry Peters", writer: "x", where: "y", url: "/z" },
+      { text: "@Garry Peters", writer: "x", customer: null, what: "y", url: "/z" },
       {
         ...deps,
         notify: async () => {
@@ -142,7 +144,7 @@ describe("sendMentions", () => {
     });
     const out2 = await sendMentions(
       ctx,
-      { text: "@Garry Peters", writer: "x", where: "y", url: "/z" },
+      { text: "@Garry Peters", writer: "x", customer: null, what: "y", url: "/z" },
       {
         ...deps,
         roster: async () => {
@@ -208,16 +210,16 @@ describe("the shared box", () => {
 });
 
 describe("the servers tell the people named", () => {
-  it("logContact: before the hold, with the ticket number or the opportunity's title", () => {
+  it("logContact: before the hold, with the customer and the ticket number or the opportunity's title", () => {
     const s = read("src/lib/contact-log.functions.ts");
     expect(s).toContain('const { sendMentions } = await import("@/lib/mention-notify");');
     expect(s).toContain(
       "const place = await contactPlace(context.supabase, data.kind, data.item_id);",
     );
-    expect(s).toContain(
-      'where: data ? `Ticket #${data.number} ${data.customer_name}` : "a ticket"',
-    );
-    expect(s).toContain('where: data ? `opportunity "${data.title}"` : "an opportunity"');
+    expect(s).toContain("customer: data?.customer_name ?? null,");
+    expect(s).toContain('what: data ? `Ticket #${data.number}` : "A ticket",');
+    expect(s).toContain('what: data ? opportunityWhat(data.title) : "An opportunity",');
+    expect(s).toContain('.select("title, account_id")');
     expect(s).toContain("return { ...row, ...mentions, hold };");
     expect(s).toContain("return { ...row, ...mentions, hold: null };");
     // Mentions go before the hold so a hold problem never loses them.
@@ -232,7 +234,8 @@ describe("the servers tell the people named", () => {
     expect(s).toContain('.select("expected_close, status, notes, assignee_id")');
     expect(s).toContain("oldNotes = cur?.notes ?? null;");
     expect(s).toContain("previous: oldNotes,");
-    expect(s).toContain('where: `opportunity "${row.title}"`,');
+    expect(s).toContain("customer: await accountName(sb, row.account_id),");
+    expect(s).toContain("what: opportunityWhat(row.title),");
     expect(s).toContain("url: `/opportunities?id=${row.id}`,");
     expect(s).toContain("mentioned?: number;");
   });
@@ -242,7 +245,8 @@ describe("the servers tell the people named", () => {
     expect(s).toContain('.select("notes")');
     expect(s).toContain("oldNotes = cur?.notes ?? null;");
     expect(s).toContain("previous: oldNotes,");
-    expect(s).toContain("where: `customer ${row.name}`,");
+    expect(s).toContain("customer: row.name,");
+    expect(s).toContain("what: CUSTOMER_NOTES_WHAT,");
     expect(s).toContain("url: `/customers?id=${row.id}`,");
   });
   it("mention-notify is loaded lazily everywhere (server only), never imported at the top", () => {

@@ -38,7 +38,7 @@ import {
 } from "@/lib/opportunity-form";
 import { hasContactMethod } from "@/lib/crm-account";
 import { waitingWords } from "@/lib/job-steps";
-import { type MentionOutcome, NO_MENTIONS } from "@/lib/mentions";
+import { type MentionOutcome, NO_MENTIONS, opportunityWhat } from "@/lib/mentions";
 import { addDays } from "@/lib/my-work";
 import { OPEN_OPP_STATUSES } from "@/lib/work-counts";
 import { localYmd as easternYmd } from "@/lib/tasks";
@@ -635,12 +635,13 @@ export const saveOpportunity = createServerFn({ method: "POST" })
     // a re-save does not tell anyone twice. sendMentions never throws.
     let mentions: MentionOutcome = NO_MENTIONS;
     if (row.notes?.includes("@")) {
-      const { sendMentions } = await import("@/lib/mention-notify");
+      const { accountName, sendMentions } = await import("@/lib/mention-notify");
       mentions = await sendMentions(context, {
         text: row.notes,
         previous: oldNotes,
         writer: nameOf(p),
-        where: `opportunity "${row.title}"`,
+        customer: await accountName(sb, row.account_id),
+        what: opportunityWhat(row.title),
         url: `/opportunities?id=${row.id}`,
       });
     }

@@ -18,7 +18,8 @@ import type { Database } from "@/integrations/supabase/types";
 import { mentionRoster } from "@/lib/auth.functions";
 import {
   type MentionOutcome,
-  mentionBody,
+  mentionNoticeBody,
+  mentionTitle,
   newMentionIds,
   NO_MENTIONS,
   type Person,
@@ -32,10 +33,12 @@ export interface SendMentionsArgs {
   text: string | null | undefined;
   /** The text as it was stored before this save (a Notes box); names already in it are not told again. */
   previous?: string | null | undefined;
-  /** Who wrote it, for the notice's title. */
+  /** Who wrote it, for the notice's body ("Brian Folden: …"). */
   writer: string;
-  /** Where: "Ticket #6016 Bell County", 'opportunity "Courthouse roof"', "customer Bell County". */
-  where: string;
+  /** The customer, first in the notice's title; null when there is none (an opportunity with no customer). */
+  customer: string | null;
+  /** The place after the customer: "Ticket #6016", "Opportunity: Courthouse roof", "Customer notes". */
+  what: string;
   /** The link the notice opens. */
   url: string;
 }
@@ -58,6 +61,23 @@ const realDeps: MentionDeps = {
   },
 };
 
+/**
+ * The customer's name for a mention notice's title, or null when there is no customer or it
+ * cannot be read: the notice then leads with the place, and is still sent.
+ */
+export async function accountName(
+  sb: Client,
+  accountId: string | null | undefined,
+): Promise<string | null> {
+  if (!accountId) return null;
+  try {
+    const { data } = await sb.from("crm_accounts").select("name").eq("id", accountId).maybeSingle();
+    return data?.name ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function sendMentions(
   ctx: Ctx,
   args: SendMentionsArgs,
@@ -79,8 +99,8 @@ export async function sendMentions(
       ids,
       {
         kind: "mention",
-        title: `${args.writer} mentioned you on ${args.where}`,
-        body: mentionBody(text),
+        title: mentionTitle(args.customer, args.what),
+        body: mentionNoticeBody(args.writer, text),
         url: args.url,
       },
       ctx.supabase,

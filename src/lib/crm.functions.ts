@@ -60,7 +60,7 @@ import {
   propertyHeldMessage,
   type HoldingPlan,
 } from "@/lib/care-plan-guards";
-import { type MentionOutcome, NO_MENTIONS } from "@/lib/mentions";
+import { CUSTOMER_NOTES_WHAT, type MentionOutcome, NO_MENTIONS } from "@/lib/mentions";
 import { namesLookAlike } from "@/lib/name-match";
 import {
   SEARCH_LIMIT,
@@ -879,7 +879,8 @@ export const saveAccount = createServerFn({ method: "POST" })
         text: fields.notes,
         previous: oldNotes,
         writer: nameOf(p) ?? "Someone",
-        where: `customer ${row.name}`,
+        customer: row.name,
+        what: CUSTOMER_NOTES_WHAT,
         url: `/customers?id=${row.id}`,
       });
     }

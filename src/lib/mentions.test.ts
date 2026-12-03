@@ -91,7 +91,8 @@ describe("saving the note", () => {
       /await exceptActor\(\s*mentionedIds\(data\.note, people\),\s*context\.userId,\s*context\.supabase,\s*\)/,
     );
     expect(body).toContain('kind: "mention"');
-    expect(body).toContain("mentioned you on Ticket #${job.number}");
+    expect(body).toContain("title: mentionTitle(job.customer_name, `Ticket #${job.number}`),");
+    expect(body).toContain("body: mentionNoticeBody(nameOf(p), data.note),");
     expect(body).toContain("url: `/service?id=${job.id}`");
   });
   it("a delivery problem is loud and says the note itself was added", () => {

@@ -404,7 +404,7 @@ const SENT: Sent[] = [
     from: "src/lib/service-field.functions.ts",
     kind: "mention",
     url: T,
-    title: "Sam mentioned you on Ticket #12 Acme",
+    title: "Acme · Ticket #12",
     expect: "always",
   },
   {

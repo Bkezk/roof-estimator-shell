@@ -54,7 +54,7 @@ import {
 } from "@/lib/tech-clock";
 import { insertClockEntry } from "@/lib/clock-close.server";
 import { warrantyBadges, type Warranty } from "@/lib/warranty";
-import { mentionedIds } from "@/lib/mentions";
+import { mentionedIds, mentionNoticeBody, mentionTitle } from "@/lib/mentions";
 import { mentionRoster } from "@/lib/auth.functions";
 import { primaryItemKey, withItemKeys } from "@/lib/inspection";
 import {
@@ -2044,8 +2044,9 @@ export const addJobNote = createServerFn({ method: "POST" })
         ids,
         {
           kind: "mention",
-          title: `${nameOf(p)} mentioned you on Ticket #${job.number} ${job.customer_name}`,
-          body: data.note,
+          // Customer first, the writer with the message (owner, Dec 3, 2026: "go on all 3").
+          title: mentionTitle(job.customer_name, `Ticket #${job.number}`),
+          body: mentionNoticeBody(nameOf(p), data.note),
           url: `/service?id=${job.id}`,
         },
         context.supabase,
