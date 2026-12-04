@@ -1141,6 +1141,8 @@ function CloseoutForm({ job }: { job: ServiceJobWithTech }) {
     checklistSaved: checklistStepSaved(checklistSaved, cleaning, finished),
     recommendRepairs: insp.recommendRepairs,
     recommendNewRoof: draft.recommend_new_roof,
+    // A picture on the findings roll is a finding (Dec 4, 2026; closeout-steps.ts findingsGiven).
+    findingsPhotos: unattachedTicketPhotos(photosQ.data ?? []).length,
   };
   // Nov 23 (owner: "3 go"): on a Roof Care plan's inspection the Checklist step also waits for
   // every row's answer (inspection-answers.ts), so the bar stays on "Finish step 1" until then.

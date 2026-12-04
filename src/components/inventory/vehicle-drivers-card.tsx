@@ -83,8 +83,8 @@ export function VehicleDriversCard(props: { locations: InventoryLocation[] }) {
         </CardTitle>
         <CardDescription>
           Up to two drivers per vehicle; a person may drive two. A driver&apos;s &ldquo;Take from
-          inventory&rdquo; starts on their vehicle. Changes apply from today and the history is
-          kept. Vehicles are added and named on{" "}
+          inventory/vehicle&rdquo; starts on their vehicle. Changes apply from today and the history
+          is kept. Vehicles are added and named on{" "}
           <Link to="/inventory" className="underline underline-offset-2">
             Inventory
           </Link>

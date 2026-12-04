@@ -270,7 +270,9 @@ describe("wired into the estimator", () => {
     expect(rs.slice(0, 400)).toContain("snapChainFor({");
     expect(route).toContain("snapSheetsFor({ attachment: o.attachment });\n");
     // Dec 4, 2026: the Attached With picker also snaps when Duro-Bond TPO goes on or off.
-    expect(route).toContain("attachment: o.attachment,\n                                duroBondTpo: o.duroBondTpo === true,");
+    expect(route).toContain(
+      "attachment: o.attachment,\n                                duroBondTpo: o.duroBondTpo === true,",
+    );
     const dt = route.slice(route.indexOf('<Field label="Design Table (psf)">'));
     const field = dt.slice(0, dt.indexOf("</Field>"));
     expect(field).toContain("offeredDesignTables(");

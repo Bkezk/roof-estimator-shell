@@ -156,6 +156,12 @@ export interface StepState {
   checklistSaved?: boolean | undefined;
   recommendRepairs?: boolean | undefined;
   recommendNewRoof?: boolean | undefined;
+  /**
+   * The pictures on the findings step's roll (Dec 4, 2026). A picture is a finding: before, a
+   * picture with no note hid "Nothing to add" (findingsBlank counts pictures) while the step
+   * still waited for a note, and the technician could not go on.
+   */
+  findingsPhotos?: number | undefined;
 }
 export interface StepChecklistItem {
   status: "ok" | "issue" | "na" | null;
@@ -197,11 +203,12 @@ const hasPhoto = (photos: readonly StepPhoto[], repairId: string, role: string) 
 /** Repairs are required unless the ticket is an inspection (mirrors missingForComplete). */
 const repairsSuffice = (s: StepState) => isInspection(s.serviceType) || s.repairs.length > 0;
 
-/** Step 3 of an inspection: a note, a switch on, or "Nothing to add" pressed. */
+/** Step 3 of an inspection: a note, a switch on, a picture, or "Nothing to add" pressed. */
 const findingsGiven = (s: StepState) =>
   s.closingNotes.trim().length > 0 ||
   s.recommendRepairs === true ||
   s.recommendNewRoof === true ||
+  (s.findingsPhotos ?? 0) > 0 ||
   s.notesSkipped;
 
 /**

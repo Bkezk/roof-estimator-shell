@@ -287,6 +287,10 @@ describe("2b. the findings step: a note, a switch on, or Nothing to add", () => 
     expect(stepDone("findings", { ...blank, recommendNewRoof: true })).toBe(true);
     expect(stepDone("findings", { ...blank, notesSkipped: true })).toBe(true);
     expect(stepDone("findings", { ...blank, closingNotes: "   " })).toBe(false);
+    // Dec 4, 2026: a picture on the findings roll is a finding. Before, a picture hid "Nothing
+    // to add" while the step still waited for a note, and the technician was stuck.
+    expect(stepDone("findings", { ...blank, findingsPhotos: 1 })).toBe(true);
+    expect(stepDone("findings", { ...blank, findingsPhotos: 0 })).toBe(false);
     expect(firstOpenStep(blank)).toBe("findings");
   });
   it("the summary: the note's first line, else what it recommends, else Nothing to add / No findings", () => {

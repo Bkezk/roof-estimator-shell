@@ -1,13 +1,13 @@
 /**
  * Inventory — one screen (owner rule, MODULES.md §7: a non-technical crew lead, salesperson or
  * service tech uses this, often on a phone). Stock on hand is the page; every row has "Take from
- * inventory" and "Put in inventory"; the form is a dialog that asks WHERE first (the shop or a
+ * inventory/vehicle" and "Put in inventory/vehicle" (Dec 4, 2026); the form is a dialog that asks WHERE first (the shop or a
  * service vehicle — owner, Sep 24), then the product, the amount and the job — a service ticket
  * or a bid — which remembers the last job used on this phone. Loading a service vehicle is
- * "Take from inventory" with the vehicle as the destination; a return is "Put in inventory"
+ * "Take from inventory/vehicle" with the vehicle as the destination; a return is "Put in inventory/vehicle"
  * with the vehicle as the source (or "Take from" the vehicle back to the shop) and moves only
  * what came back. There is no vehicle write-off (owner, Sep 26): material used off a truck is
- * always "Take from inventory" against a job. For a tech, "Take from" starts on the vehicle they
+ * always "Take from inventory/vehicle" against a job. For a tech, "Take from" starts on the vehicle they
  * drive and their open ticket (service design §6 A, §11); the ticket page's "Log material" link
  * lands here with ?job=<ticket>, the estimator's leftovers link with ?bid=<bid>. Adjustments and
  * write-offs are not offered here — the server still accepts them from estimators. Who drives
@@ -48,6 +48,7 @@ import { toast } from "sonner";
 import {
   Boxes,
   CalendarCheck,
+  Check,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -111,6 +112,12 @@ import {
   type StockRow,
 } from "@/lib/inventory.functions";
 import { fmtDollars, parsePrice } from "@/lib/inventory-cost";
+import {
+  locationKeepsProduct,
+  mergeProductOptions,
+  stockProductOptions,
+  type ProductOption,
+} from "@/lib/inventory-product-options";
 import { STAGE_LABELS, type ServiceStage } from "@/lib/service.functions";
 import type { TargetRef } from "@/lib/item-number-targets";
 import {
@@ -186,19 +193,6 @@ const writeLastJob = (key: string) => {
 };
 
 type Mode = "consumed" | "leftover";
-
-/** Every product the catalog prices, flattened for one search box. */
-interface ProductOption {
-  ref: TargetRef;
-  key: string;
-  name: string;
-  variant: string; // colour / size, "" for single-price products
-  category: string;
-  itemNos: string[];
-  /** The stock unit and pieces per pack, so "on hand" reads "2 boxes" / "10 cartridges". */
-  unit: string;
-  piece: PieceDef | null;
-}
 
 function productOptions(targets: PriceTarget[], itemNumberLines: string[]): ProductOption[] {
   const nos = new Map<string, string[]>();
@@ -283,7 +277,15 @@ export function InventoryPage(props: {
   useEffect(() => {
     setOlder([]);
   }, [movesQ.dataUpdatedAt]);
-  const targetsQ = useQuery({ queryKey: ["price-targets"], queryFn: () => targetsFn() });
+  // The pricing catalog is read only by people allowed to read prices (Estimate Pricing or
+  // Estimate). A technician is refused it, so the search is built from the stock rows as well
+  // (Dec 4, 2026; inventory-product-options.ts).
+  const readsPricing = canAccess(profile, "pricing") || canAccess(profile, "estimate");
+  const targetsQ = useQuery({
+    queryKey: ["price-targets"],
+    queryFn: () => targetsFn(),
+    enabled: readsPricing,
+  });
   // Service materials with no bid-catalog twin (owner, Oct 6): stocked here too.
   const serviceNamesQ = useQuery({
     queryKey: ["service-material-names"],
@@ -293,6 +295,7 @@ export function InventoryPage(props: {
     queryKey: ["item-number-keys"],
     queryFn: () => itemNosFn(),
     staleTime: 5 * 60_000,
+    enabled: readsPricing,
   });
   const jobsQ = useQuery({ queryKey: ["inventory-jobs"], queryFn: () => jobsFn() });
   // The vehicle(s) I drive today and my open tickets: what "Take from" starts on.
@@ -315,8 +318,12 @@ export function InventoryPage(props: {
     [targetsQ.data, serviceNamesQ.data],
   );
   const itemNumbers = useMemo(() => itemNosQ.data ?? [], [itemNosQ.data]);
-  const products = useMemo(() => productOptions(targets, itemNumbers), [targets, itemNumbers]);
   const stock = useMemo(() => stockQ.data ?? [], [stockQ.data]);
+  // Every stocked cell is searchable and shows as chosen, whoever is signed in (Dec 4, 2026).
+  const products = useMemo(
+    () => mergeProductOptions(productOptions(targets, itemNumbers), stockProductOptions(stock)),
+    [targets, itemNumbers, stock],
+  );
   // A ledger entry's piece: the stock row's (listStock's, which knows a service material's own
   // unit — an ISO board), else the catalog's.
   const stockPiece = useMemo(() => {
@@ -447,10 +454,10 @@ export function InventoryPage(props: {
         {tab === "stock" && (
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => open("consumed")}>
-              <PackageMinus className="mr-1 h-4 w-4" /> Take from inventory
+              <PackageMinus className="mr-1 h-4 w-4" /> Take from inventory/vehicle
             </Button>
             <Button onClick={() => open("leftover")}>
-              <PackagePlus className="mr-1 h-4 w-4" /> Put in inventory
+              <PackagePlus className="mr-1 h-4 w-4" /> Put in inventory/vehicle
             </Button>
           </div>
         )}
@@ -531,7 +538,7 @@ export function InventoryPage(props: {
             ) : shown.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 Nothing {where === "all" ? "in inventory" : `at ${locationName(where)}`} yet. Tap{" "}
-                <b>Put in inventory</b> to record the first material.
+                <b>Put in inventory/vehicle</b> to record the first material.
               </p>
             ) : rows.length === 0 ? (
               <p className="text-sm text-muted-foreground">
@@ -668,14 +675,14 @@ export function InventoryPage(props: {
                                   disabled={r.on_hand <= 0}
                                   onClick={() => open("consumed", r)}
                                 >
-                                  Take from inventory
+                                  Take from inventory/vehicle
                                 </Button>
                                 <Button
                                   size="sm"
                                   variant="outline"
                                   onClick={() => open("leftover", r)}
                                 >
-                                  Put in inventory
+                                  Put in inventory/vehicle
                                 </Button>
                                 {canSetCount && (
                                   <SetCountButton
@@ -1032,45 +1039,41 @@ function LocationPicker(props: {
   const list = props.locations.filter(
     (l) => (!props.only || l.kind === props.only) && l.id !== props.exclude,
   );
-  const chosen = list.find((l) => l.id === props.value);
-  if (chosen) {
-    return (
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">
-        <p className="flex items-center gap-2 font-medium">
-          {chosen.kind === "vehicle" ? (
-            <Truck className="h-4 w-4" />
-          ) : (
-            <Warehouse className="h-4 w-4" />
-          )}
-          {chosen.name}
-        </p>
-        <Button size="sm" variant="ghost" onClick={() => props.onChange("")}>
-          Change
-        </Button>
-      </div>
-    );
-  }
+  // Every place is offered every time, the chosen one marked (owner, Dec 4, 2026: "when you
+  // click put in inventory shop is auto selected all the options should be available"). It used
+  // to show only the chosen place with a small Change button.
   return (
     <ul className="divide-y rounded-md border">
       {list.length === 0 && (
         <li className="px-3 py-2 text-sm text-muted-foreground">No location is set up.</li>
       )}
-      {list.map((l) => (
-        <li key={l.id}>
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 px-3 py-3 text-left text-sm hover:bg-muted"
-            onClick={() => props.onChange(l.id)}
-          >
-            {l.kind === "vehicle" ? (
-              <Truck className="h-4 w-4 text-muted-foreground" />
-            ) : (
-              <Warehouse className="h-4 w-4 text-muted-foreground" />
-            )}
-            {l.name}
-          </button>
-        </li>
-      ))}
+      {list.map((l) => {
+        const on = l.id === props.value;
+        return (
+          <li key={l.id}>
+            <button
+              type="button"
+              aria-pressed={on}
+              data-location={l.id}
+              className={cn(
+                "flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted",
+                on && "bg-primary/10 font-semibold",
+              )}
+              onClick={() => {
+                if (!on) props.onChange(l.id);
+              }}
+            >
+              {l.kind === "vehicle" ? (
+                <Truck className="h-4 w-4 text-muted-foreground" />
+              ) : (
+                <Warehouse className="h-4 w-4 text-muted-foreground" />
+              )}
+              <span className="flex-1">{l.name}</span>
+              {on && <Check className="h-4 w-4 text-primary" />}
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -1112,6 +1115,9 @@ function RecordDialog(props: {
   const [packsText, setPacksText] = useState("");
   const [piecesText, setPiecesText] = useState("");
   const [purpose, setPurpose] = useState<Purpose | null>(props.initialPurpose);
+  /** Does the chosen product stay when the place changes to `id`? (locationKeepsProduct) */
+  const keepProductAt = (id: string): boolean =>
+    locationKeepsProduct(consumed, ref, id, props.stock);
   const [note, setNote] = useState("");
   // The price paid for one stock unit, on stock coming in (owner, Nov 16); blank to start, and
   // optional: an entry with no price is listed on the Year end tab for a manager to price.
@@ -1299,8 +1305,8 @@ function RecordDialog(props: {
     ? "Saving…"
     : !purpose
       ? consumed
-        ? "Take from inventory"
-        : "Put in inventory"
+        ? "Take from inventory/vehicle"
+        : "Put in inventory/vehicle"
       : purpose.kind === "shop"
         ? consumed
           ? "Move to the shop"
@@ -1330,7 +1336,9 @@ function RecordDialog(props: {
     <Dialog open onOpenChange={(o) => !o && props.onClose()}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{consumed ? "Take from inventory" : "Put in inventory"}</DialogTitle>
+          <DialogTitle>
+            {consumed ? "Take from inventory/vehicle" : "Put in inventory/vehicle"}
+          </DialogTitle>
           <DialogDescription>
             {consumed
               ? "Takes material from the shop or a service vehicle — for a job, to load a vehicle, or to bring it back to the shop."
@@ -1351,9 +1359,14 @@ function RecordDialog(props: {
               value={locationId}
               onChange={(id) => {
                 setLocationId(id);
-                // Stock differs per location: pick the product and purpose again.
-                setRef(null);
-                clearAmount();
+                // The product and amount stay when the new place can take them (Dec 4, 2026:
+                // every place is listed now, so a slip of the finger must not lose the material):
+                // anything can be put anywhere, and a take keeps it only where it is in stock.
+                // The purpose depends on the place, so it is picked again.
+                if (!keepProductAt(id)) {
+                  setRef(null);
+                  clearAmount();
+                }
                 setPurpose(props.initialPurpose);
               }}
             />
@@ -1467,10 +1480,9 @@ function RecordDialog(props: {
                     {choice(
                       "The shop (takes it off the shop's list)",
                       purpose?.kind === "shop",
-                      () => {
-                        setPurpose({ kind: "shop" });
-                        clearAmount();
-                      },
+                      // The amount stays (owner, Dec 4, 2026: "changing what is it for deletes
+                      // the amount of material entered previously"); "Only N on …" re-checks it.
+                      () => setPurpose({ kind: "shop" }),
                       <Warehouse className="h-4 w-4 text-muted-foreground" />,
                     )}
                   </li>
@@ -1497,10 +1509,8 @@ function RecordDialog(props: {
                             : `Load onto ${v.name}`
                           : `Coming back off ${v.name}`,
                         purpose?.kind === "vehicle" && purpose.id === v.id,
-                        () => {
-                          setPurpose({ kind: "vehicle", id: v.id });
-                          clearAmount();
-                        },
+                        // The amount stays (Dec 4, 2026); "Only N on …" re-checks it.
+                        () => setPurpose({ kind: "vehicle", id: v.id }),
                         <Truck className="h-4 w-4 text-muted-foreground" />,
                       )}
                     </li>
