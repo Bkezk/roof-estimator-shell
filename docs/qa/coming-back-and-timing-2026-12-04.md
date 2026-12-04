@@ -72,3 +72,23 @@ database on Dec 4): set by the database when the status becomes Won, Lost or No 
 re-save, emptied when it is opened again. Earlier ones were filled from the audit history. Proven
 on the live database in a block that was rolled back: blank while open, set on Won, the same on a
 re-save, emptied when moved back to Contacted. Read through a loose cast.
+
+## The Bids tile measures bids that went overdue (Dec 4, 2026, evening)
+
+The owner: "On the timing page, percent of bids going overdue is probably a better metric than
+open to close date do we have that info anywhere else? If not can we make the bid info on the
+timing page reflect the percent of bids going overdue rather than the open to close dates".
+Nothing showed it: Work Overview and Owner › People show only the bids overdue now.
+
+- The Bids tile: the share of the bids due in the period that went overdue, with "N of M bids
+  due in this period" and the change from the period before in points.
+- Overdue, as Work Overview says it: sent after the due day, by the office's day the bid was
+  first marked Sent, or still a Draft once its due day has passed. Sent on the due day is on
+  time. Not counted: a Draft due today or later, a bid with no due day, and a bid marked Won,
+  Lost or Unused that was never marked Sent.
+- Tapped: the late bids, the latest due first, with the due day, the sent day or "not sent
+  yet", the days late and who started it, and how many drafts are past due now.
+- By person › Bids: each person's bids due, how many went overdue, and the share.
+- Bids are no longer in Open now by age.
+- Seen on the live data that evening: 5 of 8 bids due in the last 90 days, 63%.
+- `src/lib/owner-timing.ts` `bidOverdue`; tests `src/lib/owner-timing-bids-overdue-dec04.test.ts`.

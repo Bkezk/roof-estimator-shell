@@ -13,7 +13,9 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware.har
 import { PAGE, afterId, readAll } from "@/lib/read-all";
 import { visibleToOwner } from "@/lib/owner-view";
 import {
+  bidOverdue,
   ownerTiming,
+  type BidOverdue,
   parsePeriod,
   type BidIn,
   type KindTiming,
@@ -27,6 +29,8 @@ import {
 export interface OwnerTimingResult {
   period: TimingPeriod;
   kinds: Record<TimingKind, KindTiming>;
+  /** Dec 4, 2026: the share of bids that went overdue (owner-timing.ts bidOverdue). */
+  bidsOverdue: BidOverdue;
 }
 
 const fail = (what: string, e: { message: string } | null) => {
@@ -89,7 +93,7 @@ export const getOwnerTiming = createServerFn({ method: "GET" })
           sb
             .from("bids")
             .select(
-              "id, name, status, kind, created_at, submitted_at, status_changed_at, created_by",
+              "id, name, status, kind, created_at, submitted_at, status_changed_at, created_by, due_date",
             )
             .is("deleted_at", null)
             .order("id")
@@ -120,5 +124,8 @@ export const getOwnerTiming = createServerFn({ method: "GET" })
       period,
       new Date(),
     );
-    return { period, kinds };
+    // Dec 4, 2026 (owner: "make the bid info on the timing page reflect the percent of bids
+    // going overdue rather than the open to close dates").
+    const bidsOverdue = bidOverdue((bids.data ?? []) as BidIn[], period, new Date(), names);
+    return { period, kinds, bidsOverdue };
   });

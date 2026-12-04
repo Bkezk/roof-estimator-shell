@@ -21,7 +21,10 @@ import {
   FEW,
   PERIOD_LABELS,
   PERSON_WORDS,
+  shareChangeText,
+  shareText,
   TILE_WORDS,
+  type BidOverdue,
   TIMING_PERIODS,
   type AgeBand,
   type KindTiming,
@@ -33,6 +36,12 @@ import { TYPE_LABELS, type ServiceType } from "@/lib/service.functions";
 import { Button } from "@/components/ui/button";
 
 const KINDS: TimingKind[] = ["ticket", "opportunity", "bid"];
+/**
+ * Dec 4, 2026 (owner: "make the bid info on the timing page reflect the percent of bids going
+ * overdue rather than the open to close dates"): bids are measured by the share sent after
+ * their due day (owner-timing.ts bidOverdue), not by days, so they are not in Open now by age.
+ */
+const AGED: TimingKind[] = ["ticket", "opportunity"];
 const BAND_COLOUR: Record<AgeBand, string> = {
   week: "bg-sky-500 text-slate-950 dark:text-slate-950",
   month: "bg-amber-400 text-slate-950 dark:text-slate-950",
@@ -87,6 +96,81 @@ function Tile(props: { k: KindTiming; open: boolean; onTap: () => void }) {
           : `None ${w.done} in this period.`}
       </span>
     </button>
+  );
+}
+
+/** The Bids tile (Dec 4, 2026): the share of bids due in the period that went overdue. */
+function BidTile(props: { o: BidOverdue; open: boolean; onTap: () => void }) {
+  const { o } = props;
+  const change = shareChangeText(o, o.before);
+  return (
+    <button
+      type="button"
+      aria-pressed={props.open}
+      data-tile="bid"
+      onClick={props.onTap}
+      className={`flex flex-col gap-1 rounded-xl border bg-card p-4 text-left transition-colors hover:bg-muted/40 ${
+        props.open ? "border-2 border-primary" : ""
+      }`}
+    >
+      <span className="text-sm text-muted-foreground">Bids · sent after their due day</span>
+      <span className="text-3xl font-bold leading-tight" data-line="share">
+        {shareText(o.late, o.count)}
+      </span>
+      {change && <span className="text-sm">{change}</span>}
+      <span className="text-xs text-muted-foreground">
+        {o.count
+          ? `${o.late} of ${o.count} bids due in this period${o.count < FEW ? ", few yet" : ""}. ${
+              props.open ? "Open below." : "Tap for the late ones."
+            }`
+          : "No bid was due in this period."}
+      </span>
+    </button>
+  );
+}
+
+const dayWords = (ymd: string) => {
+  const d = new Date(`${ymd}T12:00:00Z`);
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+};
+
+/** Under the tapped Bids tile: the bids that went overdue, the latest due first. */
+function LateBids({ o }: { o: BidOverdue }) {
+  return (
+    <section
+      className="space-y-3 rounded-xl border bg-card p-4"
+      aria-label="Bids that went overdue"
+      data-part="late-bids"
+    >
+      <h2 className="text-base font-semibold">Bids that went overdue</h2>
+      <p className="text-sm text-muted-foreground">
+        A bid is overdue when it is sent after its due day, or is still a draft once its due day has
+        passed.{" "}
+        {o.overdueNow > 0
+          ? `${o.overdueNow} ${o.overdueNow === 1 ? "draft is" : "drafts are"} past due right now.`
+          : "No draft is past due right now."}
+      </p>
+      {o.list.length ? (
+        <ul className="divide-y rounded-md border text-sm">
+          {o.list.map((b) => (
+            <li key={b.id} className="flex flex-wrap justify-between gap-x-3 gap-y-1 px-3 py-2">
+              <Go href={b.url} className="min-w-0 truncate underline-offset-2 hover:underline">
+                {b.label}
+              </Go>
+              <span className="shrink-0 text-muted-foreground">
+                Due {dayWords(b.due)} · {b.sent ? `sent ${dayWords(b.sent)}` : "not sent yet"} ·{" "}
+                <span className="font-semibold text-foreground">
+                  {b.daysLate} {b.daysLate === 1 ? "day" : "days"} late
+                </span>
+                {b.person ? ` · ${b.person}` : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">None went overdue in this period.</p>
+      )}
+    </section>
   );
 }
 
@@ -204,7 +288,7 @@ function OpenByAge(props: { kinds: Record<TimingKind, KindTiming> }) {
         </div>
       </div>
       <div className="grid grid-cols-[7.5rem_1fr_4.5rem] items-center gap-x-3 gap-y-2 text-sm">
-        {KINDS.map((kind) => {
+        {AGED.map((kind) => {
           const k = props.kinds[kind];
           const total = AGE_BANDS.reduce((a, b) => a + k.open[b.key].length, 0);
           return (
@@ -268,10 +352,11 @@ function OpenByAge(props: { kinds: Record<TimingKind, KindTiming> }) {
   );
 }
 
-function ByPerson(props: { kinds: Record<TimingKind, KindTiming> }) {
+function ByPerson(props: { kinds: Record<TimingKind, KindTiming>; bids: BidOverdue }) {
   const [kind, setKind] = useState<TimingKind>("ticket");
   const k = props.kinds[kind];
   const w = PERSON_WORDS[kind];
+  const bids = kind === "bid";
   return (
     <details className="rounded-xl border bg-card" data-part="by-person">
       <summary className="flex min-h-12 cursor-pointer items-center justify-between px-4 py-3 text-base font-semibold">
@@ -296,7 +381,34 @@ function ByPerson(props: { kinds: Record<TimingKind, KindTiming> }) {
             </Button>
           ))}
         </div>
-        {k.people.length ? (
+        {bids ? (
+          props.bids.people.length ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[420px] text-sm" data-table="bid-people">
+                <thead>
+                  <tr className="text-left text-xs text-muted-foreground">
+                    <th className="border-b px-2 py-2 font-medium">Started by</th>
+                    <th className="border-b px-2 py-2 font-medium">Bids due</th>
+                    <th className="border-b px-2 py-2 font-medium">Went overdue</th>
+                    <th className="border-b px-2 py-2 font-medium">Share</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {props.bids.people.map((p) => (
+                    <tr key={p.id} className="border-b last:border-0">
+                      <td className="px-2 py-2">{p.name}</td>
+                      <td className="px-2 py-2 tabular-nums">{p.due}</td>
+                      <td className="px-2 py-2 tabular-nums">{p.late}</td>
+                      <td className="px-2 py-2 font-semibold">{shareText(p.late, p.due)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">No bid was due in this period.</p>
+          )
+        ) : k.people.length ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[520px] text-sm" data-table="people">
               <thead>
@@ -344,7 +456,8 @@ export function OwnerTiming() {
     <div className="space-y-5" data-tab="timing">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          How long things take from made to closed, and what is waiting now.
+          How long tickets and opportunities take from made to closed, how many bids went past their
+          due day, and what is waiting now.
         </p>
         <div className="inline-flex rounded-md border p-0.5" role="group" aria-label="Period">
           {TIMING_PERIODS.map((p) => (
@@ -371,18 +484,31 @@ export function OwnerTiming() {
       ) : (
         <>
           <div className="grid gap-4 sm:grid-cols-3">
-            {KINDS.map((kind) => (
-              <Tile
-                key={kind}
-                k={q.data.kinds[kind]}
-                open={openKind === kind}
-                onTap={() => setOpenKind(openKind === kind ? null : kind)}
-              />
-            ))}
+            {KINDS.map((kind) =>
+              kind === "bid" ? (
+                <BidTile
+                  key={kind}
+                  o={q.data.bidsOverdue}
+                  open={openKind === kind}
+                  onTap={() => setOpenKind(openKind === kind ? null : kind)}
+                />
+              ) : (
+                <Tile
+                  key={kind}
+                  k={q.data.kinds[kind]}
+                  open={openKind === kind}
+                  onTap={() => setOpenKind(openKind === kind ? null : kind)}
+                />
+              ),
+            )}
           </div>
-          {openKind && <Steps k={q.data.kinds[openKind]} />}
+          {openKind === "bid" ? (
+            <LateBids o={q.data.bidsOverdue} />
+          ) : (
+            openKind && <Steps k={q.data.kinds[openKind]} />
+          )}
           <OpenByAge kinds={q.data.kinds} />
-          <ByPerson kinds={q.data.kinds} />
+          <ByPerson kinds={q.data.kinds} bids={q.data.bidsOverdue} />
         </>
       )}
     </div>

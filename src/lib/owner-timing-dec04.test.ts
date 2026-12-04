@@ -256,7 +256,9 @@ describe("the server and the page", () => {
   });
   it("the tab opens on the tiles, open by age and By person folded shut", () => {
     const c = readFileSync("src/components/owner-timing.tsx", "utf8");
-    expect(c).toContain("{openKind && <Steps k={q.data.kinds[openKind]} />}");
+    // Dec 4, 2026: a tapped Bids tile opens the late bids; the other two open their steps.
+    expect(c).toContain('{openKind === "bid" ? (');
+    expect(c).toContain("openKind && <Steps k={q.data.kinds[openKind]} />");
     expect(c).toContain('<details className="rounded-xl border bg-card" data-part="by-person">');
     expect(c).not.toContain("<details open");
   });

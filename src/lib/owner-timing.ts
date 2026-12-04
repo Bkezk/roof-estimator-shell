@@ -23,6 +23,7 @@
  */
 
 import { bidHref } from "@/lib/bid-kind";
+import { officeDay, plusDays } from "@/lib/working-days";
 
 export const TIMING_PERIODS = [30, 90, 365] as const;
 export type TimingPeriod = (typeof TIMING_PERIODS)[number];
@@ -74,6 +75,8 @@ export interface BidIn {
   status_changed_at: string | null;
   created_by: string | null;
   kind?: string | null;
+  /** The day the bid is due (Dec 4, 2026: read for the share of bids that went overdue). */
+  due_date?: string | null;
 }
 
 const DAY = 86_400_000;
@@ -400,3 +403,138 @@ export const PERSON_WORDS: Record<TimingKind, { who: string; closed: string; typ
   opportunity: { who: "Assigned to", closed: "Closed", typical: "Typical, made to closed" },
   bid: { who: "Started by", closed: "Decided", typical: "Typical, made to decided" },
 };
+
+// ── Bids: the share that went overdue (Dec 4, 2026) ─────────────────────────────────────────
+//
+// Owner, Dec 4: "percent of bids going overdue is probably a better metric than open to close
+// date ... can we make the bid info on the timing page reflect the percent of bids going
+// overdue rather than the open to close dates". Work Overview and Owner › People show the bids
+// overdue now; nothing showed the share over a period. A bid went overdue when it was sent after
+// its due day (the office's day it was first marked Sent, `submitted_at`), or it is still a Draft
+// and its due day has passed: what Work Overview calls an overdue bid. Sent on its due day is on
+// time. Counted: the bids whose due day falls in the period. Not counted: a Draft due today or
+// later (not late yet), a bid with no due day, a bid marked Unused that was never sent, and a
+// bid marked Won or Lost with no sent day (there is nothing to measure).
+
+export interface LateBid {
+  id: string;
+  label: string;
+  url: string;
+  due: string;
+  /** The office's day it was sent; null while it is still a Draft. */
+  sent: string | null;
+  /** Calendar days after the due day: to the day it was sent, or to today. */
+  daysLate: number;
+  /** Who started it, by name; null when unknown. */
+  person: string | null;
+}
+export interface BidOverduePerson {
+  id: string;
+  name: string;
+  due: number;
+  late: number;
+}
+export interface BidOverdue {
+  /** Bids due in the period that can be measured, and those of them that went overdue. */
+  count: number;
+  late: number;
+  before: { count: number; late: number };
+  /** The late ones, the latest first. */
+  list: LateBid[];
+  /** Still Drafts and past their due day today. */
+  overdueNow: number;
+  people: BidOverduePerson[];
+}
+
+const dayDiff = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / DAY);
+
+/** How one bid stands against its due day, or null when it is not measured. */
+export function bidAgainstDue(
+  b: BidIn,
+  today: string,
+): { late: boolean; sent: string | null; daysLate: number } | null {
+  const due = b.due_date;
+  if (!due || !/^\d{4}-\d{2}-\d{2}$/.test(due)) return null;
+  if (b.submitted_at) {
+    const sent = officeDay(b.submitted_at);
+    const late = sent > due;
+    return { late, sent, daysLate: late ? dayDiff(due, sent) : 0 };
+  }
+  if (b.status !== "draft") return null;
+  if (due >= today) return null;
+  return { late: true, sent: null, daysLate: dayDiff(due, today) };
+}
+
+/** "44%", or "None due" with nothing measured. */
+export const shareText = (late: number, count: number): string =>
+  count ? `${Math.round((late / count) * 100)}%` : "None due";
+
+/** Fewer or more late than the period before, in points; null with nothing to compare. */
+export function shareChangeText(
+  now: { late: number; count: number },
+  before: { late: number; count: number },
+): string | null {
+  if (!now.count || !before.count) return null;
+  const diff =
+    Math.round((now.late / now.count) * 100) - Math.round((before.late / before.count) * 100);
+  if (Math.abs(diff) < 1) return "About the same as the period before";
+  return `${Math.abs(diff)} ${Math.abs(diff) === 1 ? "point" : "points"} ${diff < 0 ? "better" : "worse"} than the period before`;
+}
+
+/** The share of bids that went overdue, for the period ending `now`. */
+export function bidOverdue(
+  bids: readonly BidIn[],
+  period: TimingPeriod,
+  now: Date,
+  names: ReadonlyMap<string, string>,
+): BidOverdue {
+  const today = officeDay(now);
+  const start = plusDays(today, -period);
+  const prevStart = plusDays(today, -2 * period);
+  const these: { b: BidIn; m: NonNullable<ReturnType<typeof bidAgainstDue>> }[] = [];
+  const before = { count: 0, late: 0 };
+  let overdueNow = 0;
+  for (const b of bids) {
+    const m = bidAgainstDue(b, today);
+    if (!m) continue;
+    if (m.late && m.sent === null) overdueNow += 1;
+    const due = b.due_date!;
+    if (due > start && due <= today) these.push({ b, m });
+    else if (due > prevStart && due <= start) {
+      before.count += 1;
+      if (m.late) before.late += 1;
+    }
+  }
+  const late = these.filter((x) => x.m.late);
+  const ids = new Set(these.map((x) => x.b.created_by).filter((x): x is string => !!x));
+  const people = [...ids]
+    .map((id) => {
+      const mine = these.filter((x) => x.b.created_by === id);
+      return {
+        id,
+        name: names.get(id) ?? "Someone no longer listed",
+        due: mine.length,
+        late: mine.filter((x) => x.m.late).length,
+      };
+    })
+    .sort((a, b) => b.late - a.late || b.due - a.due || a.name.localeCompare(b.name));
+  return {
+    count: these.length,
+    late: late.length,
+    before,
+    list: late
+      .map(({ b, m }) => ({
+        id: b.id,
+        label: b.name?.trim() || "Untitled bid",
+        url: bidHref(b),
+        due: b.due_date!,
+        sent: m.sent,
+        daysLate: m.daysLate,
+        person: b.created_by ? (names.get(b.created_by) ?? null) : null,
+      }))
+      .sort((a, b) => b.due.localeCompare(a.due)),
+    overdueNow,
+    people,
+  };
+}
