@@ -458,7 +458,7 @@ describe("4. Work Overview — the item (pure)", () => {
   it("the column help names draft bids where it lists what sits in a group", () => {
     // Oct 20 (audit 4): every kind bucketOf puts there, by its day; today's items sit in This week.
     expect(BUCKET_HELP.overdue).toBe(
-      "Tickets, tasks, follow-ups, opportunities and draft bids past their day. The assignee is reminded on the Reminders schedule.",
+      "Tickets, tasks, follow-ups, opportunities and draft bids past their day; a ticket worked on in the last 3 working days is In progress, in amber at the bottom. The assignee is reminded on the Reminders schedule, except while In progress.",
     );
     expect(BUCKET_HELP.week).toBe(
       "Due today or later this week: tickets, tasks, follow-ups, opportunities and draft bids.",

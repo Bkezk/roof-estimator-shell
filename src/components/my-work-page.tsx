@@ -86,6 +86,7 @@ import {
   type WorkKind,
   type WorkTone,
 } from "@/lib/my-work";
+import { inProgressLines, overdueCount, type TicketLastWork } from "@/lib/ticket-in-progress";
 import {
   NEW_OPPORTUNITY_HREF,
   monthDay,
@@ -250,6 +251,46 @@ type ManageFollowup = (f: WorkFollowup) => React.ReactNode;
  * · Reminders every 3 days"; after a hold has ended, a "Back from hold" badge with the reason until
  * a contact is logged (owner, Oct 9; lib/followup-holds.ts backFromHold).
  */
+/** An in-progress ticket's two lines (ticket-in-progress.ts inProgressLines). */
+function InProgressState({ work, today }: { work: TicketLastWork; today: string }) {
+  const { amber, plain } = inProgressLines(work, today);
+  return (
+    <div className="mt-1 flex flex-col gap-0.5 text-xs" data-line="in-progress">
+      <span className="font-medium text-amber-700 dark:text-amber-300">{amber}</span>
+      <span className="text-muted-foreground">{plain}</span>
+    </div>
+  );
+}
+
+/**
+ * A column's count. Overdue with tickets in progress (Dec 4, 2026): the untouched ones, then the
+ * amber "N in progress" — "1 · 1 in progress".
+ */
+function GroupCount({ g }: { g: WorkGroup }) {
+  const c = overdueCount(g.items);
+  if (g.bucket !== "overdue" || c.inProgress === 0) return <>{g.items.length}</>;
+  return (
+    <span data-count="in-progress">
+      {c.untouched} ·{" "}
+      <span className="text-amber-700 dark:text-amber-300">{c.inProgress} in progress</span>
+    </span>
+  );
+}
+
+/** The desktop column's line under the Overdue heading: "1 in progress" (none when none). */
+function InProgressCount({ g }: { g: WorkGroup }) {
+  const n = overdueCount(g.items).inProgress;
+  if (g.bucket !== "overdue" || n === 0) return null;
+  return (
+    <p
+      className="border-b px-3 py-1 text-xs text-amber-700 dark:text-amber-300"
+      data-count="in-progress"
+    >
+      {n} in progress, reminders paused
+    </p>
+  );
+}
+
 function FollowupState({ f, today }: { f: WorkFollowup; today: string }) {
   const parts = followupStateText(f, today);
   const back = backFromHold(f, today);
@@ -376,14 +417,22 @@ function WorkRow({
           <WaitingSince since={item.waitingSince ?? null} today={today} />
         )}
       </div>
-      {f && <FollowupState f={f} today={today} />}
+      {/* In progress (Dec 4, 2026, owner: "go on 1"): an overdue ticket worked on in the last
+          three working days says so in amber, with what the work was and that its reminders
+          wait, in place of the red "Overdue N days" and the reminder schedule. */}
+      {item.inProgress && item.lastWork ? (
+        <InProgressState work={item.lastWork} today={today} />
+      ) : (
+        f && <FollowupState f={f} today={today} />
+      )}
     </>
   );
   return (
     <div
       className={`rounded-lg border bg-card transition-colors hover:bg-muted/50 ${
         item.done ? "opacity-70" : ""
-      }`}
+      } ${item.inProgress ? "border-l-4 border-l-amber-500 dark:border-l-amber-400" : ""}`}
+      data-in-progress={item.inProgress ? "" : undefined}
     >
       {act ? (
         <button
@@ -405,7 +454,7 @@ function WorkRow({
           {body}
         </a>
       )}
-      {f && manage && (
+      {f && manage && !item.inProgress && (
         <div className="flex flex-wrap items-center justify-end gap-1 border-t px-3 py-2">
           {manage(f)}
         </div>
@@ -589,10 +638,11 @@ function ListView({
     // "week" !== "today" cleared it on the tap).
     if (preset && b !== presetBucket(preset)) onClearPreset();
   };
-  // Red: anything overdue, or unassigned work past the "needs assignment" timer.
+  // Red: anything overdue and not in progress (Dec 4, 2026), or unassigned work past the "needs
+  // assignment" timer.
   const isAlert = (g: WorkGroup) =>
     g.bucket === "overdue"
-      ? g.items.length > 0
+      ? g.items.some((i) => !i.inProgress)
       : g.bucket === "unassigned" && g.items.some((i) => i.flag);
   const rows = (g: WorkGroup) =>
     g.items.length === 0 ? (
@@ -745,7 +795,7 @@ function ListView({
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
                   <span className="font-normal tabular-nums text-muted-foreground">
-                    {g.items.length}
+                    {overdueCount(g.items).untouched}
                   </span>
                   {/* Oct 21: the preset's own column is shown for this link even when the person
                     hid it (applyWorkLayout's `keep`); its X did nothing (hideBucket: already
@@ -771,6 +821,8 @@ function ListView({
                   )}
                 </span>
               </h2>
+              {/* The column is narrow: "N in progress" is its own line under the heading. */}
+              <InProgressCount g={g} />
               <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2">{rows(g)}</div>
             </section>
           ))}
@@ -808,7 +860,7 @@ function ListView({
                       <span
                         className={`font-normal tabular-nums ${alert ? "" : "text-muted-foreground"}`}
                       >
-                        ({g.items.length})
+                        (<GroupCount g={g} />)
                       </span>
                     </button>
                     <BucketHelp bucket={g.bucket} label={g.label} />

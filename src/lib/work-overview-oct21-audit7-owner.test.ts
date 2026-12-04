@@ -405,7 +405,8 @@ describe("G. label lookups read ids in chunks of 100", () => {
     const mine = read("src/lib/my-work.functions.ts");
     expect(mine).toContain('from "@/lib/chunk-ids"');
     // Nov 25: two more, for the tickets' notes (the opportunity's title, what else is open here).
-    expect(mine.match(/readInChunks\(/g)).toHaveLength(5);
+    // Dec 4, 2026: one more, each ticket's last work (ticket_last_work, In progress).
+    expect(mine.match(/readInChunks\(/g)).toHaveLength(6);
     expect(mine).not.toMatch(/\.in\("id", (buildingIds|accountIds|oppIds)\)/);
     const owner = read("src/lib/owner-view.functions.ts");
     expect(owner).toContain('from "@/lib/chunk-ids"');

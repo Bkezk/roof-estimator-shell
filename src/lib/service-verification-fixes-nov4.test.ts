@@ -44,15 +44,14 @@ describe("1. finger-sized buttons (44 px; the root font is 13 px, so Tailwind's 
     );
     expect(materials).not.toContain('className="h-12 w-12"');
   });
-  it("the close-out's marks and their Undo", () => {
+  it("the close-out's marks and their Undo (step 6's Skip and its Undo gone since Dec 4, 2026)", () => {
     expect(closeout).not.toContain('className="h-11 w-full text-base"');
-    expect(closeout.match(/className="h-\[44px\] w-full text-base"/g)?.length).toBe(3);
+    expect(closeout.match(/className="h-\[44px\] w-full text-base"/g)?.length).toBe(2);
     expect(closeout).toMatch(
       /className="h-\[44px\]"\s+onClick=\{\(\) => markNothingUsed\(false\)\}/,
     );
-    expect(closeout).toMatch(
-      /className="h-\[44px\]"\s+onClick=\{\(\) => markNotesSkipped\(false\)\}/,
-    );
+    // The closing notes are optional (owner, Dec 4: "go on 4"): no Skip, no Undo.
+    expect(closeout).not.toMatch(/onClick=\{\(\) => markNotesSkipped\(false\)\}/);
   });
   it("the inspection checklist's OK / Issue / N/A", () => {
     expect(inspection).toContain("className={`h-[44px] w-[44px] p-0 ${ok ?");

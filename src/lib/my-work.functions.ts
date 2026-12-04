@@ -31,6 +31,8 @@ import {
   type UnassignedRows,
 } from "@/lib/my-work";
 import { alsoOpenHere } from "@/lib/job-steps";
+import { databaseRpc } from "@/lib/database-rpc";
+import { LAST_WORK_CHUNK } from "@/lib/ticket-in-progress";
 import { OPEN_OPP_STATUSES } from "@/lib/work-counts";
 import { AWAITS_INVOICE_OR, awaitsInvoice } from "@/lib/ticket-stage";
 import { normalizeWorkLayout, type WorkLayout } from "@/lib/work-layout";
@@ -469,12 +471,24 @@ export const listMyWork = createServerFn({ method: "GET" })
     ]);
     const oppTitle = new Map(fromOpps.map((o) => [o.id, o.title]));
     const alsoHere = alsoOpenHere(atSites);
+    // The latest field work on each ticket (Dec 4, 2026; ticket-in-progress.ts): an overdue one
+    // worked on lately is "in progress". Best effort: a failed read is "no work known".
+    const lastWork = new Map(
+      (
+        await readInChunks(
+          listed.map((t) => t.id),
+          (ids) => databaseRpc(sb)("ticket_last_work", { p_ids: ids }),
+          LAST_WORK_CHUNK,
+        )
+      ).map((w) => [w.service_job_id, w]),
+    );
     const withNotes = (t: (typeof listed)[number]): TicketIn => {
       const title = t.from_opportunity_id ? oppTitle.get(t.from_opportunity_id) : undefined;
       return {
         ...t,
         job_note: title ? `Opportunity: ${title}` : null,
         also_here: alsoHere.get(t.id) ?? null,
+        last_work: lastWork.get(t.id) ?? null,
       };
     };
     const buildingLabel = new Map(

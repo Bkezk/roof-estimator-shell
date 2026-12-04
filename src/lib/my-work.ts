@@ -11,6 +11,7 @@
  * `visibleUserIds` is the one scoping rule — only admins and managers may ask for someone
  * else's work or everyone's; anyone else always gets their own, whatever they ask for.
  */
+import { inProgressLast, workedRecently, type TicketLastWork } from "@/lib/ticket-in-progress";
 import { seesEveryone } from "@/lib/access";
 import { bidHref, isTradeBid } from "@/lib/bid-kind";
 import { asBidStatus, STATUS_LABELS as BID_STATUS_LABELS } from "@/lib/bid-status";
@@ -316,6 +317,12 @@ export interface TicketIn {
   also_here?: string | null;
   /** When its close-out was finished (sent for Done tickets: "Waiting N days" to authorize). */
   completed_at?: string | null;
+  /**
+   * Its latest field work (Dec 4, 2026; ticket-in-progress.ts, the database's ticket_last_work):
+   * an overdue ticket worked on in the last three working days is "in progress". Absent or null:
+   * no work known.
+   */
+  last_work?: TicketLastWork | null;
 }
 
 export interface TaskIn {
@@ -513,6 +520,13 @@ export interface WorkItem {
   needsAuth?: boolean;
   /** Nobody's yet (a ticket without a technician, an opportunity without an assignee). */
   unassigned?: boolean;
+  /** A ticket's latest field work (Dec 4, 2026; ticket-in-progress.ts). Tickets only. */
+  lastWork?: TicketLastWork | null;
+  /**
+   * In the Overdue column and worked on in the last three working days (groupWork sets it;
+   * ticket-in-progress.ts): amber, at the bottom, its reminders paused.
+   */
+  inProgress?: boolean;
   /** The day an unassigned item was entered (YYYY-MM-DD), for the "needs assignment" timer. */
   since?: string | null;
   /** Flagged overdue: past its day, or unassigned longer than Setup allows (`unassignedOverdue`). */
@@ -605,6 +619,7 @@ export function ticketItem(
     assigneeId: t.technician_id,
     assigneeName: t.technician_id ? (names[t.technician_id] ?? null) : null,
     followup: followup ? workFollowup(followup) : null,
+    ...(t.last_work ? { lastWork: t.last_work } : {}),
     ...(t.job_note || t.also_here
       ? { notes: [t.job_note, t.also_here].filter((x): x is string => !!x) }
       : {}),
@@ -1059,7 +1074,7 @@ export const BUCKET_HELP: Record<WorkBucket, string> = {
     "Tickets, tasks and opportunities with nobody on them yet. Claim one if you are ticked Technician, or put someone on it with Assign to; they turn red after the number of days set on Admin › Settings › Reminders.",
   // Oct 20: every kind bucketOf puts here (tasks and follow-ups were missing), by its day.
   overdue:
-    "Tickets, tasks, follow-ups, opportunities and draft bids past their day. The assignee is reminded on the Reminders schedule.",
+    "Tickets, tasks, follow-ups, opportunities and draft bids past their day; a ticket worked on in the last 3 working days is In progress, in amber at the bottom. The assignee is reminded on the Reminders schedule, except while In progress.",
   today: "Due today.",
   // Oct 20: today's items sit here too (Today is folded into This week), opportunities as well.
   week: "Due today or later this week: tickets, tasks, follow-ups, opportunities and draft bids.",
@@ -1187,11 +1202,23 @@ export function groupWork(
     list.push(it);
     by.set(b, list);
   }
-  return LIST_BUCKETS.filter((b) => by.has(b)).map((b) => ({
-    bucket: b,
-    label: BUCKET_LABELS[b],
-    items: [...(by.get(b) ?? [])].sort(compareWork),
-  }));
+  return LIST_BUCKETS.filter((b) => by.has(b)).map((b) => {
+    const sorted = [...(by.get(b) ?? [])].sort(compareWork);
+    return {
+      bucket: b,
+      label: BUCKET_LABELS[b],
+      // Overdue (Dec 4, 2026, owner: "go on 1"): a ticket worked on lately is in progress, at the
+      // bottom of the column, amber instead of red (ticket-in-progress.ts).
+      items:
+        b === "overdue"
+          ? inProgressLast(
+              sorted.map((it) =>
+                workedRecently(it.lastWork?.at, today) ? { ...it, inProgress: true } : it,
+              ),
+            )
+          : sorted,
+    };
+  });
 }
 
 /**

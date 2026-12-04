@@ -50,6 +50,7 @@ import {
 } from "@/lib/service-field.functions";
 import { durationHours, entryTimes, localHm } from "@/lib/tech-clock";
 import type { TravelEstimate } from "@/lib/travel-estimate";
+import type { TravelSuggestion } from "@/components/service/travel-suggestion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NumberField } from "@/components/ui/number-field";
@@ -588,28 +589,26 @@ function ClockTag() {
  * The ticket's time entries as an editable list (kind, hours or start / end, date) with add and
  * delete. Read-only when `editable` is false: then only the totals and the lines show.
  *
- * `suggestTravel` (the close-out only; owner, Oct 9): while the ticket has no Travel line, the
- * server's office → site estimate (estimateTravel) opens the Add form prefilled — kind Travel,
- * the round-trip hours, today — with the estimate under it and one "Add travel" tap; the tech
- * changes the hours first if they like. No estimate (an address missing, nothing found): the
- * section is exactly as before, the empty "Add time" button.
+ * `travel` (the close-out only; useTravelSuggestion): while it holds an estimate, a line says the
+ * round trip and that it saves itself on Next, with "Change hours" (the Add form prefilled — kind
+ * Travel, the hours, today — and "Add travel") and "No travel". No estimate (an address missing,
+ * nothing found, the clock used): the section is exactly as before, the empty "Add time" button.
  */
 export function TimeEntries({
   jobId,
   editable,
   defaultHelpers,
   compact,
-  suggestTravel,
+  travel,
 }: {
   jobId: string;
   editable: boolean;
   defaultHelpers: number;
   compact?: boolean | undefined;
-  suggestTravel?: boolean | undefined;
+  travel?: TravelSuggestion | undefined;
 }) {
   const { session } = useAuth();
   const listFn = useServerFn(listTimeEntries);
-  const travelFn = useServerFn(estimateTravel);
   // Owner, Oct 9 (S13): fresh for 30 s; a save puts its row in the cache itself.
   const q = useQuery({
     queryKey: fieldKeys.time(jobId),
@@ -617,19 +616,10 @@ export function TimeEntries({
     enabled: !!session,
     ...FIELD_READ,
   });
-  const hasTravel = (q.data ?? []).some((r) => r.kind === "travel");
-  // Read only where it is offered and only while no Travel line exists; the office and the
-  // site do not move, so an hour's freshness is plenty.
-  const travel = useQuery({
-    queryKey: fieldKeys.travelEstimate(jobId),
-    queryFn: () => travelFn({ data: { id: jobId } }),
-    enabled: !!session && !!suggestTravel && editable && q.isSuccess && !hasTravel,
-    staleTime: 60 * 60_000,
-  });
-  // Cancel on the prefilled form puts the plain "Add time" button back for this visit.
-  const [travelDismissed, setTravelDismissed] = useState(false);
-  const suggested: TravelEstimate | null =
-    suggestTravel && editable && !hasTravel && !travelDismissed ? (travel.data ?? null) : null;
+  const suggested: TravelEstimate | null = editable ? (travel?.estimate ?? null) : null;
+  // "Change hours" opens the Add form prefilled with the estimate; Cancel goes back to the line.
+  const changingTravel = travel?.changing ?? false;
+  const setChangingTravel = (on: boolean) => travel?.setChanging(on);
   const crewFn = useServerFn(listJobCrew);
   const crewQ = useQuery({
     queryKey: fieldKeys.crew(jobId),
@@ -674,18 +664,57 @@ export function TimeEntries({
           {rows.map((r) => (
             <TimeRow key={r.id} entry={r} jobId={jobId} />
           ))}
-          {suggested && !adding ? (
-            <NewTimeRow
-              key="travel-estimate"
-              jobId={jobId}
-              defaultHelpers={defaultHelpers}
-              initial={{ kind: "travel", hours: suggested.hours }}
-              note={suggested.note}
-              hint={`${suggested.note} — round trip`}
-              submitLabel="Add travel"
-              onClose={() => setTravelDismissed(true)}
-            />
-          ) : adding ? (
+          {suggested &&
+            (changingTravel ? (
+              <NewTimeRow
+                key="travel-estimate"
+                jobId={jobId}
+                defaultHelpers={defaultHelpers}
+                initial={{ kind: "travel", hours: suggested.hours }}
+                note={suggested.note}
+                hint={`${suggested.note} — round trip`}
+                submitLabel="Add travel"
+                onClose={() => setChangingTravel(false)}
+              />
+            ) : (
+              <div
+                className="space-y-2 rounded-md border border-primary/40 bg-muted/30 p-3"
+                data-line="travel-estimate"
+              >
+                <p className="flex flex-wrap justify-between gap-x-3 text-base">
+                  <span>Travel, estimated round trip</span>
+                  {/* The hours as they will be saved: to the quarter hour. */}
+                  <span className="font-semibold tabular-nums">
+                    {fmtHours(quarter(suggested.hours))}
+                  </span>
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {suggested.note}. Saved by itself when you press Next. Change the hours first if
+                  they are wrong.
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-11 flex-1"
+                    disabled={travel?.saving}
+                    onClick={() => setChangingTravel(true)}
+                  >
+                    Change hours
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-11 flex-1"
+                    disabled={travel?.saving}
+                    onClick={() => travel?.dismiss()}
+                  >
+                    No travel
+                  </Button>
+                </div>
+              </div>
+            ))}
+          {adding ? (
             <NewTimeRow
               jobId={jobId}
               defaultHelpers={defaultHelpers}

@@ -81,7 +81,8 @@ describe("the sections in step order", () => {
       '{...card("time")}',
       '<Section title="Time">',
       "<TimeEntries",
-      "suggestTravel",
+      // (Dec 4, 2026: the travel estimate is a hook held by the form, handed to TimeEntries.)
+      "travel={travel}",
       '{...card("notes")}',
       '<Section title="Notes">',
       '{...card("signature")}',
@@ -143,7 +144,8 @@ describe("the sections in step order", () => {
       /\{before && \(\s*<div className="flex items-center gap-2">\s*<Label className="text-sm text-muted-foreground">Quantity<\/Label>/,
     );
     expect(src).toMatch(
-      /\{!before && \(\s*<>\s*<div className="space-y-1">\s*<Label className="text-sm" htmlFor=\{`\$\{repair\.id\}-problem`\}>\s*What was wrong\s*<\/Label>/,
+      // (Dec 4, 2026: the label says "optional" beside it.)
+      /\{!before && \(\s*<>\s*<div className="space-y-1">\s*<Label\s*className="flex items-center justify-between gap-2 text-sm"\s*htmlFor=\{`\$\{repair\.id\}-problem`\}\s*>\s*What was wrong\s*<span[^>]*>optional<\/span>\s*<\/Label>/,
     );
     // The picker's reads are step 2's only.
     expect(src.match(/enabled: !!session && before,/g)).toHaveLength(2);

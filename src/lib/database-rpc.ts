@@ -163,6 +163,12 @@ type RpcContracts = {
     Args: { p_job: string; p_cause?: string | null };
     Returns: string | null;
   };
+  // 20261204400000_ticket_last_work.sql (owner, Dec 4, 2026: "go on 1"; ticket-in-progress.ts).
+  // Each asked ticket's latest field work, one row per ticket that has any.
+  ticket_last_work: {
+    Args: { p_ids: string[] };
+    Returns: { service_job_id: string; at: string; kind: string; hours: number | null }[];
+  };
 };
 type RpcDatabase = Omit<Database, "public"> & {
   public: Omit<Database["public"], "Functions"> & {

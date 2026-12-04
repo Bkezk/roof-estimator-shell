@@ -114,9 +114,10 @@ describe("stepSummary — the one line a folded step shows", () => {
       "line one line two",
     );
     expect(stepSummary("notes", { ...full, closingNotes: "   " })).toBe("No notes");
-    // Owner, Oct 9: "Skip — nothing to add" pressed with the notes blank.
+    // The notes are optional since Dec 4, 2026 (owner: "go on 4"): there is no Skip, so a blank
+    // box is "No notes" even with an old skip mark on the ticket — never "Skipped".
     expect(stepSummary("notes", { ...full, closingNotes: "   ", notesSkipped: true })).toBe(
-      "Skipped",
+      "No notes",
     );
     expect(stepSummary("notes", { ...full, notesSkipped: true })).toBe(full.closingNotes);
   });
@@ -288,11 +289,13 @@ describe("done steps minimize", () => {
 describe("plain labels on the work card", () => {
   it('"What was wrong" and "What you did to fix it", with examples; the columns stay', () => {
     expect(work).toMatch(
-      /<Label className="text-sm" htmlFor=\{`\$\{repair\.id\}-problem`\}>\s*What was wrong\s*<\/Label>/,
+      // Dec 4, 2026 (owner: "go on 2"): "What was wrong" says optional beside its label.
+      /<Label\s*className="flex items-center justify-between gap-2 text-sm"\s*htmlFor=\{`\$\{repair\.id\}-problem`\}\s*>\s*What was wrong\s*<span className="text-xs font-normal text-muted-foreground">optional<\/span>\s*<\/Label>/,
     );
     expect(work).toContain('placeholder="e.g. Drain clogged with debris, water pooling"');
     expect(work).toMatch(
-      /<Label className="text-sm" htmlFor=\{`\$\{repair\.id\}-resolution`\}>\s*What you did to fix it\s*<\/Label>/,
+      // ... and "What you did to fix it" is marked Required.
+      /<Label\s*className="flex items-center justify-between gap-2 text-sm"\s*htmlFor=\{`\$\{repair\.id\}-resolution`\}\s*>\s*What you did to fix it\s*<RequiredTag \/>\s*<\/Label>/,
     );
     expect(work).toContain('placeholder="e.g. Cleared the drain and resealed the strainer"');
     expect(work).toContain("value={vals.problem_text}");

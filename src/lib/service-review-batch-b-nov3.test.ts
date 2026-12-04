@@ -58,13 +58,17 @@ describe("18 + 24. the marks: on the ticket, and the step's Next", () => {
     expect(migration).toContain("add column if not exists notes_skipped_at timestamptz");
     expect(read("src/lib/job-cache.ts")).toMatch(/"nothing_used_at",\s*"notes_skipped_at",/);
   });
-  it("pressed, they move to the next step; Undo keeps it", () => {
+  it("Nothing used, pressed, moves to the next step; Undo keeps it. Step 6's Skip is gone (Dec 4, 2026: the notes are optional)", () => {
     expect(closeout).toMatch(/markNothingUsed\(true\);\s*goNext\("materials"\);/);
-    expect(closeout).toMatch(/markNotesSkipped\(true\);\s*goNext\("notes"\);/);
     expect(closeout).toContain("Nothing used on this ticket — next step");
-    expect(closeout).toContain("Skip — nothing to add, next step");
     expect(closeout).toContain("onClick={() => markNothingUsed(false)}");
-    expect(closeout).toContain("onClick={() => markNotesSkipped(false)}");
+    // The notes_skipped mark is now the inspection's "Nothing right now" answer, not a Skip.
+    expect(closeout).not.toMatch(/markNotesSkipped\(true\);\s*goNext\("notes"\);/);
+    expect(closeout).not.toContain("Skip — nothing to add, next step");
+    expect(closeout).not.toContain("onClick={() => markNotesSkipped(false)}");
+    expect(closeout).toContain(
+      "update({ notes_skipped: next.nothing, recommend_new_roof: next.roof });",
+    );
   });
 });
 

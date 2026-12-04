@@ -30,6 +30,7 @@ import { shortDay } from "@/lib/followup-rules";
 import { backFromHoldNotice, firstReminderAfterHold, isHeldAt } from "@/lib/followup-holds";
 import { chunkIds } from "@/lib/chunk-ids";
 import { databaseRpc } from "@/lib/database-rpc";
+import { LAST_WORK_CHUNK, workedRecently } from "@/lib/ticket-in-progress";
 import { SETUP_QR_PATH } from "@/lib/menu-places";
 import { takesNotice } from "@/lib/notice-types";
 import { notificationPath } from "@/lib/notification-link";
@@ -537,6 +538,12 @@ export interface DispatchResult {
    * (Nov 26, the audit's 23). They are not among `checked`, and never fill the pass.
    */
   waiting: number;
+  /**
+   * Due past-due ticket reminders left alone because somebody worked on the ticket in the last
+   * three working days (Dec 4, 2026, owner: "go on 1"; ticket-in-progress.ts). Never claimed, so
+   * they go out on the first pass after three working days with no work. Not among `checked`.
+   */
+  inProgress: number;
 }
 
 /**
@@ -608,8 +615,17 @@ async function dueFollowups(admin: Client, now: Date, out: DispatchResult): Prom
       admin,
       rows.filter((f) => f.kind === "opportunity").map((f) => f.item_id),
     );
+    // In progress (Dec 4, 2026, owner: "go on 1"): a ticket past its day that somebody worked on
+    // in the last three working days is not reminded. Unclaimed like a waiting opportunity, so
+    // its reminder goes out the first pass after three working days with no work.
+    const worked = await recentlyWorkedTickets(
+      admin,
+      rows.filter((f) => f.kind === "ticket" && officeDay(f.due_at) < officeDay(now)),
+      now,
+    );
     for (const f of rows) {
       if (f.kind === "opportunity" && waiting.has(f.item_id)) out.waiting++;
+      else if (f.kind === "ticket" && worked.has(f.item_id)) out.inProgress++;
       else if (due.length < DUE_PAGE) due.push(f);
     }
     if ((data ?? []).length < DUE_PAGE || due.length >= DUE_PAGE) return due;
@@ -621,6 +637,37 @@ async function dueFollowups(admin: Client, now: Date, out: DispatchResult): Prom
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * The tickets among these follow-ups worked on in the last three working days (the database's
+ * ticket_last_work; ticket-in-progress.ts workedRecently). Best effort: a read that fails, or a
+ * database without the function yet, is "no work known", and the reminders go out as before.
+ */
+async function recentlyWorkedTickets(
+  admin: Client,
+  rows: readonly FollowupRow[],
+  now: Date,
+): Promise<Set<string>> {
+  const ids = [...new Set(rows.map((f) => f.item_id))];
+  if (ids.length === 0) return new Set();
+  const today = officeDay(now);
+  const found = new Set<string>();
+  for (const chunk of chunkIds(ids, LAST_WORK_CHUNK)) {
+    try {
+      const { data, error } = await databaseRpc(admin)("ticket_last_work", { p_ids: chunk });
+      if (error) {
+        console.error(
+          `Reminder pass: the tickets' last work could not be read (${error.message}).`,
+        );
+        continue;
+      }
+      for (const w of data ?? []) if (workedRecently(w.at, today)) found.add(w.service_job_id);
+    } catch (e) {
+      console.error(`Reminder pass: the tickets' last work could not be read (${errText(e)}).`);
+    }
+  }
+  return found;
+}
 
 /** PostgREST's "function not in the schema cache" (a migration not applied yet). */
 const isMissingRpc = (e: { code?: string; message?: string }) =>
@@ -849,6 +896,7 @@ export async function dispatchDueReminders(sb: Client): Promise<DispatchResult> 
     failed: 0,
     skipped: 0,
     waiting: 0,
+    inProgress: 0,
   };
   // The due follow-ups that are not waiting on a step (dueFollowups; the waiting ones are
   // counted in out.waiting and never take a place among the 200).

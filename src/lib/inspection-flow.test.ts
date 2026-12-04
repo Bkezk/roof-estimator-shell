@@ -9,7 +9,8 @@
  *      ("Step 1 of 4"); leak, warranty, scope
  *      and other keep the seven (closeout-steps.ts).
  *   2. The rules: checklist done when every visible item is answered AND saved; findings done
- *      with a note, a switch or Nothing to add; materials never block (Nothing used pre-set);
+ *      with a note, a switch or Nothing to add (since Dec 4, 2026: with "What does the roof
+ *      need?" answered, roofNeedAnswered); materials never block (Nothing used pre-set);
  *      time required; signature optional; photos optional everywhere.
  *   3. The gap list (closeout-check.ts) and the server's refusal (service-field.functions.ts
  *      setFieldStatus "done"): "N checklist items unanswered"; no photo / signature gap.
@@ -230,7 +231,8 @@ const whole: StepState = {
   signedBy: "",
   checklist: [answered("ok"), answered("issue"), answered("na"), answered("ok")],
   checklistSaved: true,
-  recommendRepairs: false,
+  // "What does the roof need?" answered: Repairs (Dec 4, 2026; the findings step waits for it).
+  recommendRepairs: true,
   recommendNewRoof: false,
 };
 const statusList = (s: StepState, open?: StepId | null) =>
@@ -258,6 +260,7 @@ describe("2a. the checklist step: saved on the server (Oct 26: only a problem ne
       checklist: [answered(null), answered(null)],
       checklistSaved: false,
       closingNotes: "",
+      recommendRepairs: false,
       timeHours: 0,
     };
     expect(firstOpenStep(fresh)).toBe("checklist");
@@ -275,43 +278,46 @@ describe("2a. the checklist step: saved on the server (Oct 26: only a problem ne
   });
 });
 
-describe("2b. the findings step: a note, a switch on, or Nothing to add", () => {
-  const blank = { ...whole, closingNotes: "" };
-  it("done by any of the three; otherwise the Next line names them", () => {
+describe('2b. the findings step: one question, "What does the roof need?", answered (Dec 4, 2026; a note, a switch on, or Nothing to add before)', () => {
+  /** Nothing answered and nothing written. */
+  const blank = { ...whole, closingNotes: "", recommendRepairs: false };
+  it("done by any of the three answers; a note alone no longer does it; otherwise the Next line asks for the answer", () => {
     expect(stepDone("findings", whole)).toBe(true);
     expect(stepDone("findings", blank)).toBe(false);
-    expect(stepMissing("findings", blank)).toBe(
-      "Write what you found, pick a recommendation, or press Nothing to add",
-    );
+    expect(stepMissing("findings", blank)).toBe("Answer what the roof needs");
     expect(stepDone("findings", { ...blank, recommendRepairs: true })).toBe(true);
     expect(stepDone("findings", { ...blank, recommendNewRoof: true })).toBe(true);
+    // "Nothing right now, it's in good shape" is the old notes_skipped mark.
     expect(stepDone("findings", { ...blank, notesSkipped: true })).toBe(true);
+    // A note on its own is optional and is not an answer.
+    expect(stepDone("findings", { ...blank, closingNotes: whole.closingNotes })).toBe(false);
     expect(stepDone("findings", { ...blank, closingNotes: "   " })).toBe(false);
-    // Dec 4, 2026: a picture on the findings roll is a finding. Before, a picture hid "Nothing
-    // to add" while the step still waited for a note, and the technician was stuck.
-    expect(stepDone("findings", { ...blank, findingsPhotos: 1 })).toBe(true);
-    expect(stepDone("findings", { ...blank, findingsPhotos: 0 })).toBe(false);
     expect(firstOpenStep(blank)).toBe("findings");
   });
-  it("the summary: the note's first line, else what it recommends, else Nothing to add / No findings", () => {
-    expect(stepSummary("findings", whole)).toBe(whole.closingNotes);
-    const long = "Open seams along the north parapet wall near the drain. ".repeat(3);
-    const out = stepSummary("findings", { ...whole, closingNotes: long });
-    expect(out.endsWith("…")).toBe(true);
-    expect(out.length).toBeLessThanOrEqual(81);
-    expect(stepSummary("findings", { ...blank, recommendRepairs: true })).toBe(
-      "Recommends repairs",
-    );
+  it("the summary: what it recommends first, then in good shape, then an older note's first line, else No additional findings", () => {
+    expect(stepSummary("findings", whole)).toBe("Recommends repairs");
     expect(stepSummary("findings", { ...blank, recommendNewRoof: true })).toBe(
       "Recommends a new roof",
     );
     expect(
       stepSummary("findings", { ...blank, recommendRepairs: true, recommendNewRoof: true }),
     ).toBe("Recommends repairs and a new roof");
-    expect(stepSummary("findings", { ...blank, notesSkipped: true })).toBe("Nothing to add");
+    expect(stepSummary("findings", { ...blank, notesSkipped: true })).toBe(
+      "In good shape, nothing needed right now",
+    );
+    expect(stepSummary("findings", { ...blank, notesSkipped: true })).not.toBe("Nothing to add");
+    // A note with no answer (an older ticket) still shows, cut at ~80 characters.
+    const noted = { ...blank, closingNotes: whole.closingNotes };
+    expect(stepSummary("findings", noted)).toBe(whole.closingNotes);
+    const long = "Open seams along the north parapet wall near the drain. ".repeat(3);
+    const out = stepSummary("findings", { ...blank, closingNotes: long });
+    expect(out.endsWith("…")).toBe(true);
+    expect(out.length).toBeLessThanOrEqual(81);
     expect(stepSummary("findings", blank)).toBe("No additional findings");
-    // A note wins over the switches in the summary (the switches show on the card).
-    expect(stepSummary("findings", { ...whole, recommendRepairs: true })).toBe(whole.closingNotes);
+    // The answer wins over the note in the summary (the note shows on the card).
+    expect(stepSummary("findings", { ...noted, recommendRepairs: true })).toBe(
+      "Recommends repairs",
+    );
   });
 });
 
@@ -331,7 +337,7 @@ describe("2c. materials never block an inspection; time is required; the signatu
     expect(stepDone("time", whole)).toBe(true);
     const none = { ...whole, timeHours: 0 };
     expect(stepDone("time", none)).toBe(false);
-    expect(stepMissing("time", none)).toBe("Add the time (Add travel, or Add time)");
+    expect(stepMissing("time", none)).toBe("Add the time on site (Add time)");
     expect(firstOpenStep(none)).toBe("time");
     expect(stepDone("time", { ...none, onSiteAt: "2026-10-12T13:00:00Z" })).toBe(true);
   });
@@ -1072,7 +1078,10 @@ describe("6a. the close-out renders the inspection flow with the same mechanics"
     // (Nov 19: and for a plan inspection's cleaning questions after it.)
     expect(form).toMatch(/&&\s*!insp\.loading &&/);
     // Complete flushes the checklist first and clears its phone draft after.
-    expect(form).toMatch(/if \(inspection\) await insp\.saveNow\(\);\s*const row = await saveFn/);
+    // (Dec 4, 2026: then the Time step's travel estimate, when Next was never pressed on it.)
+    expect(form).toMatch(
+      /if \(inspection\) await insp\.saveNow\(\);[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*await travel\.saveIfPending\(\);\s*const row = await saveFn/,
+    );
     expect(form).toContain("clearInspectionDraft(job.id);");
     // The gap dialog judges the checklist on an inspection.
     expect(form).toMatch(
@@ -1083,25 +1092,29 @@ describe("6a. the close-out renders the inspection flow with the same mechanics"
     expect(inspectionBranch).toContain("notes={draft.closing_notes}");
     expect(inspectionBranch).toContain("onNotes={(v) => update({ closing_notes: v })}");
     expect(form).toMatch(/\{!inspection && \(\s*<StepCard \{\.\.\.card\("notes"\)\}/);
-    expect(cards).toContain('<Label htmlFor="co-findings">Additional findings</Label>');
+    // (Dec 4, 2026: the box is "Anything the checklist didn't cover", optional.)
+    expect(cards).toMatch(/<Label htmlFor="co-findings">\s*Anything the checklist didn't cover/);
     expect(cards.match(/<Textarea/g)).toHaveLength(1);
   });
-  it("two recommendations on the Findings card, side by side (Oct 28; were switch rows): Recommend repairs (the inspection JSON) and Recommend new roof (the ticket column)", () => {
-    expect(cards).toContain('data-section="recommendations"');
-    expect(cards).toContain('label="Recommend repairs"');
-    expect(cards).toContain('label="Recommend new roof"');
-    expect(cards.match(/<RecommendButton/g)).toHaveLength(2);
-    expect(cards).not.toContain("<Switch");
-    expect(inspectionBranch).toContain("recommendRepairs={insp.recommendRepairs}");
-    expect(inspectionBranch).toContain("onRecommendRepairs={insp.setRecommendRepairs}");
-    expect(inspectionBranch).toContain(
-      "onRecommendNewRoof={(v) => update({ recommend_new_roof: v })}",
+  it("one question on the Findings card (Dec 4, 2026; two recommendations side by side since Oct 28, switch rows before): Nothing right now (notes_skipped), Repairs (the inspection JSON), A new roof (the ticket column)", () => {
+    expect(cards).toContain('data-section="roof-need"');
+    expect(cards).not.toContain('data-section="recommendations"');
+    expect(cards).not.toContain("<RecommendButton");
+    expect(cards).toContain("{ROOF_NEEDS.map((k) => (");
+    expect(cards).toContain(
+      'const ROOF_NEEDS: readonly RoofNeed[] = ["nothing", "repairs", "roof"];',
     );
-    // "Nothing to add" is the same mark as step 6's Skip — since Oct 28 a small link in the
-    // step's footer, beside the missing line under Next (findings-step-compact.test.ts).
-    expect(inspectionBranch).toContain("skipped={notesSkipped}");
-    expect(inspectionBranch).toContain("onSkip={markNotesSkipped}");
-    expect(cards.match(/Nothing to add/g)!.length).toBeGreaterThanOrEqual(2);
+    expect(cards).not.toContain("<Switch");
+    expect(inspectionBranch).toMatch(
+      /need=\{\{\s*nothing: notesSkipped,\s*repairs: insp\.recommendRepairs,\s*roof: draft\.recommend_new_roof,\s*\}\}/,
+    );
+    expect(inspectionBranch).toMatch(
+      /if \(next\.repairs !== insp\.recommendRepairs\)\s*insp\.setRecommendRepairs\(next\.repairs\);\s*update\(\{ notes_skipped: next\.nothing, recommend_new_roof: next\.roof \}\);/,
+    );
+    // "Nothing to add" (the old mark, its button and its Undo) is gone: the answer is the mark.
+    expect(inspectionBranch).not.toContain("skipped={notesSkipped}");
+    expect(inspectionBranch).not.toContain("onSkip={markNotesSkipped}");
+    expect(cards).not.toContain("export function NothingToAdd");
   });
   it("the signature card says Optional for an inspection; the materials card and the crew card are not on an inspection (Oct 28)", () => {
     expect(form).toContain('data-line="signature-optional"');

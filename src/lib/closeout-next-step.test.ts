@@ -110,9 +110,13 @@ describe("shownOpenStep(open, onStep) — the step the tech is on, never moved b
   });
   it("a finished step the tech has not left stays current — nothing 'auto swaps' (the owner's ask)", () => {
     const timeSaved = { ...atNotes, timeHours: 1.25 };
-    expect(firstOpenStep(timeSaved)).toBe("notes");
-    expect(shownOpenStep("notes", "time")).toBe("time");
-    expect(stepStatus("notes", timeSaved, "time")).toBe("locked");
+    // The notes are optional since Dec 4, 2026 (always done), so the data's first open step is
+    // the Signature — and the tech on Time still stays on Time until Next is pressed.
+    expect(firstOpenStep(timeSaved)).toBe("signature");
+    expect(shownOpenStep("signature", "time")).toBe("time");
+    // (A step whose rule holds is never locked: the optional notes read done.)
+    expect(stepStatus("notes", timeSaved, "time")).toBe("done");
+    expect(stepStatus("signature", timeSaved, "time")).toBe("locked");
   });
   it("no onStep yet (the reads not settled): the real open step", () => {
     expect(shownOpenStep("notes", null)).toBe("notes");
@@ -217,14 +221,17 @@ describe("stepMissing — what the disabled Next step says, per step", () => {
       }),
     ).toBe("Say what you did on 1 repair");
   });
-  it("4 Materials, 5 Time (naming both buttons: the prefilled Travel counts only once Add travel is pressed), 6 Notes, 7 Signature", () => {
+  it("4 Materials, 5 Time (the time on site: the travel estimate saves itself on Next), 6 Notes (optional: never missing), 7 Signature", () => {
     expect(stepMissing("materials", { ...atNotes, materialsTouched: false })).toBe(
       "Log a material or mark Nothing used",
     );
     expect(stepMissing("time", { ...atNotes, timeHours: 0 })).toBe(
-      "Add the time (Add travel, or Add time)",
+      "Add the time on site (Add time)",
     );
-    expect(stepMissing("notes", atNotes)).toBe("Type a note or press Skip");
+    // Dec 4, 2026 (owner: "go on 3"): the waiting travel estimate is enough for Next.
+    expect(stepMissing("time", { ...atNotes, timeHours: 0, travelReady: true })).toBeNull();
+    // Dec 4, 2026 (owner: "go on 4"): the notes are optional, so nothing is ever missing there.
+    expect(stepMissing("notes", atNotes)).toBeNull();
     expect(stepMissing("signature", { ...atNotes, closingNotes: "Done." })).toBe(
       "Get the customer's signature",
     );
@@ -283,7 +290,11 @@ describe("the screen: onStep, the Next step button, nothing advances on its own"
     // (Nov 23: and, first, for the checklist rows of a plan's inspection that still need an
     // answer; inspection-answers-nov23.test.ts.)
     expect(form).toMatch(
-      /missing: planRowsStepMissing\(\s*id,\s*cleaningStepMissing\(id, stepMissing\(id, stepState\), checklistSaved, cleaning, finished\),\s*planRowsOpen,\s*\),\s*onNext: \(\) => goNext\(id\),/,
+      /missing: planRowsStepMissing\(\s*id,\s*cleaningStepMissing\(id, stepMissing\(id, stepState\), checklistSaved, cleaning, finished\),\s*planRowsOpen,\s*\),\s*onMissing: /,
+    );
+    // Dec 4, 2026: Next on Time saves the travel estimate first; every other step goes straight on.
+    expect(form).toMatch(
+      /onNext: \(\) => \{[\s\S]*?if \(id !== "time" \|\| travel\.estimate === null\) return goNext\(id\);\s*travel\.saveIfPending\(\)\.then\(\s*\(\) => goNext\(id\),/,
     );
     expect(form).toContain("onClick={stepToFinish ? () => goTo(stepToFinish) : pressComplete}");
     // Complete still only from step 7, from the REAL open step.
@@ -302,8 +313,9 @@ describe("the screen: onStep, the Next step button, nothing advances on its own"
       /<div className="flex gap-2" data-line="step-buttons">\s*\{beside\}\s*<Button\s+type="button"\s+className="h-12 min-w-0 flex-1 text-base font-semibold"\s+disabled=\{missing !== null\}[\s\S]*?onClick=\{onNext\}\s*>\s*<span className="truncate">\{nextLabel\}<\/span>\{" "\}\s*<ArrowRight/,
     );
     expect(card).toMatch(
-      // Oct 28: the line shares a footer row with the Findings step's "Nothing to add" link.
-      /\{missing !== null && \(\s*<p id=\{`\$\{stepAnchor\(id\)\}-missing`\} className="text-muted-foreground">\s*\{missing\}/,
+      // Dec 4, 2026: with `onMissing` the line is a button that goes to what is missing; without
+      // it, the plain line as before.
+      /\{missing !== null &&\s*\(onMissing \? \([\s\S]*?Still needed: \{missing\}\. Tap here to go to it\.\s*<\/button>\s*\) : \(\s*<p id=\{`\$\{stepAnchor\(id\)\}-missing`\} className="text-muted-foreground">\s*\{missing\}/,
     );
     expect(card).toContain(
       "aria-describedby={missing !== null ? `${stepAnchor(id)}-missing` : undefined}",
@@ -316,17 +328,19 @@ describe("the screen: onStep, the Next step button, nothing advances on its own"
     // Signature: nextStepLabel is null, so the condition above renders nothing for it.
     expect(nextStepLabel("signature")).toBeNull();
   });
-  it("Nothing used and Skip — nothing to add are the draft's marks and, pressed, ARE the step's Next (owner, Nov 3, review item 18)", () => {
+  it("Nothing used is the draft's mark and, pressed, IS the step's Next (owner, Nov 3, review item 18); step 6's Skip is gone (Dec 4, 2026)", () => {
     // Oct 9 – Nov 3 the marks only enabled the Next step button; the owner then chose to let
     // them move on (they are the tech saying "this step is finished"). Undo keeps the step.
     expect(form).toContain(
       "const markNothingUsed = (on: boolean) => update({ nothing_used: on });",
     );
-    expect(form).toContain(
-      "const markNotesSkipped = (on: boolean) => update({ notes_skipped: on });",
-    );
+    // The notes' own Skip and its setter are gone (Dec 4, 2026); the mark is the inspection's
+    // "Nothing right now" answer, written through onNeed.
+    expect(form).not.toContain("const markNotesSkipped");
     expect(form).toMatch(/markNothingUsed\(true\);\s*goNext\("materials"\);/);
-    expect(form).toMatch(/markNotesSkipped\(true\);\s*goNext\("notes"\);/);
+    // The notes are optional since Dec 4, 2026 (owner: "go on 4"): no Skip that moves on.
+    expect(form).not.toMatch(/markNotesSkipped\(true\);\s*goNext\("notes"\);/);
+    expect(form).not.toContain("Skip — nothing to add, next step");
     expect(form).not.toContain("useState(() => readNothingUsed(job.id))");
   });
   it("looking at a done step does not move onStep (Edit on a folded step until Nov 19; a picked card since)", () => {

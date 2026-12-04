@@ -21,6 +21,11 @@
  * is now travelOrigin: the shop_* street (20261009160000_shop_address.sql) when set, else the
  * main address when it is a street, else null; the main address stays the PO box the invoice
  * prints.
+ *
+ * Dec 4, 2026 (owner: "go on 3"): technicians did not see that the prefilled form needed "Add
+ * travel" pressed. The estimate is now a line that saves itself when Next is pressed on the Time
+ * step (field-shared.tsx useTravelSuggestion, handed to TimeEntries as `travel`), with "Change
+ * hours" (the old prefilled form) and "No travel"; it is not offered when the clock was used.
  */
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -623,32 +628,59 @@ describe("estimateTravel (the server)", () => {
 
 // ── The Time section on the close-out ─────────────────────────────────────────────────────────
 
-describe("the Time section prefills a Travel line from the estimate (close-out only)", () => {
+describe("the Time section offers a Travel line from the estimate (close-out only; saves itself on Next since Dec 4, 2026)", () => {
   const shared = readFileSync("src/components/service/field-shared.tsx", "utf8");
   const list = shared.slice(
     shared.indexOf("export function TimeEntries("),
     shared.indexOf("function TimeFields("),
   );
+  // The close-out's hook lives in its own file (travel-suggestion.ts; field-shared.tsx only
+  // takes its type).
+  const hook = readFileSync("src/components/service/travel-suggestion.ts", "utf8");
   const newRow = shared.slice(shared.indexOf("function NewTimeRow("));
   const closeout = readFileSync("src/components/service/closeout.tsx", "utf8");
   const office = readFileSync("src/components/service/ticket-field-sections.tsx", "utf8");
 
-  it("reads estimateTravel under ['service-travel-estimate', jobId], fresh for an hour, only while offered, editable and no Travel line exists", () => {
+  it("reads estimateTravel under ['service-travel-estimate', jobId], fresh for an hour, only while offered (editable, no Travel line, no clock, not put away: travelOffered)", () => {
     expect(readFileSync("src/components/service/field-utils.ts", "utf8")).toContain(
       'travelEstimate: (id: string) => ["service-travel-estimate", id] as const,',
     );
-    expect(list).toContain('const hasTravel = (q.data ?? []).some((r) => r.kind === "travel");');
-    expect(list).toMatch(
-      /queryKey: fieldKeys\.travelEstimate\(jobId\),\s*queryFn: \(\) => travelFn\(\{ data: \{ id: jobId \} \}\),\s*enabled: !!session && !!suggestTravel && editable && q\.isSuccess && !hasTravel,\s*staleTime: 60 \* 60_000,/,
+    // Dec 4, 2026 (owner: "go on 3"): the read moved from TimeEntries into the close-out's hook.
+    expect(hook).toMatch(
+      /const offered =\s*q\.isSuccess &&\s*travelOffered\(\{ editable: o\.editable, clockUsed: o\.clockUsed, rows: q\.data, dismissed \}\);/,
     );
-    expect(shared).toContain("suggestTravel?: boolean | undefined;");
+    expect(hook).toMatch(
+      /queryKey: fieldKeys\.travelEstimate\(jobId\),\s*queryFn: \(\) => travelFn\(\{ data: \{ id: jobId \} \}\),\s*enabled: !!session && offered,\s*staleTime: 60 \* 60_000,/,
+    );
+    expect(list).not.toContain("travelFn");
+    expect(shared).not.toContain("export function useTravelSuggestion(");
+    expect(shared).toContain(
+      'import type { TravelSuggestion } from "@/components/service/travel-suggestion";',
+    );
+    expect(shared).toContain("travel?: TravelSuggestion | undefined;");
+    expect(shared).not.toContain("suggestTravel");
   });
-  it("with an estimate and no Travel line the Add form opens prefilled: kind Travel, the round-trip hours, the note under it, one 'Add travel' tap; Cancel puts the plain button back", () => {
-    expect(list).toMatch(
-      /\{suggested && !adding \? \(\s*<NewTimeRow\s*key="travel-estimate"\s*jobId=\{jobId\}\s*defaultHelpers=\{defaultHelpers\}\s*initial=\{\{ kind: "travel", hours: suggested\.hours \}\}\s*note=\{suggested\.note\}\s*hint=\{`\$\{suggested\.note\} — round trip`\}\s*submitLabel="Add travel"\s*onClose=\{\(\) => setTravelDismissed\(true\)\}\s*\/>\s*\) : adding \? \(/,
-    );
+  it("with an estimate the line says the round trip and that it saves itself on Next; Change hours opens the Add form prefilled (kind Travel, the hours, the note, one 'Add travel' tap); No travel puts it away", () => {
     expect(list).toContain(
-      "suggestTravel && editable && !hasTravel && !travelDismissed ? (travel.data ?? null) : null;",
+      "const suggested: TravelEstimate | null = editable ? (travel?.estimate ?? null) : null;",
+    );
+    expect(list).toMatch(
+      /\{suggested &&\s*\(changingTravel \? \(\s*<NewTimeRow\s*key="travel-estimate"\s*jobId=\{jobId\}\s*defaultHelpers=\{defaultHelpers\}\s*initial=\{\{ kind: "travel", hours: suggested\.hours \}\}\s*note=\{suggested\.note\}\s*hint=\{`\$\{suggested\.note\} — round trip`\}\s*submitLabel="Add travel"\s*onClose=\{\(\) => setChangingTravel\(false\)\}\s*\/>\s*\) : \(\s*<div[^>]*data-line="travel-estimate"/,
+    );
+    expect(list).toContain("<span>Travel, estimated round trip</span>");
+    expect(list).toMatch(
+      /Saved by itself when you press Next\. Change the hours first if\s+they are wrong\./,
+    );
+    expect(list).toMatch(/onClick=\{\(\) => setChangingTravel\(true\)\}\s*>\s*Change hours/);
+    expect(list).toMatch(/onClick=\{\(\) => travel\?\.dismiss\(\)\}\s*>\s*No travel/);
+    // The hook writes the estimate as a Travel line (the hours to the quarter, the ticket's
+    // helpers, today, the note).
+    expect(hook).toMatch(
+      /service_job_id: jobId,\s*kind: "travel",\s*hours: Math\.round\(e\.hours \* 4\) \/ 4,\s*helper_count: o\.defaultHelpers,\s*on_date: localYmd\(\),/,
+    );
+    expect(hook).toContain("note: e.note,");
+    expect(hook).toMatch(
+      /saveIfPending: async \(\) => \{\s*if \(!estimate \|\| changing\) return;\s*await save\.mutateAsync\(estimate\);/,
     );
     // The form: the prefill, today's date, the hint line, the label, the note saved on the entry
     // (service_time_entries.note), the hours still editable (TimeFields as for any new line).
@@ -671,17 +703,21 @@ describe("the Time section prefills a Travel line from the estimate (close-out o
     expect(list).toMatch(/<Plus className="mr-1 h-4 w-4" \/> Add time/);
     // The plain form is still blank labor (no prefill props).
     expect(list).toMatch(
-      /\) : adding \? \(\s*<NewTimeRow\s*jobId=\{jobId\}\s*defaultHelpers=\{defaultHelpers\}\s*onClose=\{\(\) => setAdding\(false\)\}\s*\/>/,
+      /\{adding \? \(\s*<NewTimeRow\s*jobId=\{jobId\}\s*defaultHelpers=\{defaultHelpers\}\s*onClose=\{\(\) => setAdding\(false\)\}\s*\/>/,
     );
   });
   it("offered on the close-out's step 5, not on the office ticket page", () => {
     expect(closeout).toMatch(
-      /<TimeEntries\s*jobId=\{job\.id\}\s*editable\s*defaultHelpers=\{job\.helper_count\}\s*suggestTravel\s*\/>/,
+      /<TimeEntries\s*jobId=\{job\.id\}\s*editable\s*defaultHelpers=\{job\.helper_count\}\s*travel=\{travel\}\s*\/>/,
+    );
+    expect(closeout).toMatch(
+      /const travel = useTravelSuggestion\(job\.id, \{\s*editable: !finished,\s*clockUsed,\s*defaultHelpers: job\.helper_count,\s*\}\);/,
     );
     expect(office).toMatch(
       /<TimeEntries\s*jobId=\{job\.id\}\s*editable=\{officeOrAdmin\}\s*defaultHelpers=\{job\.helper_count\}\s*compact\s*\/>/,
     );
     expect(office).not.toContain("suggestTravel");
+    expect(office).not.toContain("useTravelSuggestion");
   });
   it("the server function takes the office from company_settings (the shop's street, else the invoice header's address: travelOrigin), the destination in order, then the router before the arithmetic", () => {
     const fns = readFileSync("src/lib/service-field.functions.ts", "utf8");

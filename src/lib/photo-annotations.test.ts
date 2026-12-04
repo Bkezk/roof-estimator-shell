@@ -540,10 +540,11 @@ describe("the editor, lightbox, thumbnail and export", () => {
     const closeout = read("src/components/service/closeout.tsx");
     // Owner, Oct 9 (steps): mounted twice — step 2 (Before) and step 3 (The work).
     expect(closeout).toMatch(
-      /<RepairsSection\s+jobId=\{job\.id\}\s+ticketNumber=\{job\.number\}\s+phase="before"\s+camera=\{camera\}\s*\/>/,
+      // (Dec 4, 2026: both take the repair the tappable "Still needed" line points at.)
+      /<RepairsSection\s+jobId=\{job\.id\}\s+ticketNumber=\{job\.number\}\s+phase="before"\s+camera=\{camera\}\s+focus=\{repairFocus\}\s*\/>/,
     );
     expect(closeout).toMatch(
-      /<RepairsSection\s+jobId=\{job\.id\}\s+ticketNumber=\{job\.number\}\s+phase="work"\s+camera=\{camera\}\s*\/>/,
+      /<RepairsSection\s+jobId=\{job\.id\}\s+ticketNumber=\{job\.number\}\s+phase="work"\s+camera=\{camera\}\s+focus=\{repairFocus\}\s*\/>/,
     );
     expect(closeout).toMatch(/canAnnotate\s+ticketNumber=\{ticketNumber\}/);
     const sections = read("src/components/service/ticket-field-sections.tsx");

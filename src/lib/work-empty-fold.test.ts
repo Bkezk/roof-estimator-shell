@@ -142,7 +142,7 @@ describe("2. BUCKET_HELP: one or two plain sentences per column", () => {
         "Tickets, tasks and opportunities with nobody on them yet. Claim one if you are ticked Technician, or put someone on it with Assign to; they turn red after the number of days set on Admin › Settings › Reminders.",
       // Oct 20 (audit 4): every kind bucketOf puts there; today's items sit in This week.
       overdue:
-        "Tickets, tasks, follow-ups, opportunities and draft bids past their day. The assignee is reminded on the Reminders schedule.",
+        "Tickets, tasks, follow-ups, opportunities and draft bids past their day; a ticket worked on in the last 3 working days is In progress, in amber at the bottom. The assignee is reminded on the Reminders schedule, except while In progress.",
       today: "Due today.",
       week: "Due today or later this week: tickets, tasks, follow-ups, opportunities and draft bids.",
       // Oct 12: draft bids by due date join the groups (bid-due-date.test.ts).

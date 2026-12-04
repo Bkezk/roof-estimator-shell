@@ -30,9 +30,10 @@
  * out (the server writes the labor entry from the clock, setFieldStatus "done"). Time not on the
  * clock is typed in the Time section (Complete points out a ticket with none); with no Travel
  * line yet the section opens prefilled with the office → site estimate (field-shared.tsx
- * TimeEntries, suggestTravel; owner, Oct 9). Step 6 can be skipped ("Skip — nothing to add", a
- * phone mark like "Nothing used"; owner, Oct 9: the notes are "kind of redundant") and is not a
- * Complete gap.
+ * TimeEntries, useTravelSuggestion; owner, Oct 9), and since Dec 4, 2026 that estimate saves
+ * itself when Next is pressed ("Change hours" and "No travel" beside it); with the clock used the
+ * step says it is done and offers no estimate. Step 6's notes are optional (Dec 4, 2026; before,
+ * a "Skip — nothing to add" button) and are not a Complete gap.
  *
  * Owner, Oct 9 (from the phone): "ill have everything i need in there and it wont go to the next
  * step … instead of auto swapping to the next step it should have a go to next step button at
@@ -40,8 +41,8 @@
  * (`onStep`, set once the reads settle, never remembered) and the current card ends in a
  * "Next step: <title>" button — enabled once the step's rule holds, until then disabled over one
  * line saying what is still needed (closeout-steps.ts stepMissing). Pressing it moves `onStep`
- * on and scrolls the next card into view; the step left folds to its summary. "Nothing used" and
- * "Skip — nothing to add" only mark their step done; Next is the one way forward. The sticky
+ * on and scrolls the next card into view; the step left folds to its summary. "Nothing used"
+ * only marks its step done; Next is the one way forward. The sticky
  * bar's "Finish step N" names the REAL first open step and takes the tech there the same way.
  *
  * Owner, Oct 12: an INSPECTION ticket (service_type "inspection") closes out through its own four
@@ -139,6 +140,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { SignaturePad } from "@/components/service/signature-pad";
 import { PhotoThumb, SavedIndicator, TimeEntries } from "@/components/service/field-shared";
+import { useTravelSuggestion } from "@/components/service/travel-suggestion";
 import { ClampedText } from "@/components/service/clamped-text";
 import { HistoryLink } from "@/components/service/site-history";
 import { TicketSharedNotes } from "@/components/service/ticket-shared-notes";
@@ -153,8 +155,6 @@ import { MaterialsSection } from "@/components/service/materials-section";
 import { PurchaseOrdersSection } from "@/components/service/purchase-orders-section";
 import { TicketExtras } from "@/components/service/ticket-extras";
 import {
-  NothingToAddButton,
-  NothingToAddMark,
   InspectionChecklistStep,
   InspectionFindingsStep,
 } from "@/components/service/inspection-closeout";
@@ -184,7 +184,6 @@ import {
   type RepairPhase,
 } from "@/lib/closeout-repairs";
 import {
-  findingsBlank,
   countMaterialItems,
   finishStepLabel,
   firstOpenStep,
@@ -195,6 +194,8 @@ import {
   notesSkippedKey,
   shownOpenStep,
   stepHeadline,
+  firstRepairMissing,
+  stepDone,
   stepMissing,
   stepOf,
   stepStatus,
@@ -272,8 +273,8 @@ interface TextDraft {
   recommend_new_roof: boolean;
   signed_by: string;
   /**
-   * The marks (owner, Nov 3, review item 24): "Nothing used on this ticket" (step 4) and
-   * "Skip — nothing to add" (step 6) ride the same draft and save as the text, so they live on
+   * The marks (owner, Nov 3, review item 24): "Nothing used on this ticket" (step 4) and, on an
+   * inspection, "Nothing right now, it's in good shape" (Dec 4, 2026; once step 6's Skip) ride the same draft and save as the text, so they live on
    * the ticket (nothing_used_at / notes_skipped_at) — not on the phone, where switching devices
    * locked the steps again and the office could not tell skipped from forgotten.
    */
@@ -669,6 +670,7 @@ export function StepCard({
   aside,
   onBack,
   missing,
+  onMissing,
   onNext,
   footer,
   beside,
@@ -691,10 +693,15 @@ export function StepCard({
   onBack: () => void;
   /** What this step still needs (closeout-steps.ts stepMissing); null once its rule holds. */
   missing: string | null;
+  /**
+   * The missing line is a button that takes the tech to what is missing (Dec 4, 2026, owner: "go
+   * on 2"; the first repair still needing something). Absent: the line is plain text.
+   */
+  onMissing?: (() => void) | undefined;
   onNext: () => void;
-  /** A small thing beside the missing line under Next (the Findings step's "Nothing to add" mark). */
+  /** A small thing beside the missing line under Next (none use it since Dec 4, 2026). */
   footer?: React.ReactNode;
-  /** A button beside Next, as big as it (the Findings step's "Nothing to add"; owner, Oct 28). */
+  /** A button beside Next, as big as it (none use it since Dec 4, 2026). */
   beside?: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -775,11 +782,22 @@ export function StepCard({
               className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm"
               data-line="step-footer"
             >
-              {missing !== null && (
-                <p id={`${stepAnchor(id)}-missing`} className="text-muted-foreground">
-                  {missing}
-                </p>
-              )}
+              {missing !== null &&
+                (onMissing ? (
+                  <button
+                    type="button"
+                    id={`${stepAnchor(id)}-missing`}
+                    data-action="go-to-missing"
+                    className="min-h-11 w-full rounded-md border border-amber-500/50 bg-amber-50 px-3 py-2 text-left text-amber-950 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-100 dark:hover:bg-amber-950/60"
+                    onClick={onMissing}
+                  >
+                    Still needed: {missing}. Tap here to go to it.
+                  </button>
+                ) : (
+                  <p id={`${stepAnchor(id)}-missing`} className="text-muted-foreground">
+                    {missing}
+                  </p>
+                ))}
               {footer}
             </div>
           )}
@@ -931,6 +949,8 @@ function CloseoutForm({ job }: { job: ServiceJobWithTech }) {
       autosave.cancel();
       // An inspection's checklist waiting on its autosave goes first (the server checks it).
       if (inspection) await insp.saveNow();
+      // So does the Time step's travel estimate when Next was never pressed on it (Dec 4, 2026).
+      await travel.saveIfPending();
       const row = await saveFn({ data: input(latest.current) });
       // Already finished and stamped: nothing more to record. A ticket the office set Done /
       // Invoiced / Closed from the stage picker is still stamped here (owner, Oct 5: #6004).
@@ -1018,6 +1038,16 @@ function CloseoutForm({ job }: { job: ServiceJobWithTech }) {
     queryFn: () => timeFn({ data: { id: job.id } }),
     enabled: !!session,
     ...FIELD_READ,
+  });
+  // The clock used on this ticket (Dec 4, 2026, owner: "go on 3"): running here, the On site
+  // stamp, or a line the clock wrote. Then the Time step says it is done and offers no estimate.
+  const clockUsed =
+    !!clockHere || !!onSiteAt || (timeQ.data ?? []).some((r) => r.source === "clock");
+  // Otherwise the travel estimate saves itself on Next (field-shared.tsx useTravelSuggestion).
+  const travel = useTravelSuggestion(job.id, {
+    editable: !finished,
+    clockUsed,
+    defaultHelpers: job.helper_count,
   });
   const [missing, setMissing] = useState<string[]>([]);
   const [unread, setUnread] = useState(false);
@@ -1107,7 +1137,6 @@ function CloseoutForm({ job }: { job: ServiceJobWithTech }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [materialsLogged, nothingUsed]);
   const notesSkipped = draft.notes_skipped;
-  const markNotesSkipped = (on: boolean) => update({ notes_skipped: on });
   // The checklist itself: the server holds a record and the last save did not fail.
   const checklistSaved = insp.hasRecord && insp.state !== "error";
   const stepState: StepState = {
@@ -1119,6 +1148,8 @@ function CloseoutForm({ job }: { job: ServiceJobWithTech }) {
     materialsTouched: (materialsQ.data ?? []).length > 0 || nothingUsed,
     timeHours: (timeQ.data ?? []).reduce((sum, r) => sum + Number(r.hours), 0),
     onSiteAt,
+    travelReady: travel.estimate !== null && !travel.changing,
+    travelChanging: travel.estimate !== null && travel.changing,
     // The draft, not the saved row: a save that failed on the roof must not lock the signature.
     closingNotes: draft.closing_notes,
     notesSkipped,
@@ -1141,8 +1172,6 @@ function CloseoutForm({ job }: { job: ServiceJobWithTech }) {
     checklistSaved: checklistStepSaved(checklistSaved, cleaning, finished),
     recommendRepairs: insp.recommendRepairs,
     recommendNewRoof: draft.recommend_new_roof,
-    // A picture on the findings roll is a finding (Dec 4, 2026; closeout-steps.ts findingsGiven).
-    findingsPhotos: unattachedTicketPhotos(photosQ.data ?? []).length,
   };
   // Nov 23 (owner: "3 go"): on a Roof Care plan's inspection the Checklist step also waits for
   // every row's answer (inspection-answers.ts), so the bar stays on "Finish step 1" until then.
@@ -1196,6 +1225,9 @@ function CloseoutForm({ job }: { job: ServiceJobWithTech }) {
     flushSync(() => setPicked(pickStep(id, status, shownOpen, picked)));
     jumpTo(id);
   };
+  // The tappable missing line (Dec 4, 2026): which repair to open and go to, and a count so the
+  // same repair can be asked for twice.
+  const [repairFocus, setRepairFocus] = useState<RepairFocus | null>(null);
   const card = (id: StepId) => ({
     id,
     shown: id === shownCard,
@@ -1214,7 +1246,21 @@ function CloseoutForm({ job }: { job: ServiceJobWithTech }) {
       cleaningStepMissing(id, stepMissing(id, stepState), checklistSaved, cleaning, finished),
       planRowsOpen,
     ),
-    onNext: () => goNext(id),
+    onMissing: (() => {
+      const repairId = firstRepairMissing(id, stepState);
+      return repairId === null
+        ? undefined
+        : () => setRepairFocus((f) => ({ id: repairId, n: (f?.n ?? 0) + 1 }));
+    })(),
+    onNext: () => {
+      // The Time step's travel estimate is written first (Dec 4, 2026): the server's Complete
+      // checks the hours on the ticket.
+      if (id !== "time" || travel.estimate === null) return goNext(id);
+      travel.saveIfPending().then(
+        () => goNext(id),
+        (e: unknown) => loudError("Could not save the travel", e),
+      );
+    },
   });
   // The header asides: what each step holds, from the same reads the rules use.
   const repairRows = repairsQ.data ?? [];
@@ -1348,34 +1394,29 @@ function CloseoutForm({ job }: { job: ServiceJobWithTech }) {
                 />
               </StepCard>
 
-              {/* Step 2 · Additional findings (compact since Oct 28, owner: "a better more
-                  efficient layout" on the phone): the notes box with the camera beside its
-                  heading, the two recommendations side by side, Inspected / Grade on tight rows.
-                  "Nothing to add" is a button as big as Next, beside it, while the step is blank
-                  (owner: the checklist usually holds every issue, so skipping is common); pressed,
-                  the mark with Undo under the buttons. The Inspection report button lives in the
-                  header's Documents dialog (ticket-header-actions.tsx), not here. */}
-              <StepCard
-                {...card("findings")}
-                icon={ClipboardList}
-                beside={
-                  <NothingToAddButton
-                    skipped={notesSkipped}
-                    onSkip={markNotesSkipped}
-                    blank={findingsBlank(stepState, unattachedTicketPhotos(photoRows).length)}
-                  />
-                }
-                footer={<NothingToAddMark skipped={notesSkipped} onSkip={markNotesSkipped} />}
-              >
+              {/* Step 2 · Additional findings: one question first, "What does the roof need?"
+                  (Dec 4, 2026, owner: "go on 5"), its three answers as big buttons; one picked
+                  lets them go on. "Nothing to add" is gone: "Nothing right now, it's in good
+                  shape" is that answer. Then the optional note with the camera beside its
+                  heading, Inspected / Grade. The office still decides the outcome after Done.
+                  The Inspection report button lives in the header's Documents dialog
+                  (ticket-header-actions.tsx), not here. */}
+              <StepCard {...card("findings")} icon={ClipboardList}>
                 <InspectionFindingsStep
                   job={job}
                   draft={insp}
                   notes={draft.closing_notes}
                   onNotes={(v) => update({ closing_notes: v })}
-                  recommendRepairs={insp.recommendRepairs}
-                  onRecommendRepairs={insp.setRecommendRepairs}
-                  recommendNewRoof={draft.recommend_new_roof}
-                  onRecommendNewRoof={(v) => update({ recommend_new_roof: v })}
+                  need={{
+                    nothing: notesSkipped,
+                    repairs: insp.recommendRepairs,
+                    roof: draft.recommend_new_roof,
+                  }}
+                  onNeed={(next) => {
+                    if (next.repairs !== insp.recommendRepairs)
+                      insp.setRecommendRepairs(next.repairs);
+                    update({ notes_skipped: next.nothing, recommend_new_roof: next.roof });
+                  }}
                   photos={photoRows}
                   camera={inspCamera}
                 />
@@ -1396,6 +1437,7 @@ function CloseoutForm({ job }: { job: ServiceJobWithTech }) {
                   ticketNumber={job.number}
                   phase="before"
                   camera={camera}
+                  focus={repairFocus}
                 />
               </StepCard>
 
@@ -1417,6 +1459,7 @@ function CloseoutForm({ job }: { job: ServiceJobWithTech }) {
                   ticketNumber={job.number}
                   phase="work"
                   camera={camera}
+                  focus={repairFocus}
                 />
               </StepCard>
             </>
@@ -1490,25 +1533,43 @@ function CloseoutForm({ job }: { job: ServiceJobWithTech }) {
                     : `Labor from On site (${clock(onSiteAt)}) until now is added when you press Complete.`}
                 </p>
               )}
+              {clockUsed && !finished && stepDone("time", stepState) && (
+                <p
+                  className="flex items-start gap-2 rounded-md border border-emerald-600/40 bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100"
+                  data-line="time-by-clock"
+                >
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                  {onSiteAt
+                    ? "Done: your clock is logging this. Nothing to press."
+                    : "Done: your clock logged this. Nothing to press."}
+                </p>
+              )}
               <TimeEntries
                 jobId={job.id}
                 editable
                 defaultHelpers={job.helper_count}
-                suggestTravel
+                travel={travel}
               />
+              {!clockUsed && !finished && !(timeQ.data ?? []).some((r) => r.kind === "labor") && (
+                <p className="text-sm text-muted-foreground" data-line="labor-hint">
+                  Labor: press Add time for the hours on site.
+                </p>
+              )}
             </Section>
           </StepCard>
 
-          {/* Step 6 · Notes — skippable (owner, Oct 9: "kind of redundant" after each repair's
-              What was wrong / What you did). The button shows only while the notes are blank;
-              pressed, a ticked line with Undo. Checked in / out with and the roof switch stay
-              optional. Not on an inspection (owner, Oct 12): its one notes box is step 3's
+          {/* Step 6 · Notes — optional (Dec 4, 2026, owner: "go on 4"; before, a "Skip —
+              nothing to add, next step" button): Next works with the box empty. Checked in /
+              out with and the roof switch stay optional. Not on an inspection (owner, Oct 12): its one notes box is step 3's
               Findings, and the roof switch sits there too. */}
           {!inspection && (
             <StepCard {...card("notes")} icon={ClipboardList}>
               <Section title="Notes">
                 <div className="space-y-1">
-                  <Label htmlFor="co-notes">Closing notes</Label>
+                  <Label htmlFor="co-notes">
+                    Closing notes{" "}
+                    <span className="text-xs font-normal text-muted-foreground">optional</span>
+                  </Label>
                   <Textarea
                     id="co-notes"
                     rows={5}
@@ -1518,35 +1579,6 @@ function CloseoutForm({ job }: { job: ServiceJobWithTech }) {
                     onChange={(e) => update({ closing_notes: e.target.value })}
                   />
                 </div>
-                {!draft.closing_notes.trim() &&
-                  (notesSkipped ? (
-                    <div className="flex min-h-11 items-center justify-between gap-2 rounded-xl border px-4 py-1 text-sm">
-                      <span className="flex items-center gap-2">
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                        Skipped — nothing to add
-                      </span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        className="h-[44px]"
-                        onClick={() => markNotesSkipped(false)}
-                      >
-                        Undo
-                      </Button>
-                    </div>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="h-[44px] w-full text-base"
-                      onClick={() => {
-                        markNotesSkipped(true);
-                        goNext("notes");
-                      }}
-                    >
-                      Skip — nothing to add, next step
-                    </Button>
-                  ))}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1">
                     <Label htmlFor="co-in">Checked in with</Label>
@@ -1784,16 +1816,28 @@ const ROLE_WORD: Record<PhotoRole, string> = { before: "Before", after: "After" 
  * same cached
  * rows and share the one camera (useRepairCamera, held by the form).
  */
+/** A repair to open and go to (the tappable missing line); `n` grows with every tap. */
+interface RepairFocus {
+  id: string;
+  n: number;
+}
+
+/** Where a repair's open card sits on the page, per step (both steps' cards can be in the page). */
+const repairCardId = (phase: RepairPhase, repairId: string) => `repair-${phase}-${repairId}`;
+
 function RepairsSection({
   jobId,
   ticketNumber,
   phase,
   camera,
+  focus,
 }: {
   jobId: string;
   ticketNumber: number;
   phase: RepairPhase;
   camera: RepairCamera;
+  /** Open this repair and scroll to it (Dec 4, 2026); the step not on screen ignores it. */
+  focus?: RepairFocus | null | undefined;
 }) {
   const { session } = useAuth();
   const qc = useQueryClient();
@@ -1863,6 +1907,26 @@ function RepairsSection({
   // folded row (RepairRow); one is open at a time — the one just added, or the only one — and
   // nothing is remembered across reloads.
   const [expanded, setExpanded] = useState<string | null>(null);
+  // The tappable missing line under Next: open that repair, then go to it — to the "What you did"
+  // box when that is what it lacks, else to the card (its photo buttons say Required).
+  const [goTo, setGoTo] = useState<RepairFocus | null>(null);
+  useEffect(() => {
+    if (!focus) return;
+    setExpanded(focus.id);
+    setGoTo(focus);
+    // Only a new tap moves the screen; the repairs re-reading must not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus?.n]);
+  useEffect(() => {
+    if (!goTo) return;
+    // After the render that opened the card.
+    const card = document.getElementById(repairCardId(phase, goTo.id));
+    if (!card || card.closest("[hidden]")) return;
+    card.scrollIntoView({ behavior: "smooth", block: "start" });
+    card
+      .querySelector<HTMLTextAreaElement>("textarea[data-required='missing']")
+      ?.focus({ preventScroll: true });
+  }, [goTo, phase]);
 
   const add = useMutation({
     mutationFn: (t: RepairTemplateRow | { name: string }) =>
@@ -2255,16 +2319,33 @@ const pendingFor = (camera: PhotoControls, roles: readonly PhotoRole[]) =>
  * strip). Under them, that role's pictures waiting for signal and the failed ones with "Retry
  * upload" / "Discard". `compact`: the folded row's size; else the card's wide buttons.
  */
+/** The small "Required" tag beside a box or a photo button the step waits for (Dec 4, 2026). */
+function RequiredTag() {
+  return (
+    <span
+      className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-900/50 dark:text-amber-100"
+      data-tag="required"
+    >
+      Required
+    </span>
+  );
+}
+/** The outline on a box or a photo button the step still waits for. */
+const REQUIRED_OUTLINE = "border-2 border-amber-500 dark:border-amber-400";
+
 function PhotoButtons({
   photos,
   camera,
   roles,
   compact,
+  needed = [],
 }: {
   photos: JobPhotoRow[];
   camera: PhotoControls;
   roles: readonly PhotoRole[];
   compact?: boolean | undefined;
+  /** The photos the step still waits for: outlined, with "Required" (Dec 4, 2026). */
+  needed?: readonly PhotoRole[] | undefined;
 }) {
   const { onPhoto, onPick, onRetry, onDiscard } = camera;
   const count = (role: PhotoRole) => photos.filter((p) => p.role === role).length;
@@ -2282,12 +2363,20 @@ function PhotoButtons({
             key={role}
             type="button"
             variant="outline"
-            className={compact ? "h-[44px] px-3 text-sm" : "h-[44px] text-base"}
+            className={`${compact ? "h-[44px] px-3 text-sm" : "h-[44px] text-base"} ${
+              needed.includes(role) ? REQUIRED_OUTLINE : ""
+            }`}
+            data-required={needed.includes(role) ? "missing" : undefined}
             onClick={() => onPhoto(role)}
           >
             <Camera className={compact ? "mr-1 h-4 w-4" : "mr-2 h-5 w-5"} />
             {ROLE_WORD[role]}
             {count(role) ? ` (${count(role)})` : ""}
+            {needed.includes(role) && (
+              <span className="ml-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                · Required
+              </span>
+            )}
           </Button>
         ))}
         <UploadBadge n={uploading} />
@@ -2480,6 +2569,14 @@ function RepairCard({
   const free = !repair.repair_template_id;
   const before = phase === "before";
   const roles = PHASE_PHOTO_ROLES[phase];
+  // What this step still needs on this repair (Dec 4, 2026, owner: "go on 2": "the what was
+  // wrong and what i did to fix it boxes arent clear you need to enter something there"): the
+  // "What you did" box on The work, the step's photo (Before, or After) — each marked Required
+  // and outlined while it is missing. "What was wrong" was never required and says optional.
+  const resolutionMissing = phase === "work" && !vals.resolution_text.trim();
+  const neededRoles: PhotoRole[] = roles.filter(
+    (role) => (role === "before" || role === "after") && !photos.some((p) => p.role === role),
+  );
   const shown = photos.filter((p) => (roles as readonly string[]).includes(p.role));
   const pending = pendingFor(camera, roles);
   const selection = pruneSelect(
@@ -2491,7 +2588,10 @@ function RepairCard({
     .filter((p): p is JobPhotoRow => !!p);
 
   return (
-    <article className="space-y-3 rounded-lg border bg-muted/20 p-3">
+    <article
+      id={repairCardId(phase, repair.id)}
+      className="scroll-mt-3 space-y-3 rounded-lg border bg-muted/20 p-3"
+    >
       <div className="flex items-start gap-1">
         <div className="min-w-0 flex-1">
           {free && before ? (
@@ -2582,8 +2682,12 @@ function RepairCard({
       {!before && (
         <>
           <div className="space-y-1">
-            <Label className="text-sm" htmlFor={`${repair.id}-problem`}>
+            <Label
+              className="flex items-center justify-between gap-2 text-sm"
+              htmlFor={`${repair.id}-problem`}
+            >
               What was wrong
+              <span className="text-xs font-normal text-muted-foreground">optional</span>
             </Label>
             <Textarea
               id={`${repair.id}-problem`}
@@ -2596,18 +2700,33 @@ function RepairCard({
             />
           </div>
           <div className="space-y-1">
-            <Label className="text-sm" htmlFor={`${repair.id}-resolution`}>
+            <Label
+              className="flex items-center justify-between gap-2 text-sm"
+              htmlFor={`${repair.id}-resolution`}
+            >
               What you did to fix it
+              <RequiredTag />
             </Label>
             <Textarea
               id={`${repair.id}-resolution`}
               rows={2}
-              className="text-base"
+              data-required={resolutionMissing ? "missing" : "given"}
+              aria-required
+              aria-describedby={resolutionMissing ? `${repair.id}-resolution-needed` : undefined}
+              className={`text-base ${resolutionMissing ? REQUIRED_OUTLINE : ""}`}
               placeholder="e.g. Cleared the drain and resealed the strainer"
               value={vals.resolution_text}
               onChange={(e) => type({ resolution_text: e.target.value })}
               onBlur={() => void typed.flush()}
             />
+            {resolutionMissing && (
+              <p
+                id={`${repair.id}-resolution-needed`}
+                className="text-xs text-amber-800 dark:text-amber-300"
+              >
+                Needed before the next step.
+              </p>
+            )}
           </div>
         </>
       )}
@@ -2645,7 +2764,7 @@ function RepairCard({
         />
       )}
 
-      <PhotoButtons photos={photos} camera={camera} roles={roles} />
+      <PhotoButtons photos={photos} camera={camera} roles={roles} needed={neededRoles} />
     </article>
   );
 }

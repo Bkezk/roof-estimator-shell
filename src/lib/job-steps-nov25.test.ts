@@ -732,7 +732,8 @@ describe("every screen and the reminder run ask the one rule", () => {
   it("the reminder run leaves it unclaimed, and tells the late step with the morning pass", () => {
     const s = src("src/lib/notify.server.ts");
     expect(s).toMatch(
-      /if \(f\.kind === "opportunity" && waiting\.has\(f\.item_id\)\) out\.waiting\+\+;\s+else if \(due\.length < DUE_PAGE\) due\.push\(f\);/,
+      // Dec 4, 2026: a ticket in progress is left out the same way (ticket-in-progress.ts).
+      /if \(f\.kind === "opportunity" && waiting\.has\(f\.item_id\)\) out\.waiting\+\+;\s+else if \(f\.kind === "ticket" && worked\.has\(f\.item_id\)\) out\.inProgress\+\+;\s+else if \(due\.length < DUE_PAGE\) due\.push\(f\);/,
     );
     expect(s).toContain("await tellLateSteps(");
     expect(s).not.toContain("(ids, url) => notToldToday(admin, ids, url, now),");

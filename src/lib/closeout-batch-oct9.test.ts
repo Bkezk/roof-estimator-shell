@@ -21,6 +21,7 @@ const closeout = read("src/components/service/closeout.tsx");
 const shared = read("src/components/service/field-shared.tsx");
 const materials = read("src/components/service/materials-section.tsx");
 const crewBox = read("src/components/service/crew-box.tsx");
+const travelHook = read("src/components/service/travel-suggestion.ts");
 const today = read("src/components/service/today-page.tsx");
 
 // ---------------------------------------------------------------------------------------------
@@ -314,7 +315,10 @@ describe("B4 a failed photo upload is kept for Retry upload; S6 the folded row h
       /const takePhoto = \(repairId: string, role: PhotoRole\) => \{\s*aim\.current = repairId;/,
     );
     expect(repairsSection).toContain("camera={camera.controls(r)}");
-    expect(card).toContain("<PhotoButtons photos={photos} camera={camera} roles={roles} />");
+    // Since Dec 4, 2026 the card hands the photo it still waits for as `needed` (outlined, "Required").
+    expect(card).toContain(
+      "<PhotoButtons photos={photos} camera={camera} roles={roles} needed={neededRoles} />",
+    );
   });
 });
 
@@ -409,9 +413,12 @@ describe("S13 query hygiene: 30 s staleTime on the close-out's reads; My tickets
     expect(stale(materials)).toBe(2);
     // field-shared: the time list and the crew it is billed for.
     expect(stale(shared)).toBe(2);
+    // travel-suggestion (Dec 4, 2026): the time list again in useTravelSuggestion, which saves
+    // the travel estimate on the Time step's Next.
+    expect(stale(travelHook)).toBe(1);
     // crew-box: the crew.
     expect(stale(crewBox)).toBe(1);
-    for (const s of [closeout, materials, shared, crewBox])
+    for (const s of [closeout, materials, shared, travelHook, crewBox])
       expect(s).not.toMatch(
         /queryKey: fieldKeys\.\w+\([^)]*\),\s*queryFn: [^\n]*\n\s*enabled: !!session,\s*\}\);/,
       );

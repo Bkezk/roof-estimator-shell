@@ -221,9 +221,9 @@ describe("List: every heading, always, in the same order (five since Oct 6: no T
     );
     expect(list).toContain("{rows(g)}");
     expect(list).toContain("{rows(group)}");
-    // Overdue reads red when there is anything in it; Unassigned (Oct 7) when something in it
-    // has waited past Setup's "needs assignment" timer.
-    expect(list).toContain('g.bucket === "overdue"\n      ? g.items.length > 0');
+    // Overdue reads red when there is anything in it that is not in progress (Dec 4, 2026);
+    // Unassigned (Oct 7) when something in it has waited past Setup's "needs assignment" timer.
+    expect(list).toContain('g.bucket === "overdue"\n      ? g.items.some((i) => !i.inProgress)');
     expect(list).toContain('g.bucket === "unassigned" && g.items.some((i) => i.flag)');
     // Picking another tab drops a ?bucket= preset; a new preset wins over an earlier pick.
     // Oct 20: compared with the preset's BUCKET (?bucket=today opens This week).

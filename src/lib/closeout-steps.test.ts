@@ -122,11 +122,11 @@ describe("each step's rule (the same things Complete's list checks)", () => {
       true,
     );
   });
-  it("6 closing notes written (blank does not count), or skipped (owner, Oct 9)", () => {
-    expect(stepDone("notes", { ...full, closingNotes: "  " })).toBe(false);
+  it('6 closing notes are optional (Dec 4, 2026, owner: "go on 4"; skippable since Oct 9): always done', () => {
+    expect(stepDone("notes", { ...full, closingNotes: "  " })).toBe(true);
     expect(stepDone("notes", full)).toBe(true);
     expect(stepDone("notes", { ...full, closingNotes: "  ", notesSkipped: true })).toBe(true);
-    expect(stepOf("signature").unlocks).toBe("Closing notes written, or skipped");
+    expect(stepOf("signature").unlocks).toBe("Time on the ticket");
   });
   it("7 a signature saved", () => {
     expect(stepDone("signature", { ...full, signaturePath: null })).toBe(false);
@@ -147,13 +147,14 @@ describe("the unlock order", () => {
       signaturePath: null,
     };
     expect(firstOpenStep(fresh)).toBe("crew");
+    // Step 6, the notes, is optional since Dec 4, 2026: always done, so never locked.
     expect(statusList(fresh)).toEqual([
       "current",
       "locked",
       "locked",
       "locked",
       "locked",
-      "locked",
+      "done",
       "locked",
     ]);
   });
@@ -164,9 +165,10 @@ describe("the unlock order", () => {
       ["work", { repairs: [{ id: "r1", resolution_text: null }] }],
       ["materials", { materialsTouched: false }],
       ["time", { timeHours: 0 }],
-      ["notes", { closingNotes: "" }],
+      // (No "notes" stage since Dec 4, 2026: blank notes are done, the next open step is 7.)
       ["signature", { signaturePath: null }],
     ];
+    expect(firstOpenStep({ ...full, closingNotes: "" })).toBeNull();
     for (const [id, patch] of stages) {
       const s = { ...full, ...patch };
       expect(firstOpenStep(s), id).toBe(id);
@@ -176,8 +178,9 @@ describe("the unlock order", () => {
     }
   });
   it("two steps open: the first is current, the second locked, the rest done (and never locked)", () => {
-    const s = { ...full, materialsTouched: false, closingNotes: "" };
-    expect(statusList(s)).toEqual(["done", "done", "done", "current", "done", "locked", "done"]);
+    // (Time and the signature, since blank notes are done on Dec 4, 2026.)
+    const s = { ...full, materialsTouched: false, timeHours: 0, closingNotes: "" };
+    expect(statusList(s)).toEqual(["done", "done", "done", "current", "locked", "done", "done"]);
   });
   it("a done step stays done (editable) when an earlier one reopens — a Before photo deleted", () => {
     const s = { ...full, photos: [{ repair_id: "r1", role: "after" }] };
@@ -206,7 +209,14 @@ describe("an inspection ticket", () => {
   // Since Oct 12 an inspection has its own steps (closeoutSteps("inspection"); the rules in
   // inspection-flow.test.ts): Before and The work are not among them — nor, since Oct 28, Who is
   // here and Materials.
-  const inspection: StepState = { ...full, serviceType: "inspection", repairs: [], photos: [] };
+  // (Since Dec 4, 2026 the findings step waits for "What does the roof need?" answered: here, Repairs.)
+  const inspection: StepState = {
+    ...full,
+    serviceType: "inspection",
+    repairs: [],
+    photos: [],
+    recommendRepairs: true,
+  };
   it("needs no repair: Before and The work are done with none (missingForComplete's rule)", () => {
     expect(stepDone("before", inspection)).toBe(true);
     expect(stepDone("work", inspection)).toBe(true);

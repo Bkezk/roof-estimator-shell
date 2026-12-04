@@ -11,13 +11,13 @@
  *   and whether the server has the answers (inspection-draft.ts: saved as you go, "Save now"
  *   when the signal dropped or nothing was flagged). No repair picker.
  *
- *   step 3 · Findings — ONE note (the ticket's closing_notes: step 6's Closing notes box is not
- *   shown on an inspection), the "Recommend repairs" switch (service_jobs.inspection
- *   .recommend_repairs) and the "Recommend a new roof" switch (service_jobs.recommend_new_roof),
- *   Property inspected (a date; "Today" is the phone's own day) and Property grade (A–F), saved
- *   with the checklist (inspection-section.tsx InspectionDetails), an optional photo roll (role
- *   "other", no repair, no item), and "Nothing to add" — the same per-ticket phone mark step 6
- *   uses (notesSkippedKey).
+ *   step 2 · Findings — one question first (Dec 4, 2026), "What does the roof need?", with three
+ *   answers: "Nothing right now, it's in good shape" (service_jobs.notes_skipped_at, the old
+ *   "Nothing to add" mark), "Repairs" (service_jobs.inspection.recommend_repairs) and "A new
+ *   roof" (service_jobs.recommend_new_roof); one answer lets the technician go on. Then ONE
+ *   optional note (the ticket's closing_notes) with an optional photo roll (role "other", no
+ *   repair, no item), Property inspected and Property grade, saved with the checklist
+ *   (inspection-section.tsx InspectionDetails).
  *
  * Photos are optional everywhere here: none is ever a gap. The camera is one hidden input and
  * one upload mutation for the whole flow (inspection-camera.ts useInspectionCamera), aimed at an
@@ -38,6 +38,13 @@ import {
   type InspectionItem,
 } from "@/lib/inspection";
 import { isPlanInspection } from "@/lib/inspection-answers";
+import {
+  ROOF_NEED_LABELS,
+  ROOF_NEED_QUESTION,
+  pressRoofNeed,
+  type RoofNeed,
+  type RoofNeedState,
+} from "@/lib/closeout-steps";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -305,10 +312,8 @@ export function InspectionFindingsStep({
   draft,
   notes,
   onNotes,
-  recommendRepairs,
-  onRecommendRepairs,
-  recommendNewRoof,
-  onRecommendNewRoof,
+  need,
+  onNeed,
   photos,
   camera,
 }: {
@@ -318,15 +323,29 @@ export function InspectionFindingsStep({
   /** The ticket's closing_notes draft (closeout.tsx TextDraft): the one notes box. */
   notes: string;
   onNotes: (v: string) => void;
-  recommendRepairs: boolean;
-  onRecommendRepairs: (on: boolean) => void;
-  recommendNewRoof: boolean;
-  onRecommendNewRoof: (on: boolean) => void;
+  /**
+   * The answer to "What does the roof need?" (Dec 4, 2026, owner: "go on 5"): nothing right now
+   * (the ticket's notes_skipped_at), repairs (the hidden "Recommend repairs" row), a new roof
+   * (service_jobs.recommend_new_roof). closeout-steps.ts pressRoofNeed says what a press does.
+   */
+  need: RoofNeedState;
+  onNeed: (next: RoofNeedState) => void;
   photos: readonly JobPhotoRow[];
   camera: InspectionCamera;
 }) {
   return (
     <section className="space-y-3" aria-label="Additional findings">
+      <fieldset className="space-y-2" data-section="roof-need">
+        <legend className="mb-2 text-base font-semibold">{ROOF_NEED_QUESTION}</legend>
+        {ROOF_NEEDS.map((k) => (
+          <RoofNeedButton
+            key={k}
+            label={ROOF_NEED_LABELS[k]}
+            on={need[k]}
+            onPress={() => onNeed(pressRoofNeed(need, k))}
+          />
+        ))}
+      </fieldset>
       <PhotoRoll
         photos={itemPhotos(photos, null)}
         allPhotos={photos}
@@ -335,105 +354,54 @@ export function InspectionFindingsStep({
         label="Additional findings"
         jobId={job.id}
         ticketNumber={job.number}
-        heading={<Label htmlFor="co-findings">Additional findings</Label>}
+        heading={
+          <Label htmlFor="co-findings">
+            Anything the checklist didn't cover{" "}
+            <span className="text-xs font-normal text-muted-foreground">optional</span>
+          </Label>
+        }
       >
         <Textarea
           id="co-findings"
           rows={4}
           className="text-base"
-          placeholder="Anything the checklist does not cover (the keyboard's microphone works here)"
+          placeholder="Type, or use the keyboard's microphone"
           value={notes}
           onChange={(e) => onNotes(e.target.value)}
         />
       </PhotoRoll>
-      <div className="grid grid-cols-2 gap-2" data-section="recommendations">
-        <RecommendButton
-          label="Recommend repairs"
-          on={recommendRepairs}
-          onChange={onRecommendRepairs}
-        />
-        <RecommendButton
-          label="Recommend new roof"
-          on={recommendNewRoof}
-          onChange={onRecommendNewRoof}
-        />
-      </div>
       <InspectionDetails draft={draft} canEdit idPrefix="co" />
     </section>
   );
 }
 
-/** One of the two recommendations: a press-to-select button (owner, Oct 28; was a switch row). */
-function RecommendButton({
+const ROOF_NEEDS: readonly RoofNeed[] = ["nothing", "repairs", "roof"];
+
+/** One answer: a full-width press-to-pick button with a tick when picked (44 px and up). */
+function RoofNeedButton({
   label,
   on,
-  onChange,
+  onPress,
 }: {
   label: string;
   on: boolean;
-  onChange: (on: boolean) => void;
+  onPress: () => void;
 }) {
   return (
     <Button
       type="button"
       variant="outline"
       aria-pressed={on}
-      className={`h-11 whitespace-normal px-2 text-sm font-medium leading-tight ${
-        on ? "border-transparent bg-primary text-primary-foreground hover:bg-primary/90" : ""
+      data-roof-need={label}
+      className={`h-auto min-h-12 w-full justify-start whitespace-normal px-3 py-2 text-left text-base leading-tight ${
+        on
+          ? "border-2 border-primary bg-primary/10 font-semibold hover:bg-primary/15"
+          : "font-medium"
       }`}
-      onClick={() => onChange(!on)}
+      onClick={onPress}
     >
-      {on && <Check className="mr-1 h-4 w-4 shrink-0" aria-hidden />}
+      {on && <Check className="mr-2 h-5 w-5 shrink-0" aria-hidden />}
       {label}
     </Button>
-  );
-}
-
-/**
- * The Findings step's "Nothing to add" (the notesSkippedKey mark, the same as step 6's Skip).
- * Owner, Oct 28: "the nothing to add should be a noticeable button … skipping would be common"
- * — a button as big as Next, beside it (StepCard `beside`), while the step is blank
- * (closeout-steps.ts findingsBlank) and not yet pressed.
- */
-export function NothingToAddButton({
-  skipped,
-  onSkip,
-  blank,
-}: {
-  skipped: boolean;
-  onSkip: (on: boolean) => void;
-  blank: boolean;
-}) {
-  if (skipped || !blank) return null;
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      className="h-12 min-w-0 flex-1 text-base font-semibold"
-      data-line="nothing-to-add"
-      onClick={() => onSkip(true)}
-    >
-      Nothing to add
-    </Button>
-  );
-}
-
-/** Once pressed: the mark with Undo, under the buttons (StepCard `footer`). */
-export function NothingToAddMark({
-  skipped,
-  onSkip,
-}: {
-  skipped: boolean;
-  onSkip: (on: boolean) => void;
-}) {
-  if (!skipped) return null;
-  return (
-    <span className="flex items-center gap-1" data-line="nothing-to-add">
-      <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden />
-      Nothing to add
-      <Button type="button" variant="ghost" className="h-10 px-2" onClick={() => onSkip(false)}>
-        Undo
-      </Button>
-    </span>
   );
 }

@@ -104,10 +104,14 @@ describe("the close-out's Repairs section", () => {
     // The card's camera buttons come from PhotoButtons (the form's one camera, feeding the portal's
     // one picture queue since Oct 28), for the step's role only — never disabled: the next shot
     // goes in line while the last one uploads (a "2 uploading" badge beside them).
-    expect(card).toContain("<PhotoButtons photos={photos} camera={camera} roles={roles} />");
+    // Dec 4, 2026: the photo the step still waits for is handed as `needed` (outlined, "Required").
+    expect(card).toContain(
+      "<PhotoButtons photos={photos} camera={camera} roles={roles} needed={neededRoles} />",
+    );
     expect(src).toMatch(
       // 44 px since Nov 3 (review item 33).
-      /className=\{compact \? "h-\[44px\] px-3 text-sm" : "h-\[44px\] text-base"\}\s*onClick=\{\(\) => onPhoto\(role\)\}/,
+      // The Required outline rides beside the size since Dec 4, 2026.
+      /className=\{`\$\{compact \? "h-\[44px\] px-3 text-sm" : "h-\[44px\] text-base"\} \$\{\s*needed\.includes\(role\) \? REQUIRED_OUTLINE : ""\s*\}`\}\s*data-required=\{needed\.includes\(role\) \? "missing" : undefined\}\s*onClick=\{\(\) => onPhoto\(role\)\}/,
     );
     expect(src).not.toMatch(/disabled=\{uploading === role\}/);
   });

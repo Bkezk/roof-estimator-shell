@@ -11,42 +11,53 @@
  *      neither recommendation, no picture (findingsBlank) — then the mark with Undo under them.
  *   5. The Inspection report button is gone from the step: the header's Documents dialog has it
  *      (owner: "why is there an inspection report button even in that step?").
+ *
+ * Owner, Dec 4, 2026 ("go on 5"): the step is one question first, "What does the roof need?",
+ * with three full-width answers ("Nothing right now, it's in good shape", "Repairs", "A new
+ * roof"); one answer picked lets the technician go on (roofNeedAnswered). The two side-by-side
+ * recommendations (2) became two of the answers, and "Nothing to add" (4) and findingsBlank are
+ * gone: "Nothing right now" is that answer. The note is "Anything the checklist didn't cover",
+ * optional. Pinned in detail in closeout-dec04.test.ts.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { findingsBlank } from "@/lib/closeout-steps";
+import { roofNeedAnswered } from "@/lib/closeout-steps";
 
 const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
 const step = read("src/components/service/inspection-closeout.tsx");
 const form = read("src/components/service/closeout.tsx");
 const section = read("src/components/service/inspection-section.tsx");
+const steps = read("src/lib/closeout-steps.ts");
 
-describe("findingsBlank: when the 'Nothing to add' link shows", () => {
-  const blank = { closingNotes: "", recommendRepairs: false, recommendNewRoof: false };
-  it("nothing typed, nothing recommended, no picture", () => {
-    expect(findingsBlank(blank, 0)).toBe(true);
-    expect(findingsBlank({ ...blank, closingNotes: "   \n" }, 0)).toBe(true);
+describe("roofNeedAnswered: the step waits for one answer (Dec 4, 2026; findingsBlank before)", () => {
+  const blank = { notesSkipped: false, recommendRepairs: false, recommendNewRoof: false };
+  it("no answer picked: not answered", () => {
+    expect(roofNeedAnswered(blank)).toBe(false);
   });
-  it("any one of a note, a recommendation or a picture hides it", () => {
-    expect(findingsBlank({ ...blank, closingNotes: "Seam open at the drain" }, 0)).toBe(false);
-    expect(findingsBlank({ ...blank, recommendRepairs: true }, 0)).toBe(false);
-    expect(findingsBlank({ ...blank, recommendNewRoof: true }, 0)).toBe(false);
-    expect(findingsBlank(blank, 1)).toBe(false);
+  it("any one of the three answers is enough", () => {
+    expect(roofNeedAnswered({ ...blank, notesSkipped: true })).toBe(true);
+    expect(roofNeedAnswered({ ...blank, recommendRepairs: true })).toBe(true);
+    expect(roofNeedAnswered({ ...blank, recommendNewRoof: true })).toBe(true);
   });
   it("an unknown recommendation (undefined before the checklist loads) still counts as not given", () => {
-    expect(findingsBlank({ ...blank, recommendRepairs: undefined }, 0)).toBe(true);
+    expect(roofNeedAnswered({ ...blank, recommendRepairs: undefined })).toBe(false);
+  });
+  it("findingsBlank, the old 'Nothing to add' rule, is gone", () => {
+    expect(steps).not.toContain("findingsBlank");
+    expect(form).not.toContain("findingsBlank");
   });
 });
 
 describe("the Findings step's markup", () => {
   const findings = step.slice(
     step.indexOf("export function InspectionFindingsStep("),
-    step.indexOf("function RecommendButton("),
+    step.indexOf("const ROOF_NEEDS"),
   );
-  it("the camera beside the heading, the notes box inside the roll, no Optional there", () => {
-    expect(findings).toContain(
-      'heading={<Label htmlFor="co-findings">Additional findings</Label>}',
+  it("the camera beside the heading, the notes box inside the roll; since Dec 4, 2026 the note says optional", () => {
+    expect(findings).toMatch(
+      /heading=\{\s*<Label htmlFor="co-findings">\s*Anything the checklist didn't cover\{" "\}\s*<span className="text-xs font-normal text-muted-foreground">optional<\/span>\s*<\/Label>\s*\}/,
     );
+    expect(findings).not.toContain(">Additional findings</Label>");
     expect(findings).toMatch(/<PhotoRoll[\s\S]*?>\s*<Textarea[\s\S]*?<\/PhotoRoll>/);
     const roll = step.slice(
       step.indexOf("function PhotoRoll("),
@@ -56,13 +67,15 @@ describe("the Findings step's markup", () => {
     expect(roll).toMatch(/\{!heading && \(\s*<div className="flex flex-wrap items-center gap-2">/);
     expect(roll).toContain("{children}");
   });
-  it("the two recommendations side by side, pressed state spoken", () => {
-    expect(findings).toContain(
-      '<div className="grid grid-cols-2 gap-2" data-section="recommendations">',
-    );
+  it("the recommendations are two of the three answers to one question, full width, pressed state spoken (Dec 4, 2026)", () => {
+    expect(findings).not.toContain('data-section="recommendations"');
+    expect(findings).toContain('<fieldset className="space-y-2" data-section="roof-need">');
+    expect(findings).toContain("{ROOF_NEED_QUESTION}</legend>");
     expect(findings).not.toContain("<Switch");
-    expect(step).toMatch(/function RecommendButton\([\s\S]*?aria-pressed=\{on\}/);
-    expect(step).toMatch(/onClick=\{\(\) => onChange\(!on\)\}/);
+    expect(step).not.toContain("function RecommendButton(");
+    expect(step).toMatch(/function RoofNeedButton\([\s\S]*?aria-pressed=\{on\}/);
+    expect(step).toMatch(/function RoofNeedButton\([\s\S]*?w-full/);
+    expect(findings).toContain("onPress={() => onNeed(pressRoofNeed(need, k))}");
   });
   it("Inspected and Grade carry their labels in the row", () => {
     const details = section.slice(
@@ -78,30 +91,23 @@ describe("the Findings step's markup", () => {
     expect(details).toContain("value={draft.inspectedOn}");
     expect(details).not.toContain("defaultValue");
   });
-  it("Nothing to add is a button as big as Next, beside it, only while blank; pressed, the mark with Undo under the buttons", () => {
-    const btn = step.slice(
-      step.indexOf("export function NothingToAddButton("),
-      step.indexOf("export function NothingToAddMark("),
-    );
-    expect(btn).toContain("if (skipped || !blank) return null;");
-    expect(btn).toContain('className="h-12 min-w-0 flex-1 text-base font-semibold"');
-    expect(btn).toMatch(/onClick=\{\(\) => onSkip\(true\)\}\s*>\s*Nothing to add/);
-    const mark = step.slice(step.indexOf("export function NothingToAddMark("));
-    expect(mark).toContain("if (!skipped) return null;");
-    expect(mark).toMatch(/onClick=\{\(\) => onSkip\(false\)\}>\s*Undo/);
-    expect(form).toMatch(
-      /beside=\{\s*<NothingToAddButton\s+skipped=\{notesSkipped\}\s+onSkip=\{markNotesSkipped\}\s+blank=\{findingsBlank\(stepState, unattachedTicketPhotos\(photoRows\)\.length\)\}/,
-    );
-    expect(form).toContain(
-      "footer={<NothingToAddMark skipped={notesSkipped} onSkip={markNotesSkipped} />}",
-    );
-    // The StepCard puts the button in Next's row and the mark beside the missing line.
+  it("Nothing to add, its button beside Next and its mark with Undo, are gone (Dec 4, 2026): 'Nothing right now' is an answer", () => {
+    expect(step).not.toContain("NothingToAddButton");
+    expect(step).not.toContain("NothingToAddMark");
+    // (Only the header comment still names the old mark.)
+    expect(findings).not.toContain("Nothing to add");
+    for (const src of [step, form]) {
+      expect(src).not.toContain('data-line="nothing-to-add"');
+      expect(src).not.toMatch(/>\s*Nothing to add\s*</);
+    }
+    expect(form).not.toContain("NothingToAddButton");
+    expect(form).not.toContain("NothingToAddMark");
+    expect(form).toMatch(/<StepCard \{\.\.\.card\("findings"\)\} icon=\{ClipboardList\}>/);
+    // The StepCard keeps its `beside` / `footer` slots for other steps.
     expect(form).toMatch(/<div className="flex gap-2" data-line="step-buttons">\s*\{beside\}/);
     expect(form).toMatch(
       /\{\(missing !== null \|\| footer\) && \(\s*<div[^>]*data-line="step-footer"[\s\S]*?\{footer\}/,
     );
-    // No longer a full-width button inside the step.
-    expect(findings).not.toContain("Nothing to add");
   });
   it("the Inspection report button is not on the step (the header's Documents dialog has it)", () => {
     expect(form).not.toContain("InspectionReportButton");

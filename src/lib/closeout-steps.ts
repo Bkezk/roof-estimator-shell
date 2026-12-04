@@ -31,8 +31,8 @@
  * Owner, Oct 12: an INSPECTION ticket (service_type "inspection") has its own six steps
  * (closeoutSteps): 1 Who is here · 2 Checklist (every item answered OK / Issue / N/A and saved on
  * the server) · 3 Findings (one note — the ticket's closing_notes — the "Recommend repairs" and
- * "Recommend a new roof" switches, an optional photo roll; done with a note, a switch on, or
- * "Nothing to add") · 4 Materials (never blocks an inspection: Nothing used is pre-set, a row
+ * "Recommend a new roof" switches, an optional photo roll; since Dec 4, 2026 one question, "What
+ * does the roof need?", answered — roofNeedAnswered) · 4 Materials (never blocks an inspection: Nothing used is pre-set, a row
  * logged is fine too) · 5 Time (required, as on a repair) · 6 Signature (OPTIONAL: never a gap,
  * the pad says "Optional for an inspection", Complete does not wait for it). Photos are optional
  * everywhere in the inspection flow. Repair, warranty and other keep the seven repair steps
@@ -75,7 +75,8 @@ export const CLOSEOUT_STEPS: readonly CloseoutStep[] = [
   },
   { id: "time", n: 5, title: "Time", unlocks: "Materials logged, or Nothing used" },
   { id: "notes", n: 6, title: "Notes", unlocks: "Time on the ticket" },
-  { id: "signature", n: 7, title: "Signature", unlocks: "Closing notes written, or skipped" },
+  // Notes are optional since Dec 4, 2026 (owner: "go on 4"): Next works with the box empty.
+  { id: "signature", n: 7, title: "Signature", unlocks: "Time on the ticket" },
 ];
 
 export const STEP_COUNT = CLOSEOUT_STEPS.length;
@@ -93,7 +94,7 @@ export const INSPECTION_STEPS: readonly CloseoutStep[] = [
     id: "time",
     n: 3,
     title: "Time",
-    unlocks: "Findings written, a recommendation, or Nothing to add",
+    unlocks: "What the roof needs, answered",
   },
   { id: "signature", n: 4, title: "Signature", unlocks: "Time on the ticket" },
 ];
@@ -132,10 +133,18 @@ export interface StepState {
   timeHours: number;
   /** An older ticket's On site stamp: Complete adds its labor itself, so time is not required. */
   onSiteAt: string | null;
+  /**
+   * The travel estimate is on the Time step and saves itself when Next is pressed (Dec 4, 2026,
+   * owner: "go on 3"; field-shared.tsx useTravelSuggestion). The step counts as done with it.
+   */
+  travelReady?: boolean | undefined;
+  /** "Change hours" is open on that estimate: its own "Add travel" saves the hours typed. */
+  travelChanging?: boolean | undefined;
   closingNotes: string;
   /**
-   * The tech pressed "Skip — nothing to add" on step 6 (owner, Oct 9: "notes on step 6 should
-   * be skippable as it is kind of redundant"); a phone mark like "Nothing used" (notesSkippedKey).
+   * On an inspection: the answer "Nothing right now, it's in good shape" to "What does the roof
+   * need?" (Dec 4, 2026; service_jobs.notes_skipped_at, the old "Nothing to add" mark). A repair
+   * ticket's notes no longer use it: they are optional (Dec 4, 2026, owner: "go on 4").
    */
   notesSkipped: boolean;
   signaturePath: string | null;
@@ -156,12 +165,6 @@ export interface StepState {
   checklistSaved?: boolean | undefined;
   recommendRepairs?: boolean | undefined;
   recommendNewRoof?: boolean | undefined;
-  /**
-   * The pictures on the findings step's roll (Dec 4, 2026). A picture is a finding: before, a
-   * picture with no note hid "Nothing to add" (findingsBlank counts pictures) while the step
-   * still waited for a note, and the technician could not go on.
-   */
-  findingsPhotos?: number | undefined;
 }
 export interface StepChecklistItem {
   status: "ok" | "issue" | "na" | null;
@@ -203,26 +206,36 @@ const hasPhoto = (photos: readonly StepPhoto[], repairId: string, role: string) 
 /** Repairs are required unless the ticket is an inspection (mirrors missingForComplete). */
 const repairsSuffice = (s: StepState) => isInspection(s.serviceType) || s.repairs.length > 0;
 
-/** Step 3 of an inspection: a note, a switch on, a picture, or "Nothing to add" pressed. */
-const findingsGiven = (s: StepState) =>
-  s.closingNotes.trim().length > 0 ||
-  s.recommendRepairs === true ||
-  s.recommendNewRoof === true ||
-  (s.findingsPhotos ?? 0) > 0 ||
-  s.notesSkipped;
-
 /**
- * Step 3 has nothing on it yet (owner, Oct 28: the "Nothing to add" link shows only then): no
- * note, neither recommendation, and no picture on the findings roll.
+ * Step 2 of an inspection is one question, "What does the roof need?" (Dec 4, 2026, owner: "go
+ * on 5"), with three answers: nothing right now (notesSkipped), repairs, a new roof. One answer
+ * picked lets the technician go on; the note and the pictures are optional. The office still
+ * decides the outcome after Done.
  */
-export const findingsBlank = (
-  s: Pick<StepState, "closingNotes" | "recommendRepairs" | "recommendNewRoof">,
-  photoCount: number,
-) =>
-  s.closingNotes.trim().length === 0 &&
-  s.recommendRepairs !== true &&
-  s.recommendNewRoof !== true &&
-  photoCount === 0;
+export const roofNeedAnswered = (
+  s: Pick<StepState, "notesSkipped" | "recommendRepairs" | "recommendNewRoof">,
+) => s.notesSkipped || s.recommendRepairs === true || s.recommendNewRoof === true;
+
+/** The three answers and what pressing one does: "nothing" stands alone, the other two go together. */
+export type RoofNeed = "nothing" | "repairs" | "roof";
+export const ROOF_NEED_QUESTION = "What does the roof need?";
+export const ROOF_NEED_LABELS: Record<RoofNeed, string> = {
+  nothing: "Nothing right now, it's in good shape",
+  repairs: "Repairs",
+  roof: "A new roof",
+};
+export interface RoofNeedState {
+  nothing: boolean;
+  repairs: boolean;
+  roof: boolean;
+}
+export function pressRoofNeed(was: RoofNeedState, pressed: RoofNeed): RoofNeedState {
+  if (pressed === "nothing")
+    return was.nothing
+      ? { ...was, nothing: false }
+      : { nothing: true, repairs: false, roof: false };
+  return { ...was, nothing: false, [pressed]: !was[pressed] };
+}
 
 /** Whether the ticket's data satisfies the step's rule. */
 export function stepDone(id: StepId, s: StepState): boolean {
@@ -235,7 +248,7 @@ export function stepDone(id: StepId, s: StepState): boolean {
     case "checklist":
       return s.checklistSaved !== false;
     case "findings":
-      return findingsGiven(s);
+      return roofNeedAnswered(s);
     case "before":
       return repairsSuffice(s) && s.repairs.every((r) => hasPhoto(s.photos, r.id, "before"));
     case "work":
@@ -249,9 +262,10 @@ export function stepDone(id: StepId, s: StepState): boolean {
       // An inspection never waits on materials (owner, Oct 12): Nothing used is pre-set.
       return s.materialsTouched || isInspection(s.serviceType);
     case "time":
-      return !!s.onSiteAt || s.timeHours > 0;
+      return !!s.onSiteAt || s.timeHours > 0 || s.travelReady === true;
     case "notes":
-      return s.closingNotes.trim().length > 0 || s.notesSkipped;
+      // Optional (Dec 4, 2026, owner: "go on 4"): Next works with the box empty.
+      return true;
     case "signature":
       // Optional on an inspection (owner, Oct 12): the step is never a gap.
       return !!s.signaturePath || isInspection(s.serviceType);
@@ -327,8 +341,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /**
  * What a step still needs before Next step enables, in the words of the step — null once its
  * rule (stepDone) holds. Says the thing the tech must do on THIS step, not the rule: "Take the
- * Before photo on 2 repairs", "Log a material or mark Nothing used". The Time line names the two
- * buttons because the prefilled Travel estimate counts only once "Add travel" is pressed.
+ * Before photo on 2 repairs", "Log a material or mark Nothing used". The Time line shows only
+ * when there is no travel estimate to save itself on Next (travelReady) and no clock.
  */
 export function stepMissing(id: StepId, s: StepState): string | null {
   if (stepDone(id, s)) return null;
@@ -338,7 +352,7 @@ export function stepMissing(id: StepId, s: StepState): string | null {
     case "checklist":
       return "Save the checklist (flag only what has a problem)";
     case "findings":
-      return "Write what you found, pick a recommendation, or press Nothing to add";
+      return "Answer what the roof needs";
     case "before": {
       if (!repairsSuffice(s)) return "Add at least one repair";
       const n = s.repairs.filter((r) => !hasPhoto(s.photos, r.id, "before")).length;
@@ -358,12 +372,31 @@ export function stepMissing(id: StepId, s: StepState): string | null {
     case "materials":
       return "Log a material or mark Nothing used";
     case "time":
-      return "Add the time (Add travel, or Add time)";
+      return s.travelChanging
+        ? "Press Add travel to save the hours you changed"
+        : "Add the time on site (Add time)";
     case "notes":
-      return "Type a note or press Skip";
+      return null;
     case "signature":
       return "Get the customer's signature";
   }
+}
+
+/**
+ * The first repair that still holds the step up, for the tappable line under Next (Dec 4, 2026,
+ * owner: "go on 2"): on Before the first without its Before photo, on The work the first without
+ * what was done or its After photo. Null on any other step, or when no repair is missing anything.
+ */
+export function firstRepairMissing(id: StepId, s: StepState): string | null {
+  if (stepDone(id, s)) return null;
+  if (id === "before")
+    return s.repairs.find((r) => !hasPhoto(s.photos, r.id, "before"))?.id ?? null;
+  if (id === "work")
+    return (
+      s.repairs.find((r) => !(r.resolution_text ?? "").trim() || !hasPhoto(s.photos, r.id, "after"))
+        ?.id ?? null
+    );
+  return null;
 }
 
 /** The strip's header: "Step 3 of 7 · The work" ("of 4" on an inspection), or that all are done. */
@@ -402,15 +435,17 @@ export function stepSummary(id: StepId, s: StepState): string {
     case "checklist":
       return inspectionSummary(s.checklist ?? []);
     case "findings": {
-      const t = s.closingNotes.trim().replace(/\s+/g, " ");
-      if (t)
-        return t.length > SUMMARY_NOTES_CHARS ? `${t.slice(0, SUMMARY_NOTES_CHARS).trimEnd()}…` : t;
+      // The answer to "What does the roof need?" first (Dec 4, 2026), then an older note.
       const rec = recommendationText({
         recommend_repairs: s.recommendRepairs === true,
         recommend_new_roof: s.recommendNewRoof === true,
       });
       if (rec) return `Recommends ${rec}`;
-      return s.notesSkipped ? "Nothing to add" : "No additional findings";
+      if (s.notesSkipped) return "In good shape, nothing needed right now";
+      const t = s.closingNotes.trim().replace(/\s+/g, " ");
+      if (t)
+        return t.length > SUMMARY_NOTES_CHARS ? `${t.slice(0, SUMMARY_NOTES_CHARS).trimEnd()}…` : t;
+      return "No additional findings";
     }
     case "before": {
       const n = s.repairs.length;
@@ -436,7 +471,7 @@ export function stepSummary(id: StepId, s: StepState): string {
       return s.onSiteAt ? "Labor from the On site stamp" : "No time";
     case "notes": {
       const t = s.closingNotes.trim().replace(/\s+/g, " ");
-      if (!t) return s.notesSkipped ? "Skipped" : "No notes";
+      if (!t) return "No notes";
       return t.length > SUMMARY_NOTES_CHARS ? `${t.slice(0, SUMMARY_NOTES_CHARS).trimEnd()}…` : t;
     }
     case "signature": {
