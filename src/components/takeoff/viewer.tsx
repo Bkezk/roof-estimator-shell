@@ -1,7 +1,8 @@
 /**
  * The takeoff viewer: the page underlay on a <canvas> with an SVG overlay of the same size,
  * both scaled by one zoom factor and moved by one pan offset. Wheel zooms about the cursor;
- * the middle mouse button or Space + drag pans; + / − / 0 (or Home) zoom from the keyboard.
+ * the middle mouse button or Space + drag pans, and so does a right-button drag with the Select
+ * tool (owner, Dec 4, 2026: "when you right click you can drag the picture"; selectRightPans); + / − / 0 (or Home) zoom from the keyboard.
  * The drawing tools (PlanSwift's Area / Linear / Count, plus Scale, Dimension and Cut-out) all
  * place points in page px at zoom 1.
  *
@@ -206,6 +207,7 @@ import {
 import { Tip, ViewerToolbar } from "./toolbar";
 import { PENCIL_PREF_KEY, TAP_PX, parsePencilPref, touchDrawBar } from "./touch";
 import { TextEntrySheet, TextInlineInput } from "./text-entry";
+import { selectRightPans } from "@/lib/takeoff/right-pan";
 import {
   pdfPointToPage,
   readPlanLines,
@@ -1414,7 +1416,18 @@ export function TakeoffViewer(props: ViewerProps) {
         return;
       }
     }
-    if (e.button === 1 || (e.button === 0 && spaceDown)) {
+    if (
+      e.button === 1 ||
+      (e.button === 0 && spaceDown) ||
+      (e.button === 2 &&
+        selectRightPans({
+          tool,
+          drawing: !!drawing,
+          draft: draft.length,
+          edge: !!edge,
+          stamp: !!stamp,
+        }))
+    ) {
       e.preventDefault();
       e.stopPropagation();
       panRef.current = { sx: e.clientX, sy: e.clientY, x: view.x, y: view.y };
@@ -1763,8 +1776,9 @@ export function TakeoffViewer(props: ViewerProps) {
             e.preventDefault();
         }}
         onContextMenu={(e) => {
-          // Right-click is "Stop" while a drawing tool is active: no browser menu.
-          if (drawing || draft.length || edge || stamp) e.preventDefault();
+          // Right-click is "Stop" while a drawing tool is active, and drags the picture with the
+          // Select tool (Dec 4, 2026): no browser menu either way.
+          if (drawing || draft.length || edge || stamp || tool === "select") e.preventDefault();
         }}
       >
         <div
