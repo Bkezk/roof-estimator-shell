@@ -514,6 +514,19 @@ function ClockBanner({ clock, jobs }: { clock: MyClock; jobs: TodayJob[] }) {
           </>
         )}
       </div>
+      {/* Owner, Dec 4, 2026: "once someone is on site and its tracking their time and the header
+          pops up on my tickets that header ideally needs a open ticket button as well". The
+          ticket's own page (the close-out), the same one a card's Open ticket opens. */}
+      <Button
+        type="button"
+        variant="secondary"
+        className="h-11 w-full text-base"
+        data-action="banner-open-ticket"
+        onClick={openCloseout}
+      >
+        <ClipboardList className="mr-2 h-5 w-5" />
+        Open ticket
+      </Button>
       {!onSite && (
         <button
           type="button"
