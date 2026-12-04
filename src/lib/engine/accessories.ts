@@ -924,6 +924,12 @@ export interface ComputeAccessoriesArgs {
   parapetEdgeFasteners: number;
   /** Board → legacy SubType (picker tile) for the slip-sheet / 4'×4' fastener rules (§18). */
   underlaymentSubtypeByBoard?: Record<string, number>;
+  /**
+   * A Duro-Bond TPO section (Dec 4, 2026; duro-bond-tpo.ts): counted as a Duro-Bond section is,
+   * plates per 4×8 as induction plates and no row-style membrane screws, whatever the bid's
+   * system. Supplied by the bid builder; absent = none.
+   */
+  duroBondSection?: (s: BidSectionInput) => boolean;
 }
 
 const adj = (pct: number): number => 1 + (pct || 0) / 100;
@@ -1893,9 +1899,13 @@ export function computeAccessories(args: ComputeAccessoriesArgs): AccessoriesRes
   for (const s of args.sections) {
     const bucket = BUCKET_BY_DECK[s.deckType];
     if (!bucket) continue;
+    // A Duro-Bond section, or a Duro-Bond TPO one (Dec 4, 2026): its fastener spacing is plates
+    // per 4×8 board, never inches between screws in rows.
+    const bond = isDuroBond || (args.duroBondSection?.(s) ?? false);
+    const adheredOrBond = membraneAdheredOrBond || bond;
     // mf — §2.2 row-style field + perimeter counts (Round each).
     let mf = 0;
-    if (rowStyle && s.fastenerOc > 0 && s.fieldLap > 6) {
+    if (rowStyle && !bond && s.fastenerOc > 0 && s.fieldLap > 6) {
       const four = legacyFourSides(s.edges, s.perimCorners, s).sides;
       const sideIsPerim = four.map((e) => e?.isPerimeter ?? false) as [
         boolean,
@@ -1945,7 +1955,7 @@ export function computeAccessories(args: ComputeAccessoriesArgs): AccessoriesRes
     // DuroLastFunctions.DuroBondFastenersField + Perim — the MEMBRANE's induction plates
     // (Round(AreaField/32 × plates-per-4×8) + Round(AreaPerim/32 × perim + AreaCorner/32 ×
     // corner), docs §22.14) — not the layers' counts.
-    if (isDuroBond && (s.attachment ?? "mechanical") === "mechanical") {
+    if (bond && (s.attachment ?? "mechanical") === "mechanical") {
       const per = (n: number) => (Number.isFinite(n) && n > 0 ? n : 0);
       uf +=
         bankersRound((fieldArea / 32) * per(s.fastenerOc), 0) +
@@ -1961,7 +1971,7 @@ export function computeAccessories(args: ComputeAccessoriesArgs): AccessoriesRes
       // field/perim attachment the count IS DuroBondFastenersField/Perim (above) and the
       // layer loop is skipped entirely — a mechanical layer on a Duro-Bond section adds no
       // fasteners of its own (docs §22.20; the web used to add both, 16,400 vs legacy 9,845).
-      if (isDuroBond && (s.attachment ?? "mechanical") === "mechanical") continue;
+      if (bond && (s.attachment ?? "mechanical") === "mechanical") continue;
       // Legacy UnderlaymentFasteners (docs §10.3 / §18): SubType + membrane-attachment rule,
       // Enhancement Options densities overriding.
       uf += underlaymentLayerFasteners({
@@ -1970,20 +1980,20 @@ export function computeAccessories(args: ComputeAccessoriesArgs): AccessoriesRes
         areaCorner: cornerArea,
         subtype: args.underlaymentSubtypeByBoard?.[layer.board],
         fourByFour: /4'\s?x\s?4/.test(layer.board),
-        membraneMechanical: !membraneAdheredOrBond,
+        membraneMechanical: !adheredOrBond,
         custom: s.uCustomFastenerDensity,
       }).total;
     }
     const need = deckNeeds[bucket];
     need.fasteners += mf + uf;
-    if (isDuroBond) need.inductionPlates += uf;
+    if (bond) need.inductionPlates += uf;
     else need.polyPlates += mf;
     // §12.5 LEGACY QUIRK (transcribed): insulPlates += uf once PER MECHANICAL LAYER, where uf
     // already sums every layer — two mechanical layers double the plate count. NOT on a
     // Duro-Bond section: there uf is the membrane's induction plates, which hold the boards too
     // (legacy bids carry Duro-Bond layers as "Section Fastened w/ Durobond" → 0 insulation
     // plates); counting them again as insulation plates is the quirk's blind spot (§22.25).
-    if (!(isDuroBond && (s.attachment ?? "mechanical") === "mechanical"))
+    if (!(bond && (s.attachment ?? "mechanical") === "mechanical"))
       need.insulPlates += uf * mechLayers;
   }
   // Parapet deck screws: 1/ft + 1 poly plate each into the PARAPET's deck bucket (§12.5).

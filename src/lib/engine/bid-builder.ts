@@ -95,6 +95,12 @@ import {
   type PriceTier,
 } from "./pricing";
 import { CURRENT_FORMULAS_VERSION } from "./version";
+import {
+  DURO_BOND_TPO_COMBO,
+  DURO_BOND_TPO_LABEL,
+  LOOKUP_RS_ID,
+  isDuroBondTpo,
+} from "./duro-bond-tpo";
 import type { EstimateInputs, RoofSection, Attachment } from "./estimate";
 import type { MarkupMode } from "./money";
 import {
@@ -292,6 +298,11 @@ export interface BidSectionInput {
   roofSystem?: string;
   attachment?: Attachment;
   membraneAdhesiveName?: string;
+  /**
+   * Duro-Bond TPO (Dec 4, 2026; duro-bond-tpo.ts): on a Duro-Tech TPO section attached
+   * mechanically, the membrane is induction-welded to plates as Duro-Bond is. Absent = the bid's.
+   */
+  duroBondTpo?: boolean;
   /**
    * Per-section AdjustLabor % delta (legacy RoofSection.AdjustLabor; the estimate-level adjust
    * writes every section's value, the section's Labor link edits one). Absent = bid-level.
@@ -634,6 +645,8 @@ export interface BidInput {
    * Adhesive"); defaults to Water Based. Drives the §2.4 membrane/wall adhesive units.
    */
   membraneAdhesiveName?: string;
+  /** Duro-Bond TPO as the bid's default Attached With (Dec 4, 2026; duro-bond-tpo.ts). */
+  duroBondTpo?: boolean;
   sections: BidSectionInput[];
   /**
    * Legacy MechFastenerLookup rows (mech_fastener_lookup). Optional: when present the Duro-Tuff
@@ -903,23 +916,34 @@ export function perimeterEnhancementCalculator(
 
 /** A section's effective roof system / attachment / adhesive (section override, else bid). */
 export function resolveSectionSystem(
-  bid: Pick<BidInput, "roofSystem" | "attachment" | "membraneAdhesiveName">,
-  s: Pick<BidSectionInput, "roofSystem" | "attachment" | "membraneAdhesiveName">,
+  bid: Pick<BidInput, "roofSystem" | "attachment" | "membraneAdhesiveName" | "duroBondTpo">,
+  s: Pick<BidSectionInput, "roofSystem" | "attachment" | "membraneAdhesiveName" | "duroBondTpo">,
 ): {
   roofSystem: string;
   attachment: Attachment;
   adhesiveName: string;
   rsId: number;
   comboKey: string;
+  /** Duro-Bond TPO (duro-bond-tpo.ts): Duro-Tech TPO welded to plates. */
+  duroBondTpo: boolean;
+  /** Plates, not fasteners: Duro-Bond, or Duro-Bond TPO. */
+  duroBond: boolean;
+  /** The roof system id the fastener table is read at (Duro-Bond's for Duro-Bond TPO). */
+  lookupRsId: number;
 } {
   const roofSystem = s.roofSystem || bid.roofSystem;
   const attachment = s.attachment ?? bid.attachment;
+  const rsId = LEGACY_RS_ID_BY_NAME[roofSystem] ?? -1;
+  const duroBondTpo = isDuroBondTpo(roofSystem, attachment, s.duroBondTpo ?? bid.duroBondTpo);
   return {
     roofSystem,
     attachment,
     adhesiveName: s.membraneAdhesiveName || bid.membraneAdhesiveName || "Water Based Adhesive",
-    rsId: LEGACY_RS_ID_BY_NAME[roofSystem] ?? -1,
+    rsId,
     comboKey: comboKey(roofSystem, attachment),
+    duroBondTpo,
+    duroBond: rsId === 2 || duroBondTpo,
+    lookupRsId: duroBondTpo ? LOOKUP_RS_ID : rsId,
   };
 }
 
@@ -1471,7 +1495,8 @@ export function buildEstimateInputs(bid: BidInput, admin: EngineAdminData): Buil
     for (const [li, layer] of sLayers.entries()) {
       const area = s.length * s.width;
       // Duro-Bond sections force "Section Fastened w/ Durobond" (legacy disabled combo, §22.28).
-      const layerAttachment = effectiveLayerAttachment(layer, rsId === 2);
+      // Duro-Bond TPO too (Dec 4, 2026): its boards are held by the plates the same way.
+      const layerAttachment = effectiveLayerAttachment(layer, sys.duroBond);
       // Custom-quote layer (docs §10.5/§10.7): quoted amounts verbatim; nothing else bills.
       // A quote ID applied to several sections bills ONCE (legacy CustomQuotes dedup set);
       // a quote without an id (older saved bids) bills per occurrence.
@@ -1577,11 +1602,18 @@ export function buildEstimateInputs(bid: BidInput, admin: EngineAdminData): Buil
     // the legacy custom-settings path reads CustomField/Perimeter/CornerFastenerSpacing). Raw
     // takeoff areas (RoofSection.AreaField/AreaPerimeter/AreaCorner), .NET banker's rounding.
     let duroBond: RoofSection["duroBond"];
-    if (rsId === 2 && sys.attachment === "mechanical") {
-      const dbBase = sLt?.duroBondBase;
+    if (sys.duroBond && sys.attachment === "mechanical") {
+      // Duro-Bond TPO reads its own numbers (Dec 4, 2026: "give it its own numbers but prefill it
+      // to match durobond"); Duro-Bond its own table's.
+      const dbBase = sys.duroBondTpo
+        ? admin.labor[DURO_BOND_TPO_COMBO]?.duroBondBase
+        : sLt?.duroBondBase;
+      const dbName = sys.duroBondTpo ? DURO_BOND_TPO_LABEL : "Duro-Bond";
       if (!dbBase) {
         warnings.push(
-          `Duro-Bond labor table has no layout / fastening times — section "${s.name}" falls back to the Duro-Last rate chain (docs §22.14).`,
+          sys.duroBondTpo
+            ? `${dbName} labor table has no layout / fastening times — section "${s.name}" falls back to the Duro-Tech TPO rate chain.`
+            : `Duro-Bond labor table has no layout / fastening times — section "${s.name}" falls back to the Duro-Last rate chain (docs §22.14).`,
         );
       } else {
         const per = (n: number) => (Number.isFinite(n) && n > 0 ? n : 0);
@@ -1593,7 +1625,7 @@ export function buildEstimateInputs(bid: BidInput, admin: EngineAdminData): Buil
         const minutes = dbBase.fastenerMinutesByDeck[s.deckType];
         if (minutes === undefined) {
           warnings.push(
-            `No Duro-Bond fastening time for deck "${s.deckType}" — section "${s.name}" bills layout labor only.`,
+            `No ${dbName} fastening time for deck "${s.deckType}" — section "${s.name}" bills layout labor only.`,
           );
         }
         duroBond = {
@@ -2396,6 +2428,8 @@ export function buildEstimateInputs(bid: BidInput, admin: EngineAdminData): Buil
       curbs: bid.curbs,
       roofSystem: bid.roofSystem,
       attachment: bid.attachment,
+      // Duro-Bond TPO sections (Dec 4, 2026): induction plates, no row-style membrane screws.
+      duroBondSection: (s) => resolveSectionSystem(bid, s).duroBondTpo,
       arpCalcSqFt: arpCalcQty,
       strippingBySection: strippingBySection(bid, admin),
       parapetEdgeFasteners: parapetEdgeFastenersCount(bid.parapets, bid.roofSystem, bid.attachment),

@@ -10,6 +10,7 @@ import { getRdlCombos, saveRdlCombo, type RdlData } from "@/lib/admin-rdl.functi
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { DURO_BOND_TPO_ATTACHMENT_KEY, DURO_BOND_TPO_LABEL } from "@/lib/engine/duro-bond-tpo";
 import {
   Select,
   SelectContent,
@@ -129,7 +130,7 @@ function MembraneEditor() {
             <SelectContent>
               {combos.map((c) => (
                 <SelectItem key={c.id} value={c.id}>
-                  {c.roof_system} — {c.attachment === "mechanical" ? "Mechanical" : "Adhesive"}
+                  {c.roof_system} — {comboAttachmentLabel(c.attachment)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -725,6 +726,17 @@ function ObjectGrid({
     </div>
   );
 }
+
+/**
+ * A labor combo's attachment in the picker: Duro-Tech TPO's "durobond" row is Duro-Bond TPO's own
+ * numbers (owner, Dec 4, 2026: "give it its own numbers but prefill it to match durobond").
+ */
+const comboAttachmentLabel = (a: string): string =>
+  a === "mechanical"
+    ? "Mechanical"
+    : a === DURO_BOND_TPO_ATTACHMENT_KEY
+      ? DURO_BOND_TPO_LABEL
+      : "Adhesive";
 
 export function RoofDeckTab() {
   return (

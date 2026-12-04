@@ -55,6 +55,7 @@ import {
   universalFastenerSpacing,
   type MechFastenerRow,
 } from "@/lib/engine/fastener-spacing";
+import { fastenerLookupKey } from "@/lib/engine/duro-bond-tpo";
 import { SectionCalcDialog } from "@/components/section-calc-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -93,6 +94,7 @@ const n2 = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2
 const UPSTREAM_WORDS: Record<string, string> = {
   roofSystem: "the roof system",
   attachment: "the attachment",
+  duroBondTpo: "the attachment",
   thickness: "the membrane mil",
   designTable: "the design table",
   fieldLap: "the lap",
@@ -182,7 +184,13 @@ export interface SectionsScreenProps {
   onSelect: (i: number) => void;
   admin: EngineAdminData;
   /** Bid-level Roof System / Attached With / adhesive — the defaults a section may override. */
-  bidDefaults: { roofSystem: string; attachment: Attachment; membraneAdhesiveName: string };
+  bidDefaults: {
+    roofSystem: string;
+    attachment: Attachment;
+    membraneAdhesiveName: string;
+    /** Duro-Bond TPO as the bid's Attached With (Dec 4, 2026). */
+    duroBondTpo?: boolean;
+  };
   colorOptions: string[];
   fastenerLookup: MechFastenerRow[] | undefined;
   /**
@@ -262,11 +270,13 @@ export function SectionsScreen(p: SectionsScreenProps) {
     const fix: Partial<BidSectionInput> = { ...patch };
     const next = { ...s, ...fix };
     const sys = resolveSectionSystem(p.bidDefaults, next);
-    const rsId = LEGACY_ROOF_SYSTEM_IDS[sys.roofSystem];
+    // Duro-Bond TPO reads Duro-Bond's plates per 4×8 (Dec 4, 2026; engine/duro-bond-tpo.ts).
+    const key = fastenerLookupKey(sys, next.thickness);
+    const rsId = key.rsId;
     const lookup = p.fastenerLookup;
     if (lookup?.length && rsId && sys.attachment === "mechanical") {
       const table = next.designTable ?? 60;
-      const offered = offeredDesignTables(lookup, rsId, next.thickness);
+      const offered = offeredDesignTables(lookup, rsId, key.thickness);
       if (offered.length && !offered.includes(table))
         next.designTable = fix.designTable = nearestDesignTable(offered, table);
     }
@@ -525,12 +535,13 @@ export function SectionsScreen(p: SectionsScreenProps) {
   // whenever the lap pick reads "Check Pull" — the line says why and what fixes it (the lb the
   // lookup needs, or a lap that works at the entered pull test) instead of the bare error.
   const isCustom = !!p.customSpacing[s.id];
-  const lookupRsId = sys.attachment === "mechanical" ? LEGACY_ROOF_SYSTEM_IDS[sys.roofSystem] : 0;
+  const lookupKey = fastenerLookupKey(sys, s.thickness);
+  const lookupRsId = sys.attachment === "mechanical" ? lookupKey.rsId : 0;
   let calcedSpacing: { text: string; ok: boolean } | null = null;
   if (lookupRsId && p.fastenerLookup?.length && ((s.pullTest ?? 0) > 0 || lap.checkPull)) {
     const res = universalFastenerSpacing(p.fastenerLookup, {
       roofSystemId: lookupRsId,
-      thickness: s.thickness,
+      thickness: lookupKey.thickness,
       designTable: s.designTable ?? 60,
       tabSpacings: [s.fieldLap],
       pullTest: s.pullTest ?? 0,
@@ -539,12 +550,12 @@ export function SectionsScreen(p: SectionsScreenProps) {
     // Duro-Bond's lookup columns are induction plates PER 4×8 BOARD (legacy "6 per 4x8"), not
     // inches on centre.
     calcedSpacing = res.ok
-      ? { ok: true, text: sys.rsId === 2 ? `${res.inches} per 4x8` : `${res.inches}" oc` }
+      ? { ok: true, text: sys.duroBond ? `${res.inches} per 4x8` : `${res.inches}" oc` }
       : {
           ok: false,
           text: pullTestAdvice(p.fastenerLookup, {
             roofSystemId: lookupRsId,
-            thickness: s.thickness,
+            thickness: lookupKey.thickness,
             designTable: s.designTable ?? 60,
             lap: lap.checkPull ? 0 : s.fieldLap,
             pullTest: s.pullTest ?? 0,
@@ -795,7 +806,13 @@ export function SectionsScreen(p: SectionsScreenProps) {
                 onChange={(v) => {
                   const atts = attachmentsFor(v);
                   const att = atts.includes(sys.attachment) ? sys.attachment : atts[0]!;
-                  const patch: Partial<BidSectionInput> = { roofSystem: v, attachment: att };
+                  // A new system starts on its own fasteners: Duro-Bond TPO is picked again under
+                  // Attached With (Dec 4, 2026).
+                  const patch: Partial<BidSectionInput> = {
+                    roofSystem: v,
+                    attachment: att,
+                    duroBondTpo: false,
+                  };
                   const tabs = TAB_OPTIONS_BY_SYSTEM[v];
                   if (tabs && !tabs.includes(s.fieldLap)) patch.fieldLap = tabs[1] ?? tabs[0]!;
                   // Thickness must exist on the new system (TPO 45/60/80 — default 60).
@@ -826,7 +843,12 @@ export function SectionsScreen(p: SectionsScreenProps) {
                 // Legacy frmRoofSection.LoadAttachmentSystem (0x94348): the system's fasteners
                 // entry + the adhesives with coverage rows for it (Duro-Bond: fasteners only).
                 const opts = attachedWithOptions(admin, sys.roofSystem, "roof");
-                const cur = attachedWithLabel(opts, sys.attachment, sys.adhesiveName);
+                const cur = attachedWithLabel(
+                  opts,
+                  sys.attachment,
+                  sys.adhesiveName,
+                  sys.duroBondTpo,
+                );
                 return (
                   <Pick
                     className="w-[220px]"
@@ -852,6 +874,9 @@ export function SectionsScreen(p: SectionsScreenProps) {
                       updWithSpacing({
                         roofSystem: sys.roofSystem,
                         attachment: o.attachment,
+                        // Duro-Bond TPO or not, said on the section so a bid default never
+                        // decides it for a section picked here (Dec 4, 2026).
+                        duroBondTpo: o.duroBondTpo === true,
                         ...(o.attachment === "adhered"
                           ? { membraneAdhesiveName: o.adhesiveName }
                           : {}),
@@ -922,7 +947,7 @@ export function SectionsScreen(p: SectionsScreenProps) {
                 // blank (the chain moves it on the next lookup-key edit).
                 options={(() => {
                   const offered = lookupRsId
-                    ? offeredDesignTables(p.fastenerLookup, lookupRsId, s.thickness)
+                    ? offeredDesignTables(p.fastenerLookup, lookupRsId, lookupKey.thickness)
                     : DESIGN_TABLE_OPTIONS;
                   const cur = s.designTable ?? 60;
                   return (offered.includes(cur) ? offered : [cur, ...offered]).map(String);
@@ -955,7 +980,7 @@ export function SectionsScreen(p: SectionsScreenProps) {
             </Field>
             {sys.attachment === "mechanical" && (
               <>
-                <Field label={sys.rsId === 2 ? "Plates per 4×8" : "Fastener OC (in)"}>
+                <Field label={sys.duroBond ? "Plates per 4×8" : "Fastener OC (in)"}>
                   <Num
                     className="w-[100px]"
                     value={s.fastenerOc}

@@ -67,11 +67,13 @@ import {
   type MetalLine,
   sectionLayers,
   effectiveLayerAttachment,
+  resolveSectionSystem,
   fluteFillerPieces,
   TAB_OPTIONS_BY_SYSTEM,
   MAX_UNDERLAYMENT_LAYERS,
   type UnderlaymentLayer,
 } from "@/lib/engine/bid-builder";
+import { isDuroBondTpo } from "@/lib/engine/duro-bond-tpo";
 import { computeEstimate, computeSectionInstallHours } from "@/lib/engine/estimate";
 import { snapBidSheets, type SheetBidState } from "@/lib/bid-sheets";
 import {
@@ -638,6 +640,16 @@ function EstimatePage() {
   const [roofSystem, setRoofSystem] = useState("Duro-Last");
   const [attachment, setAttachment] = useState<"mechanical" | "adhered">("mechanical");
   const [membraneAdhesive, setMembraneAdhesive] = useState("Water Based Adhesive");
+  // Duro-Bond TPO as the bid's Attached With (owner, Dec 4, 2026; engine/duro-bond-tpo.ts).
+  const [duroBondTpo, setDuroBondTpo] = useState(false);
+  /** Is a section (or, with {}, the bid) held by plates: Duro-Bond, or Duro-Bond TPO? */
+  const sectionBond = (
+    x: Pick<BidSectionInput, "roofSystem" | "attachment" | "duroBondTpo">,
+  ): boolean =>
+    resolveSectionSystem(
+      { roofSystem, attachment, membraneAdhesiveName: membraneAdhesive, duroBondTpo },
+      x,
+    ).duroBond;
   // A bid starts with NO roof sections (the total starts at $0 — legacy "Existing Bids" opens
   // on Home with an empty section list); sections are added on the Sections step.
   const [sections, setSections] = useState<BidSectionInput[]>([]);
@@ -962,10 +974,8 @@ function EstimatePage() {
   // Fastened w/ Durobond" whatever the picker last held — the hints and the applied layer follow it.
   const uAttachEffective: UAttach = (() => {
     const picked = sections.filter((x) => uSel.includes(x.id));
-    const db =
-      picked.length > 0
-        ? picked.some((x) => (x.roofSystem ?? roofSystem) === "Duro-Bond")
-        : roofSystem === "Duro-Bond";
+    // Duro-Bond TPO's boards are held by the plates too (Dec 4, 2026).
+    const db = picked.length > 0 ? picked.some((x) => sectionBond(x)) : sectionBond({});
     return db ? "durobond" : uAttach;
   })();
   // Legacy Underlayment "Adjustable Labor for selected Roof Sections" link (AdjustUnderlaymentLabor).
@@ -1287,6 +1297,7 @@ function EstimatePage() {
     setRoofSystem(d.roofSystem ?? "Duro-Last");
     setAttachment(d.attachment ?? "mechanical");
     setMembraneAdhesive(d.membraneAdhesiveName ?? "Water Based Adhesive");
+    setDuroBondTpo(d.duroBondTpo === true);
     setSections(d.sections.map((s) => ({ ...s, layers: sectionLayers(s) })));
     setCustomSpacing(d.customSpacing ?? {});
     setAccessories(Array.isArray(d.accessories) ? d.accessories : []);
@@ -1329,7 +1340,11 @@ function EstimatePage() {
     // Legacy frmUnderlayment.LoadAttachment lists the Duro-Bond options first on a Duro-Bond
     // bid, so "Section Fastened w/ Durobond" is the default there.
     const uDefault =
-      d.underlaymentAttachmentDefault ?? (d.roofSystem === "Duro-Bond" ? "durobond" : "mechanical");
+      d.underlaymentAttachmentDefault ??
+      (d.roofSystem === "Duro-Bond" ||
+      isDuroBondTpo(d.roofSystem ?? "", d.attachment ?? "mechanical", d.duroBondTpo)
+        ? "durobond"
+        : "mechanical");
     setUnderlaymentAttachmentDefault(uDefault);
     setUAttach(uDefault);
     setBuildingType(d.buildingType ?? "Commercial");
@@ -1998,6 +2013,8 @@ function EstimatePage() {
   const chainState = (over: Partial<ChainBidState> = {}): ChainBidState => ({
     ...milState(over),
     customSpacing,
+    // Duro-Bond TPO reads plates per 4×8 (Dec 4, 2026): the chain must know the bid's choice.
+    ...(duroBondTpo ? { duroBondTpo: true } : {}),
     ...over,
   });
   /** Write `after`'s design tables, laps and spacings (by section id) over the state as it is now. */
@@ -2158,6 +2175,7 @@ function EstimatePage() {
     attachment,
     extraShipping,
     membraneAdhesiveName: membraneAdhesive,
+    ...(duroBondTpo ? { duroBondTpo: true } : {}),
     sections,
     ...(Object.keys(customSpacing).length ? { customSpacing } : {}),
     accessories,
@@ -4282,7 +4300,12 @@ function EstimatePage() {
                       // Legacy frmHome.LoadAttachmentSystem: the system's fasteners entry plus
                       // the adhesives it has coverage rows for (Duro-Bond: fasteners only).
                       const opts = attachedWithOptions(admin, roofSystem, "roof");
-                      const cur = attachedWithLabel(opts, attachment, membraneAdhesive);
+                      const cur = attachedWithLabel(
+                        opts,
+                        attachment,
+                        membraneAdhesive,
+                        isDuroBondTpo(roofSystem, attachment, duroBondTpo),
+                      );
                       return (
                         <PickOne
                           value={cur}
@@ -4294,12 +4317,22 @@ function EstimatePage() {
                             const o = opts.find((x) => x.label === v);
                             if (!o) return;
                             setAttachment(o.attachment);
+                            setDuroBondTpo(o.duroBondTpo === true);
                             if (o.attachment === "adhered") setMembraneAdhesive(o.adhesiveName);
                             if (o.attachment !== attachment) {
                               snapMilsFor({ attachment: o.attachment });
                               snapSheetsFor({ attachment: o.attachment });
-                              snapChainFor({ attachment: o.attachment });
                             }
+                            // Duro-Bond TPO on or off moves the spacing between inches and plates
+                            // per 4×8 (Dec 4, 2026), so the chain is snapped then too.
+                            if (
+                              o.attachment !== attachment ||
+                              (o.duroBondTpo === true) !== duroBondTpo
+                            )
+                              snapChainFor({
+                                attachment: o.attachment,
+                                duroBondTpo: o.duroBondTpo === true,
+                              });
                           }}
                         />
                       );
@@ -4385,7 +4418,7 @@ function EstimatePage() {
                     // induction plates — the Underlayment screen lists "Section Fastened w/
                     // Durobond" there); otherwise Duro-Last Fasteners, plus the insulation
                     // adhesives only when the MEMBRANE itself is adhered.
-                    const isBond = roofSystem === "Duro-Bond";
+                    const isBond = sectionBond({});
                     const opts = isBond
                       ? [U_ATTACH_LABEL.none]
                       : [
@@ -4526,7 +4559,11 @@ function EstimatePage() {
                       {
                         parapetDefaults,
                         deckType: sectionDefaults.deckType,
-                        bid: { roofSystem, attachment, membraneAdhesiveName: membraneAdhesive },
+                        bid: {
+                          roofSystem,
+                          attachment,
+                          membraneAdhesiveName: membraneAdhesive,
+                        },
                         inheritedMil: sections[0]?.thickness,
                       },
                       admin,
@@ -4908,7 +4945,12 @@ function EstimatePage() {
                     // the bid defaults apply (legacy OverwriteWithDefault); "1. Deck Type" too
                     // (owner's request; legacy leaves DeckType alone — docs §22.30). The copied
                     // mil is checked against the bid system (owner, Sep 30).
-                    const bid = { roofSystem, attachment, membraneAdhesiveName: membraneAdhesive };
+                    const bid = {
+                      roofSystem,
+                      attachment,
+                      membraneAdhesiveName: membraneAdhesive,
+                      duroBondTpo,
+                    };
                     const r0 = applySectionDefaultsToSections(
                       sections,
                       sectionDefaults,
@@ -4969,7 +5011,12 @@ function EstimatePage() {
                 selected={selSection}
                 onSelect={setSelSection}
                 admin={admin}
-                bidDefaults={{ roofSystem, attachment, membraneAdhesiveName: membraneAdhesive }}
+                bidDefaults={{
+                  roofSystem,
+                  attachment,
+                  membraneAdhesiveName: membraneAdhesive,
+                  duroBondTpo,
+                }}
                 colorOptions={colorOptions}
                 fastenerLookup={fastenerLookup}
                 customSpacing={customSpacing}
@@ -5082,10 +5129,7 @@ function EstimatePage() {
                                   ? l.quote
                                     ? `${l.board} : quote “${l.quote.name}”`
                                     : `${l.board} : ${(() => {
-                                        const att = effectiveLayerAttachment(
-                                          l,
-                                          (s.roofSystem ?? roofSystem) === "Duro-Bond",
-                                        );
+                                        const att = effectiveLayerAttachment(l, sectionBond(s));
                                         return att === "mechanical"
                                           ? "Mech"
                                           : att === "durobond"
@@ -5226,10 +5270,7 @@ function EstimatePage() {
                             onSelect={selectLayerTab}
                             deckLabel={stackSec ? `Deck (${stackSec.deckType})` : "Deck"}
                             attachmentOf={(l) =>
-                              effectiveLayerAttachment(
-                                l,
-                                (stackSec?.roofSystem ?? roofSystem) === "Duro-Bond",
-                              )
+                              effectiveLayerAttachment(l, sectionBond(stackSec ?? {}))
                             }
                             tileOf={(board) => admin.underlaymentGroups?.groupIdByBoard?.[board]}
                             quoteText={(l) =>
@@ -5401,9 +5442,7 @@ function EstimatePage() {
                         // Duro-Bond option; other systems pick from the ordinary list.
                         const picked = sections.filter((x) => uSel.includes(x.id));
                         const dbSel =
-                          picked.length > 0
-                            ? picked.some((x) => (x.roofSystem ?? roofSystem) === "Duro-Bond")
-                            : roofSystem === "Duro-Bond";
+                          picked.length > 0 ? picked.some((x) => sectionBond(x)) : sectionBond({});
                         const opts = uAttachOptions(dbSel, picked.length > 1);
                         return (
                           <PickOne
@@ -5476,8 +5515,7 @@ function EstimatePage() {
                             const nextLayers = [...sectionLayers(s)];
                             const idx = Math.min(uTab, nextLayers.length);
                             // Duro-Bond sections always store the forced legacy option (§22.28).
-                            const att: UAttach =
-                              (s.roofSystem ?? roofSystem) === "Duro-Bond" ? "durobond" : uAttach;
+                            const att: UAttach = sectionBond(s) ? "durobond" : uAttach;
                             // The form's layer over the slot's (lib/underlayment-layer.ts): a
                             // quote on the same board survives an attachment change (owner,
                             // Oct 26 — None cleared the tapered quotes); §10.7 containers are
@@ -5982,7 +6020,11 @@ function EstimatePage() {
                 selected={selParapet}
                 onSelect={setSelParapet}
                 admin={admin}
-                bidDefaults={{ roofSystem, attachment, membraneAdhesiveName: membraneAdhesive }}
+                bidDefaults={{
+                  roofSystem,
+                  attachment,
+                  membraneAdhesiveName: membraneAdhesive,
+                }}
                 sections={sections}
                 colorOptions={colorOptions}
                 crewRate={laborRate}

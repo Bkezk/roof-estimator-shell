@@ -397,6 +397,50 @@ describe("§12.0 anchors (captured legacy bid)", () => {
     expect(r.deckNeeds.metal.insulPlates).toBe(0);
   });
 
+  it("Duro-Bond TPO (Dec 4, 2026): a Duro-Tech section welded to plates counts as Duro-Bond: induction plates, no row-style screws or poly plates, no insulation plates", () => {
+    const args = anchorArgs();
+    const tpo = section({
+      length: 188,
+      width: 182,
+      deckType: "Steel",
+      fieldLap: 60,
+      fastenerOc: 6,
+      perimFastenerOc: 8,
+      cornerFastenerOc: 10,
+      enhancementWidthFt: 3,
+      layers: [
+        {
+          board: '1/2" ISO',
+          attachment: "mechanical",
+          fastenersPerBoard: 0,
+          adhesiveName: "",
+          substrate: "",
+        },
+      ],
+    });
+    const r = computeAccessories({
+      ...args,
+      roofSystem: "Duro-Tech TPO",
+      attachment: "mechanical",
+      sections: [tpo],
+      duroBondSection: () => true,
+    });
+    expect(r.deckNeeds.metal.inductionPlates).toBe(6416);
+    expect(r.deckNeeds.metal.fasteners).toBe(6416);
+    expect(r.deckNeeds.metal.polyPlates).toBe(0);
+    expect(r.deckNeeds.metal.insulPlates).toBe(0);
+    // The same section as plain Duro-Tech TPO fasteners reads 6 as inches: screws and poly
+    // plates in rows, no induction plates. That is the count the flag must never reach.
+    const plain = computeAccessories({
+      ...args,
+      roofSystem: "Duro-Tech TPO",
+      attachment: "mechanical",
+      sections: [tpo],
+    });
+    expect(plain.deckNeeds.metal.inductionPlates).toBe(0);
+    expect(plain.deckNeeds.metal.polyPlates).toBeGreaterThan(0);
+  });
+
   it("entered fasteners net the needs and bill by whole boxes (§12.5 shared box count)", () => {
     const st = emptyAccessoriesState();
     st.fastenerQty = {

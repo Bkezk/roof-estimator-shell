@@ -114,7 +114,16 @@ describe("offeredDesignTables", () => {
 describe("clearCustomOnUpstreamChange", () => {
   it("names the upstream keys", () => {
     expect([...SPACING_UPSTREAM_KEYS].sort()).toEqual(
-      ["attachment", "designTable", "fieldLap", "pullTest", "roofSystem", "thickness"].sort(),
+      // Dec 4, 2026: Duro-Bond TPO switches the spacing from inches to plates per 4×8.
+      [
+        "attachment",
+        "designTable",
+        "duroBondTpo",
+        "fieldLap",
+        "pullTest",
+        "roofSystem",
+        "thickness",
+      ].sort(),
     );
   });
   it("drops the section when an upstream key changed", () => {
@@ -260,7 +269,8 @@ describe("wired into the estimator", () => {
     );
     expect(rs.slice(0, 400)).toContain("snapChainFor({");
     expect(route).toContain("snapSheetsFor({ attachment: o.attachment });\n");
-    expect(route).toContain("snapChainFor({ attachment: o.attachment });");
+    // Dec 4, 2026: the Attached With picker also snaps when Duro-Bond TPO goes on or off.
+    expect(route).toContain("attachment: o.attachment,\n                                duroBondTpo: o.duroBondTpo === true,");
     const dt = route.slice(route.indexOf('<Field label="Design Table (psf)">'));
     const field = dt.slice(0, dt.indexOf("</Field>"));
     expect(field).toContain("offeredDesignTables(");

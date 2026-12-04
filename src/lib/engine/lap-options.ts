@@ -15,6 +15,7 @@ import {
   universalFastenerSpacing,
   type MechFastenerRow,
 } from "./fastener-spacing";
+import { fastenerLookupKey } from "./duro-bond-tpo";
 
 /** The legacy cbLapWidth "no lap qualifies for this pull test" entry (FieldLap = 0). */
 export const CHECK_PULL = "Check Pull";
@@ -32,7 +33,10 @@ export const CHECK_PULL = "Check Pull";
 export function legacyLapOptions(
   s: BidSectionInput,
   p: {
-    bidDefaults: Pick<BidInput, "roofSystem" | "attachment" | "membraneAdhesiveName">;
+    bidDefaults: Pick<
+      BidInput,
+      "roofSystem" | "attachment" | "membraneAdhesiveName" | "duroBondTpo"
+    >;
     fastenerLookup: MechFastenerRow[] | undefined;
     admin: Pick<EngineAdminData, "rollGoodWidthMulti" | "labor" | "sheetTabSpacings">;
   },
@@ -58,7 +62,9 @@ export function legacyLapOptions(
         sheetLabel === lt.rollGoodsSheetLabel;
   const isRollWidth = isRollGoodSheet ? rolls.length > 0 || !tabs : !tabs;
   const raw = isRollWidth ? rolls : (tabs ?? []);
-  const rsId = LEGACY_ROOF_SYSTEM_IDS[sys.roofSystem];
+  // Duro-Bond TPO reads Duro-Bond's plates per 4×8 (Dec 4, 2026; duro-bond-tpo.ts).
+  const key = fastenerLookupKey(sys, s.thickness);
+  const rsId = key.rsId;
   const lookup = p.fastenerLookup;
   const options =
     sys.attachment === "mechanical" && rsId && lookup?.length
@@ -66,7 +72,7 @@ export function legacyLapOptions(
           (lap) =>
             universalFastenerSpacing(lookup, {
               roofSystemId: rsId,
-              thickness: s.thickness,
+              thickness: key.thickness,
               designTable: s.designTable ?? 60,
               tabSpacings: [lap],
               pullTest: s.pullTest ?? 0,

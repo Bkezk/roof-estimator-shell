@@ -13,6 +13,7 @@
 import type { PriceMatrix, PriceTier, FreightStep } from "./pricing";
 import type { Band, DualValue } from "./labor";
 import type { SetupBandTable, InspectionBandTable } from "./quantities";
+import { DURO_BOND_TPO_LABEL, DURO_BOND_TPO_SYSTEM } from "./duro-bond-tpo";
 import type { AccessoryRefData, TermColor, EdgeSizeRef } from "./accessories";
 import { buildMetalsRefData, type MetalsRefData } from "./metals";
 import { buildNonDlRefData, type NonDlRefData } from "./nondl";
@@ -1961,6 +1962,8 @@ export interface AttachedWithOption {
   attachment: "mechanical" | "adhered";
   /** The adhesive LongName for an adhered entry; "" for the mechanical one. */
   adhesiveName: string;
+  /** Duro-Bond TPO (Dec 4, 2026; duro-bond-tpo.ts): mechanical, welded to induction plates. */
+  duroBondTpo?: true;
 }
 
 /**
@@ -1981,6 +1984,15 @@ export function attachedWithOptions(
   const out: AttachedWithOption[] = [];
   const mech = rsId !== undefined ? LEGACY_MECH_SYSTEM_LONG_NAME[rsId] : undefined;
   if (mech) out.push({ label: mech, attachment: "mechanical", adhesiveName: "" });
+  // Duro-Bond TPO, a roof's choice only (owner, Dec 4, 2026; duro-bond-tpo.ts): walls keep
+  // Duro-Tech's own attachments.
+  if (roofSystem === DURO_BOND_TPO_SYSTEM && scope === "roof")
+    out.push({
+      label: DURO_BOND_TPO_LABEL,
+      attachment: "mechanical",
+      adhesiveName: "",
+      duroBondTpo: true,
+    });
   const tables = admin?.membraneAdhesives;
   const byName = rsId !== undefined ? tables?.[rsId] : undefined;
   const names = byName
@@ -2000,9 +2012,17 @@ export function attachedWithLabel(
   options: AttachedWithOption[],
   attachment: "mechanical" | "adhered",
   adhesiveName: string,
+  duroBondTpo = false,
 ): string {
   if (attachment === "mechanical") {
-    return options.find((o) => o.attachment === "mechanical")?.label ?? "Mechanically Fastened";
+    if (duroBondTpo) {
+      const bond = options.find((o) => o.duroBondTpo);
+      if (bond) return bond.label;
+    }
+    return (
+      options.find((o) => o.attachment === "mechanical" && !o.duroBondTpo)?.label ??
+      "Mechanically Fastened"
+    );
   }
   return adhesiveName || options.find((o) => o.attachment === "adhered")?.label || "Adhered";
 }

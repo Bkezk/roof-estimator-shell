@@ -219,6 +219,8 @@ export interface SavedBidState {
   maxWindExpected?: number;
   /** Membrane adhesive for fully-adhered bids (defaults to Water Based Adhesive). */
   membraneAdhesiveName?: string;
+  /** Duro-Bond TPO as the bid's Attached With (Dec 4, 2026; engine/duro-bond-tpo.ts). */
+  duroBondTpo?: boolean;
   warrantyName?: string;
   highWind?: boolean;
   highWindTermYears?: number;
@@ -384,6 +386,7 @@ export function savedToBidInput(s: SavedBidState): BidInput {
     roofSystem: s.roofSystem,
     attachment: s.attachment,
     ...(s.membraneAdhesiveName ? { membraneAdhesiveName: s.membraneAdhesiveName } : {}),
+    ...(s.duroBondTpo ? { duroBondTpo: true } : {}),
     sections: s.sections,
     accessories: s.accessories,
     ...(s.accessoriesCalc ? { accessoriesCalc: s.accessoriesCalc } : {}),

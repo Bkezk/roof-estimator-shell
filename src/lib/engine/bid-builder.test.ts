@@ -3901,6 +3901,102 @@ describe("Duro-Tech TPO — the web's sixth roof system (docs §22.34)", () => {
     const r = computeEstimate(buildEstimateInputs(bid(), admin).inputs);
     expect(r.installHours).toBeCloseTo(INSTALL, 6);
   });
+
+  // Duro-Bond TPO (owner, Dec 4, 2026; duro-bond-tpo.ts): welded to induction plates as Duro-Bond
+  // is, with its own labor numbers; the membrane stays Duro-Tech's roll goods and price.
+  describe("Duro-Bond TPO", () => {
+    const bondAdmin: EngineAdminData = {
+      ...tpoAdmin,
+      labor: {
+        ...tpoAdmin.labor,
+        "Duro-Tech TPO|durobond": buildLaborTables(
+          {
+            roof_system: "Duro-Tech TPO",
+            attachment: "durobond",
+            duro_bond_base_labor: {
+              sheet_layout_hr: 12,
+              single_fastener_time_min_per_fastener_by_deck: { Wood: 0.5, Steel: 0.6 },
+            },
+          },
+          deckOrder,
+        ),
+      },
+    };
+    const plates = { fastenerOc: 6, perimFastenerOc: 8, cornerFastenerOc: 10 };
+    const bondBid = (over: Partial<BidSectionInput> = {}, bidOver: Partial<BidInput> = {}) =>
+      bid({
+        roofSystem: "Duro-Tech TPO",
+        ...bidOver,
+        sections: [
+          {
+            ...bid().sections[0]!,
+            thickness: 60,
+            fieldLap: 120,
+            ...plates,
+            layers: [
+              {
+                board: '1/2" ISO',
+                attachment: "mechanical",
+                fastenersPerBoard: 0,
+                adhesiveName: "",
+                substrate: "",
+              },
+            ],
+            ...over,
+          },
+        ],
+      });
+
+    it("bills the Duro-Bond section labor from its own numbers: plates per 4×8 and the deck's minutes", () => {
+      const { inputs, warnings } = buildEstimateInputs(bondBid({ duroBondTpo: true }), bondAdmin);
+      const s = inputs.sections[0]!;
+      expect(s.duroBond).toEqual({
+        layoutTime: 12,
+        mechSheetMulti: expect.any(Number),
+        fastenerCount: expect.any(Number),
+        singleFastenerTime: 0.5 / 60,
+      });
+      expect(warnings.join(" ")).not.toContain("Duro-Bond TPO labor table");
+      // The same section as a Duro-Bond roof counts the same plates ("calculates the same").
+      const asDuroBond = buildEstimateInputs(bondBid({}, { roofSystem: "Duro-Bond" }), {
+        ...bondAdmin,
+        labor: {
+          ...bondAdmin.labor,
+          "Duro-Bond|mechanical": bondAdmin.labor["Duro-Tech TPO|durobond"]!,
+        },
+      }).inputs.sections[0]!.duroBond;
+      expect(s.duroBond!.fastenerCount).toBe(asDuroBond!.fastenerCount);
+      expect(s.duroBond!.fastenerCount).toBeGreaterThan(400);
+      // The membrane is Duro-Tech's: the same roll-goods quantity and flat price as without it.
+      const plain = buildEstimateInputs(bondBid(), bondAdmin).inputs;
+      expect(s.membraneWithOverlap).toBeCloseTo(plain.sections[0]!.membraneWithOverlap, 6);
+      expect(inputs.duroLastMaterial).toBeCloseTo(plain.duroLastMaterial, 6);
+      expect(plain.sections[0]!.duroBond).toBeUndefined();
+    });
+
+    it("takes the bid's Duro-Bond TPO unless the section says otherwise; only mechanically attached Duro-Tech", () => {
+      expect(
+        buildEstimateInputs(bondBid({}, { duroBondTpo: true }), bondAdmin).inputs.sections[0]!
+          .duroBond,
+      ).toBeDefined();
+      expect(
+        buildEstimateInputs(bondBid({ duroBondTpo: false }, { duroBondTpo: true }), bondAdmin)
+          .inputs.sections[0]!.duroBond,
+      ).toBeUndefined();
+      expect(
+        buildEstimateInputs(bondBid({ duroBondTpo: true, attachment: "adhered" }), bondAdmin).inputs
+          .sections[0]!.duroBond,
+      ).toBeUndefined();
+    });
+
+    it("an older bid's frozen pricing with no Duro-Bond TPO numbers says so and falls back", () => {
+      const { inputs, warnings } = buildEstimateInputs(bondBid({ duroBondTpo: true }), tpoAdmin);
+      expect(inputs.sections[0]!.duroBond).toBeUndefined();
+      expect(warnings.join(" ")).toContain(
+        'Duro-Bond TPO labor table has no layout / fastening times — section "',
+      );
+    });
+  });
 });
 
 describe("Non-DL TPO / EPDM Rubber — non-Duro-Last membranes (docs §22.35)", () => {

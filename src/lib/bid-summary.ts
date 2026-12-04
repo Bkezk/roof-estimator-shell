@@ -26,6 +26,7 @@ import {
   roofSystemHasComplexity,
   sectionLayers,
 } from "@/lib/engine/bid-builder";
+import { DURO_BOND_TPO_LABEL } from "@/lib/engine/duro-bond-tpo";
 import type { AccessoryReviewLine } from "@/lib/engine/accessories";
 import { TERMINATION_ID_BY_LABEL } from "@/lib/engine/accessories";
 import type { EngineAdminData } from "@/lib/engine/adapters";
@@ -507,6 +508,7 @@ const bidSystem = (s: SavedBidState) => ({
   roofSystem: s.roofSystem,
   attachment: s.attachment,
   ...(s.membraneAdhesiveName ? { membraneAdhesiveName: s.membraneAdhesiveName } : {}),
+  ...(s.duroBondTpo ? { duroBondTpo: true } : {}),
 });
 
 function sectionSystem(s: SavedBidState, x: BidSectionInput) {
@@ -528,20 +530,20 @@ function sectionsStep({ state: s, computed: c, admin }: BidSummaryInput): StepBo
     const a = x.length * x.width;
     area += a;
     hrs += h;
-    // Duro-Bond (legacy RoofSystem id 2) enters plates per 4×8 board, the rest an on-centre.
-    const oc =
-      sys.rsId === 2
-        ? `${num(x.fastenerOc)} / 4×8`
-        : x.fastenerOc
-          ? `${num(x.fastenerOc)}" OC`
-          : "";
+    // Duro-Bond (legacy RoofSystem id 2) and Duro-Bond TPO (Dec 4, 2026) enter plates per 4×8
+    // board, the rest an on-centre.
+    const oc = sys.duroBond
+      ? `${num(x.fastenerOc)} / 4×8`
+      : x.fastenerOc
+        ? `${num(x.fastenerOc)}" OC`
+        : "";
     return [
       x.name,
       `${num(x.length)} × ${num(x.width)}`,
       num(a),
       x.deckType,
       sys.roofSystem,
-      attachLabel(sys.attachment),
+      sys.duroBondTpo ? DURO_BOND_TPO_LABEL : attachLabel(sys.attachment),
       numB(x.thickness),
       x.color,
       numB(x.pullTest),
@@ -677,7 +679,7 @@ function underlaymentStep({ state: s, computed: c }: BidSummaryInput): StepBody 
   let quotes = 0;
   const rows = withLayers.map((x) => {
     const layers = sectionLayers(x);
-    const isDuroBond = sectionSystem(s, x).roofSystem === "Duro-Bond";
+    const isDuroBond = sectionSystem(s, x).duroBond;
     const h = (per[x.id]?.adjusted ?? 0) + (per[x.id]?.quote ?? 0);
     const q = layers.reduce((n, l) => n + (l.quote ? quotePrice(l.quote) : 0), 0);
     const a = x.length * x.width;

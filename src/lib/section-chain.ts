@@ -35,6 +35,7 @@ import {
   type MechFastenerRow,
 } from "@/lib/engine/fastener-spacing";
 import { legacyLapOptions } from "@/lib/engine/lap-options";
+import { fastenerLookupKey, fastenerSystemName, isDuroBondTpo } from "@/lib/engine/duro-bond-tpo";
 import type { SheetAdmin } from "@/lib/bid-sheets";
 import type { SavedBidState } from "@/lib/proposal-bid";
 
@@ -79,6 +80,8 @@ export function nearestDesignTable(offered: readonly number[], wanted: number): 
 export const SPACING_UPSTREAM_KEYS: readonly (keyof BidSectionInput)[] = [
   "roofSystem",
   "attachment",
+  // Duro-Bond TPO (Dec 4, 2026): plates per 4×8, not inches.
+  "duroBondTpo",
   "thickness",
   "designTable",
   "fieldLap",
@@ -117,14 +120,16 @@ export function clearCustomOnUpstreamChange(
 export function derivedSpacing(
   lookup: MechFastenerRow[] | null | undefined,
   s: BidSectionInput,
-  sys: { roofSystem: string; attachment: string },
+  sys: { roofSystem: string; attachment: string; duroBondTpo?: boolean },
 ): Partial<Pick<BidSectionInput, "fastenerOc" | "perimFastenerOc" | "cornerFastenerOc">> {
-  const rsId = LEGACY_ROOF_SYSTEM_IDS[sys.roofSystem];
+  // Duro-Bond TPO: Duro-Bond's plates per 4×8 (Dec 4, 2026; duro-bond-tpo.ts).
+  const key = fastenerLookupKey(sys, s.thickness);
+  const rsId = key.rsId;
   if (!lookup?.length || !rsId || sys.attachment !== "mechanical" || !s.pullTest || s.pullTest <= 0)
     return {};
   const base = {
     roofSystemId: rsId,
-    thickness: s.thickness,
+    thickness: key.thickness,
     designTable: s.designTable ?? 60,
     tabSpacings: [s.fieldLap],
     pullTest: s.pullTest,
@@ -143,7 +148,12 @@ export function derivedSpacing(
 
 /** The bid state the chain checks (a `SavedBidState` or the estimator's live equivalent). */
 export type ChainBidState = Pick<SavedBidState, "roofSystem" | "attachment" | "sections"> &
-  Partial<Pick<SavedBidState, "membraneAdhesiveName" | "sectionDefaults" | "customSpacing">>;
+  Partial<
+    Pick<
+      SavedBidState,
+      "membraneAdhesiveName" | "sectionDefaults" | "customSpacing" | "duroBondTpo"
+    >
+  >;
 
 const sectionLabel = (s: Pick<BidSectionInput, "name">, i: number) => {
   const n = (s.name ?? "").trim();
@@ -183,6 +193,7 @@ export function snapBidChain<T extends ChainBidState>(
     roofSystem: state.roofSystem,
     attachment: state.attachment,
     membraneAdhesiveName: state.membraneAdhesiveName ?? "",
+    ...(state.duroBondTpo ? { duroBondTpo: true } : {}),
   };
   // legacyLapOptions reads the full admin shape; the guard's slice is what it touches.
   const lapAdmin = {
@@ -195,16 +206,22 @@ export function snapBidChain<T extends ChainBidState>(
   let touched = false;
   const sections = state.sections.map((s, i) => {
     const sys = resolveSectionSystem(bid, s);
-    const rsId = LEGACY_ROOF_SYSTEM_IDS[sys.roofSystem];
+    const rsId = fastenerLookupKey(sys, s.thickness).rsId;
     if (sys.attachment !== "mechanical" || !rsId) return s;
     const who = sectionLabel(s, i);
     let next = s;
     // (a) The design table.
     const table = next.designTable ?? 60;
-    const offered = offeredDesignTables(lookup, rsId, next.thickness);
+    const offered = offeredDesignTables(
+      lookup,
+      rsId,
+      fastenerLookupKey(sys, next.thickness).thickness,
+    );
     if (offered.length && !offered.includes(table)) {
       const to = nearestDesignTable(offered, table);
-      changes.push(tableNotOffered(who, table, sys.roofSystem, next.thickness, offered, to));
+      changes.push(
+        tableNotOffered(who, table, fastenerSystemName(sys), next.thickness, offered, to),
+      );
       next = { ...next, designTable: to };
     }
     // (b) The lap, from the list the (possibly new) table and the pull test leave.
@@ -214,7 +231,7 @@ export function snapBidChain<T extends ChainBidState>(
       admin: lapAdmin,
     });
     const kind = lap.isRollWidth ? "roll width" : "tab spacing";
-    const at = `${sys.roofSystem} ${next.thickness} mil at ${next.designTable ?? 60} psf with a ${next.pullTest ?? 0} lb pull test`;
+    const at = `${fastenerSystemName(sys)} ${next.thickness} mil at ${next.designTable ?? 60} psf with a ${next.pullTest ?? 0} lb pull test`;
     if (lap.raw.length > 0) {
       if (lap.checkPull) {
         if (next.fieldLap !== 0) {
@@ -232,7 +249,7 @@ export function snapBidChain<T extends ChainBidState>(
     // (c) The derived spacing, unless the estimator typed this section's own.
     if (!custom[s.id]) {
       const d = derivedSpacing(lookup, next, sys);
-      const unit = sys.rsId === 2 ? " per 4x8" : '"';
+      const unit = sys.duroBond ? " per 4x8" : '"';
       const parts: string[] = [];
       if (d.fastenerOc !== undefined && d.fastenerOc !== next.fastenerOc)
         parts.push(
@@ -256,17 +273,26 @@ export function snapBidChain<T extends ChainBidState>(
   });
 
   let sectionDefaults = state.sectionDefaults;
-  const bidRsId = LEGACY_ROOF_SYSTEM_IDS[bid.roofSystem];
+  const bidSys = {
+    roofSystem: bid.roofSystem,
+    attachment: bid.attachment,
+    duroBondTpo: isDuroBondTpo(bid.roofSystem, bid.attachment, bid.duroBondTpo),
+  };
+  const bidRsId = fastenerLookupKey(bidSys, sectionDefaults?.thickness ?? 0).rsId;
   if (sectionDefaults && bid.attachment === "mechanical" && bidRsId) {
     const table = sectionDefaults.designTable ?? 60;
-    const offered = offeredDesignTables(lookup, bidRsId, sectionDefaults.thickness);
+    const offered = offeredDesignTables(
+      lookup,
+      bidRsId,
+      fastenerLookupKey(bidSys, sectionDefaults.thickness).thickness,
+    );
     if (offered.length && !offered.includes(table)) {
       const to = nearestDesignTable(offered, table);
       changes.push(
         tableNotOffered(
           "Roof-section default",
           table,
-          bid.roofSystem,
+          fastenerSystemName(bidSys),
           sectionDefaults.thickness,
           offered,
           to,
