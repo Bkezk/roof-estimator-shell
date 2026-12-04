@@ -35,6 +35,7 @@
  *     money the site cannot match to a plan is told to the admins and managers.
  *   - The alarms have a kind of their own that no tick turns off (PLAN_MONEY_ALARM_KIND).
  */
+import { AUTO_RENEW_CHECKOUT_LINE } from "@/lib/roof-care-auto-renew";
 import { longDay } from "@/lib/followup-rules";
 import { PLAN_MONEY_ALARM_KIND } from "@/lib/notice-types";
 import { planName, planNumberLabel } from "@/lib/roof-care-plan";
@@ -112,6 +113,11 @@ export interface CheckoutAsk {
    * same quarter hour the page's key is made from (cardPageTimes).
    */
   expires_at?: number;
+  /**
+   * Dec 4, 2026: the plan has automatic renewal (roof-care-auto-renew.ts). Stripe makes a
+   * customer and saves the card for the next years' charges, and its page says so.
+   */
+  save_card?: boolean;
 }
 
 // ── A card page's own life (Nov 26, the audit's number 1) ───────────────────────────────────
@@ -242,6 +248,13 @@ export function checkoutForm(a: CheckoutAsk): URLSearchParams {
   // Nov 26 (the audit's number 4): the price is in US dollars for everyone. Left on, Stripe
   // can charge a customer abroad in their own money, and the site would not know the payment.
   f.set("adaptive_pricing[enabled]", "false");
+  // Dec 4, 2026: automatic renewal. The card is saved for charges made later without the
+  // customer (off_session), and Stripe's page says why, beside its Pay button.
+  if (a.save_card) {
+    f.set("customer_creation", "always");
+    f.set("payment_intent_data[setup_future_usage]", "off_session");
+    f.set("custom_text[submit][message]", AUTO_RENEW_CHECKOUT_LINE);
+  }
   return f;
 }
 
@@ -287,6 +300,38 @@ export function eventSessionId(event: unknown): string | null {
   )?.["object"] as Record<string, unknown> | undefined;
   const id = o?.["id"];
   return typeof id === "string" && id.startsWith("cs_") ? id : null;
+}
+
+/**
+ * The customer and the payment a paid page made, when Stripe made a customer for it (Dec 4,
+ * 2026: a plan with automatic renewal; checkoutForm `save_card`). Null otherwise.
+ */
+export function savedCardEvent(
+  event: unknown,
+): { customer: string; payment_intent: string } | null {
+  const o = (
+    ((event ?? {}) as Record<string, unknown>)["data"] as Record<string, unknown> | undefined
+  )?.["object"] as Record<string, unknown> | undefined;
+  const customer = o?.["customer"];
+  const pi = o?.["payment_intent"];
+  return typeof customer === "string" &&
+    customer.startsWith("cus_") &&
+    typeof pi === "string" &&
+    pi.startsWith("pi_")
+    ? { customer, payment_intent: pi }
+    : null;
+}
+
+/** The saved card out of a PaymentIntent read with its payment method expanded. */
+export function savedCardOf(pi: unknown): { id: string; brand: string; last4: string } | null {
+  const pm = ((pi ?? {}) as Record<string, unknown>)["payment_method"];
+  if (!pm || typeof pm !== "object") return null;
+  const m = pm as Record<string, unknown>;
+  const card = (m["card"] ?? {}) as Record<string, unknown>;
+  const id = typeof m["id"] === "string" ? m["id"] : "";
+  const last4 = typeof card["last4"] === "string" ? card["last4"] : "";
+  if (!id.startsWith("pm_")) return null;
+  return { id, brand: typeof card["brand"] === "string" ? card["brand"] : "", last4 };
 }
 
 /**

@@ -131,8 +131,10 @@ describe("the terms the customer agrees to", () => {
     // no guarantee that every problem will be found. roof-care-terms-dec01.test.ts.)
     // (Dec 1, later: version 2026-12-01.2. Term 9 no longer names leak call travel, and the last
     // term names a leak from a condition we reported. The same test file.)
-    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-01.2");
-    expect(ROOF_CARE_TERMS).toHaveLength(11);
+    // (Dec 4, 2026: version 2026-12-04.1. Term 10 names automatic renewal and a twelfth term is
+    // its terms; owner: "go with option A". roof-care-auto-renew-dec04.test.ts.)
+    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-04.1");
+    expect(ROOF_CARE_TERMS).toHaveLength(12);
     expect(ROOF_CARE_TERMS[1]).toBe(
       "The yearly price is paid in full before the plan starts. We send one invoice for the year.",
     );

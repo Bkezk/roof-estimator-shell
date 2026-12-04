@@ -56,6 +56,7 @@ import { Route as OpportunitiesRequestsRouteImport } from './routes/opportunitie
 import { Route as PayTokenRouteImport } from './routes/pay.$token'
 import { Route as PropertiesIdRouteImport } from './routes/properties_.$id'
 import { Route as ProspectLeadsRouteImport } from './routes/prospect_.leads'
+import { Route as RenewalTokenRouteImport } from './routes/renewal.$token'
 import { Route as ServiceBoardRouteImport } from './routes/service.board'
 import { Route as ServiceInvoicesRouteImport } from './routes/service.invoices'
 import { Route as ServiceTodayRouteImport } from './routes/service.today'
@@ -301,6 +302,11 @@ const ProspectLeadsRoute = ProspectLeadsRouteImport.update({
   path: '/prospect/leads',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RenewalTokenRoute = RenewalTokenRouteImport.update({
+  id: '/renewal/$token',
+  path: '/renewal/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ServiceBoardRoute = ServiceBoardRouteImport.update({
   id: '/board',
   path: '/board',
@@ -395,6 +401,7 @@ export interface FileRoutesByFullPath {
   '/pay/$token': typeof PayTokenRoute
   '/properties/$id': typeof PropertiesIdRoute
   '/prospect/leads': typeof ProspectLeadsRoute
+  '/renewal/$token': typeof RenewalTokenRoute
   '/service/board': typeof ServiceBoardRoute
   '/service/invoices': typeof ServiceInvoicesRoute
   '/service/today': typeof ServiceTodayRoute
@@ -453,6 +460,7 @@ export interface FileRoutesByTo {
   '/pay/$token': typeof PayTokenRoute
   '/properties/$id': typeof PropertiesIdRoute
   '/prospect/leads': typeof ProspectLeadsRoute
+  '/renewal/$token': typeof RenewalTokenRoute
   '/service/board': typeof ServiceBoardRoute
   '/service/invoices': typeof ServiceInvoicesRoute
   '/service/today': typeof ServiceTodayRoute
@@ -512,6 +520,7 @@ export interface FileRoutesById {
   '/pay/$token': typeof PayTokenRoute
   '/properties_/$id': typeof PropertiesIdRoute
   '/prospect_/leads': typeof ProspectLeadsRoute
+  '/renewal/$token': typeof RenewalTokenRoute
   '/service/board': typeof ServiceBoardRoute
   '/service/invoices': typeof ServiceInvoicesRoute
   '/service/today': typeof ServiceTodayRoute
@@ -572,6 +581,7 @@ export interface FileRouteTypes {
     | '/pay/$token'
     | '/properties/$id'
     | '/prospect/leads'
+    | '/renewal/$token'
     | '/service/board'
     | '/service/invoices'
     | '/service/today'
@@ -630,6 +640,7 @@ export interface FileRouteTypes {
     | '/pay/$token'
     | '/properties/$id'
     | '/prospect/leads'
+    | '/renewal/$token'
     | '/service/board'
     | '/service/invoices'
     | '/service/today'
@@ -688,6 +699,7 @@ export interface FileRouteTypes {
     | '/pay/$token'
     | '/properties_/$id'
     | '/prospect_/leads'
+    | '/renewal/$token'
     | '/service/board'
     | '/service/invoices'
     | '/service/today'
@@ -747,6 +759,7 @@ export interface RootRouteChildren {
   PayTokenRoute: typeof PayTokenRoute
   PropertiesIdRoute: typeof PropertiesIdRoute
   ProspectLeadsRoute: typeof ProspectLeadsRoute
+  RenewalTokenRoute: typeof RenewalTokenRoute
   SetupQrRoute: typeof SetupQrRoute
   ApiCronLeadsRoute: typeof ApiCronLeadsRoute
   ApiCronLeadsImportRoute: typeof ApiCronLeadsImportRoute
@@ -1086,6 +1099,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProspectLeadsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/renewal/$token': {
+      id: '/renewal/$token'
+      path: '/renewal/$token'
+      fullPath: '/renewal/$token'
+      preLoaderRoute: typeof RenewalTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/service/board': {
       id: '/service/board'
       path: '/board'
@@ -1215,6 +1235,7 @@ const rootRouteChildren: RootRouteChildren = {
   PayTokenRoute: PayTokenRoute,
   PropertiesIdRoute: PropertiesIdRoute,
   ProspectLeadsRoute: ProspectLeadsRoute,
+  RenewalTokenRoute: RenewalTokenRoute,
   SetupQrRoute: SetupQrRoute,
   ApiCronLeadsRoute: ApiCronLeadsRoute,
   ApiCronLeadsImportRoute: ApiCronLeadsImportRoute,

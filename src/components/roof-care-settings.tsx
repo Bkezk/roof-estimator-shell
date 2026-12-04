@@ -89,6 +89,7 @@ const GROUPS: { title: string; keys: SettingKey[] }[] = [
       "min_price_sqft",
       "card_fee_pct",
       "card_fee_flat",
+      "auto_renew_discount_pct",
     ],
   },
   {

@@ -352,6 +352,8 @@ describe("b. an email to somebody with no bell is never held", () => {
     expect(found.sort()).toEqual([
       // A notice to one of us, who has it in the bell too: the only one that may wait.
       "src/lib/notify.server.ts: staff",
+      // Dec 4, 2026: the confirmation that automatic renewal is off, kept by the customer.
+      "src/lib/roof-care-auto-renew.functions.ts: customer",
       // The Roof Care agreement and receipt.
       "src/lib/roof-care-email.server.ts: customer",
       // "We measured your roof", and the card payment link.

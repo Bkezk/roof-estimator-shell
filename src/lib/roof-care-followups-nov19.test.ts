@@ -223,6 +223,10 @@ describe("9. the sign-up shows one price, and nothing of the drive", () => {
       // (Nov 20: the roof size the map has for the property, which the typed size is checked
       // against. None on this property.)
       map_sqft: null,
+      // (Dec 4, 2026: the automatic renewal discount, its Setup box and each plan's dollars.
+      // Not read here, so none: a discount is never made up.)
+      auto_renew_pct: null,
+      auto_renew_off: { watch: 0, care: 0, guard: 0 },
     });
     // Not the hours, the miles, the list price, what the distance adds, or that it adds anything.
     const sent = JSON.stringify(o);

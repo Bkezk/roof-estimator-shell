@@ -40,6 +40,7 @@ import {
 } from "@/lib/roof-care-pay-link";
 import { publicPayPage, publicPayStart } from "@/lib/roof-care-pay-link.functions";
 import { money0 } from "@/lib/roof-care-price";
+import { AUTO_RENEW_HEADING, AUTO_RENEW_TICK } from "@/lib/roof-care-auto-renew";
 
 const errText = (e: unknown) => (e instanceof Error && e.message ? e.message : PUBLIC_TRY_AGAIN);
 
@@ -63,6 +64,8 @@ export function PublicPayPage({ token }: { token: string }) {
   // Nov 26: true once the quick looks are done and the plan is still not paid. The thanks are
   // taken down then, and the button comes back.
   const [looksDone, setLooksDone] = useState(false);
+  // Dec 4, 2026: the customer's automatic renewal tick; it starts unticked.
+  const [autoRenew, setAutoRenew] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -102,7 +105,7 @@ export function PublicPayPage({ token }: { token: string }) {
     if (opening) return;
     setOpening(true);
     setProblem(null);
-    start({ data: { token } })
+    start({ data: { token, ...(autoRenew ? { auto_renew: true } : {}) } })
       .then((r) => window.location.assign(r.url))
       .catch((e) => {
         setProblem(errText(e));
@@ -159,6 +162,36 @@ export function PublicPayPage({ token }: { token: string }) {
           data-pay="unconfirmed"
         >
           {PAY_NOT_CONFIRMED}
+        </p>
+      )}
+      {/* Dec 4, 2026: automatic renewal, offered beside its own terms, set off in a box of its
+          own, before the card is taken (Kentucky KRS 365.402, Tennessee 47-18-133). */}
+      {view && payPageOffersPay(view) && facts?.auto_renew && !facts.auto_renew.on && (
+        <section
+          className="space-y-2 rounded-lg border-2 border-[var(--pub-warn)] bg-[color-mix(in_srgb,var(--pub-warn)_12%,transparent)] p-4 text-base text-[var(--flyer-ink)]"
+          data-pay="auto-renew"
+        >
+          <h2 className="font-semibold">{AUTO_RENEW_HEADING}, optional</h2>
+          <ul className="list-disc space-y-1 pl-5">
+            {facts.auto_renew.offer.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border border-[var(--pub-line)] bg-[var(--pub-paper)] p-3 font-semibold">
+            <input
+              type="checkbox"
+              className="mt-1 h-5 w-5 shrink-0"
+              checked={autoRenew}
+              onChange={(e) => setAutoRenew(e.target.checked)}
+              data-pay="auto-renew-tick"
+            />
+            <span>{AUTO_RENEW_TICK}</span>
+          </label>
+        </section>
+      )}
+      {view && payPageOffersPay(view) && facts?.auto_renew?.on && (
+        <p className="text-base text-[var(--flyer-ink)]" data-pay="auto-renew-on">
+          You chose automatic renewal: your card is saved for each next year of your plan.
         </p>
       )}
       {view && payPageOffersPay(view) && (

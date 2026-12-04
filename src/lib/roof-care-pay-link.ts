@@ -112,6 +112,12 @@ export interface PublicPayFacts {
   runs_until: string | null;
   /** True on the local test server only: made-up facts, and nothing can be paid. */
   sample?: boolean;
+  /**
+   * Dec 4, 2026: automatic renewal on the page that pays. `offer`: its terms, shown beside its
+   * own tick, while the year can be paid here and the plan can have it; `on`: already chosen.
+   * Absent or null: not offered (a quoted price, a plan paid another way).
+   */
+  auto_renew?: { offer: string[]; on: boolean } | null;
 }
 
 export const PAY_PAGE_TITLE = "Pay for your Roof Care plan";

@@ -72,6 +72,8 @@ const S = (over: Partial<RoofCareSettings> = {}): RoofCareSettings => ({
   // (Nov 19, night: what a card payment costs, taken off a refund. Blank here.)
   card_fee_pct: null,
   card_fee_flat: null,
+  // Dec 4, 2026: the automatic renewal discount. Blank here, as before it existed.
+  auto_renew_discount_pct: null,
   // Nov 20: the two boxes of the plan's own trip rate. Blank here, as before they existed.
   trip_charge_per_hour: null,
   trip_charge_per_mile: null,

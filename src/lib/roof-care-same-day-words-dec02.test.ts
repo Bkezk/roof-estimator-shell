@@ -30,6 +30,7 @@ import {
   ROOF_CARE_TERMS_VERSION,
 } from "@/lib/roof-care-plan";
 import { SAME_DAY_CHOICE, SAME_DAY_OTHERWISE } from "@/lib/roof-care-same-day";
+import { ROOF_CARE_TERMS_PAST } from "@/lib/roof-care-terms-history";
 
 const flat = (s: string) => s.replace(/\s+/g, " ");
 const CARD = flat(readFileSync("src/components/roof-care/plan-card.tsx", "utf8"));
@@ -153,8 +154,11 @@ describe("what was left alone", () => {
     }
   });
   it("no term of the plan promises a same day inspection, and the terms are as they were", () => {
-    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-01.2");
-    for (const t of ROOF_CARE_TERMS) {
+    // Dec 4, 2026: version 2026-12-04.1 (automatic renewal) came after; it promises no same
+    // day inspection either. The Dec 2 work changed no term: the set of that day is filed.
+    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-04.1");
+    expect(ROOF_CARE_TERMS_PAST["2026-12-01.2"]).toBeDefined();
+    for (const t of [...ROOF_CARE_TERMS, ...ROOF_CARE_TERMS_PAST["2026-12-01.2"]!]) {
       expect(t.toLowerCase()).not.toContain("same day");
       expect(t.toLowerCase()).not.toContain("as soon as");
     }

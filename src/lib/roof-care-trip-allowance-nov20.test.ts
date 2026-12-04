@@ -63,7 +63,9 @@ describe("the agreement", () => {
     // no guarantee that every problem will be found. roof-care-terms-dec01.test.ts.)
     // (Dec 1, later: version 2026-12-01.2. Term 9 no longer names leak call travel, and the last
     // term names a leak from a condition we reported. The same test file.)
-    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-01.2");
+    // (Dec 4, 2026: version 2026-12-04.1. Term 10 names automatic renewal and a twelfth term is
+    // its terms; owner: "go with option A". roof-care-auto-renew-dec04.test.ts.)
+    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-04.1");
     expect(ROOF_CARE_TERMS[6]).toBe(
       "You give us access to the roof on the agreed day. The first visit in a plan year that we cannot do because we could not get on the roof is rescheduled at no charge. After that, the return trip is charged at our trip rate, and what is left of the plan's minor repairs amount is used toward it first.",
     );

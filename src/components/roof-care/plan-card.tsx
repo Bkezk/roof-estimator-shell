@@ -280,6 +280,13 @@ import {
   type RoofCarePlan,
 } from "@/lib/roof-care-plan";
 import {
+  AUTO_RENEW_HEADING,
+  AUTO_RENEW_TICK,
+  autoRenewLine,
+  autoRenewOffer,
+} from "@/lib/roof-care-auto-renew";
+import { turnOffAutoRenew } from "@/lib/roof-care-auto-renew.functions";
+import {
   addRoofCareStorm,
   closeOutRoofCarePlan,
   confirmRoofCareSize,
@@ -1334,6 +1341,8 @@ export function RoofCareCard({
                     {cardPaidWords(active.card_paid)}
                   </p>
                 )}
+                {/* Dec 4, 2026: automatic renewal, with the office's Turn off. */}
+                {office && <AutoRenewRow siteId={siteId} plan={active} />}
                 {office && active.pay_first && active.email && !emailWaits && (
                   <PlanEmailLine siteId={siteId} plan={active} paid />
                 )}
@@ -2260,6 +2269,81 @@ function PlanBenefits({ plan, today, open }: { plan: RoofCarePlan; today: string
 }
 
 /** Where the agreement and the receipt went, and the box that gives or corrects the address. */
+/**
+ * Automatic renewal on the plan (Dec 4, 2026; roof-care-auto-renew.ts): on with its card, or
+ * turned off. The office turns it off here, a press and a second press to be sure; the customer
+ * is emailed a confirmation. Nothing turns it on here: that is the customer's own tick.
+ */
+function AutoRenewRow({ siteId, plan }: { siteId: string; plan: RoofCarePlan }) {
+  const qc = useQueryClient();
+  const offFn = useServerFn(turnOffAutoRenew);
+  const [sure, setSure] = useState(false);
+  const off = useMutation({
+    mutationFn: () => offFn({ data: { plan_id: plan.id } }),
+    onSuccess: (r) => {
+      setSure(false);
+      toast.success(r.emailed ? `${r.message} The customer was emailed.` : r.message);
+      void qc.invalidateQueries({ queryKey: roofCarePlansKey(siteId) });
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
+  });
+  const a = plan.auto_renew;
+  const line = a
+    ? autoRenewLine({
+        auto_renew: a.on,
+        card_brand: a.card_brand,
+        card_last4: a.card_last4,
+        auto_renew_off_at: a.off_at,
+      })
+    : null;
+  if (!line) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs" data-roof-care-auto-renew>
+      <span>{line}</span>
+      {a?.on && plan.status !== "ended" && (
+        <>
+          {sure ? (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                className="h-9"
+                disabled={off.isPending}
+                onClick={() => off.mutate()}
+                data-action="auto-renew-off-sure"
+              >
+                {off.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
+                Yes, turn it off
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-9"
+                onClick={() => setSure(false)}
+              >
+                Keep it on
+              </Button>
+            </>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-9"
+              onClick={() => setSure(true)}
+              data-action="auto-renew-off"
+            >
+              Turn off automatic renewal
+            </Button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function PlanEmailLine({
   siteId,
   plan,
@@ -3170,6 +3254,8 @@ function SignUpDialog({
   // How they pay for the year (owner, Nov 19: "by check or card either one during sign up").
   const [payMethod, setPayMethod] = useState<PayMethod | null>(prefill?.pay_method ?? null);
   const [payNote, setPayNote] = useState("");
+  // Dec 4, 2026: the customer's automatic renewal tick; it starts unticked.
+  const [autoRenew, setAutoRenew] = useState(false);
   const offerFn = useServerFn(roofCareOffer);
   const signFn = useServerFn(signUpRoofCare);
   // Nov 30, 2026 (the audit of that day, number 1): opened from a public request, the window
@@ -3234,6 +3320,19 @@ function SignUpDialog({
         ? quotedOffers(quoted)
         : [];
   const emailBad = email.trim() !== "" && !looksLikeEmail(email.trim());
+  // Dec 4, 2026: automatic renewal is offered for a plan paid by card at a price-list price,
+  // signed with the customer here (not from a public request), and only once a plan is picked:
+  // its box shows that plan's own amounts.
+  const pickedOffer = plan && !stale ? plans.find((o) => o.plan === plan) : undefined;
+  const autoRenewOffered = payMethod === "card" && quoted == null && !prefill && !!pickedOffer;
+  const autoRenewLines = pickedOffer
+    ? autoRenewOffer({
+        plan: pickedOffer.plan,
+        price: pickedOffer.price,
+        discount: offer?.auto_renew_off?.[pickedOffer.plan] ?? 0,
+        pct: offer?.auto_renew_pct ?? null,
+      })
+    : null;
   const mapSqft = offer?.map_sqft ?? null;
   const sizeCheck =
     offer && !stale && size != null && plans.length > 0 ? sizeAgainstMap(size, mapSqft) : "ok";
@@ -3287,6 +3386,8 @@ function SignUpDialog({
         // Dec 1, 2026: the ticket this window was opened on is not one of the person's "other
         // jobs" for the same day inspection. The server checks it against the property.
         ...(ticketId ? { job_id: ticketId } : {}),
+        // Dec 4, 2026: the customer's tick, only where the box was shown.
+        ...(autoRenewOffered && autoRenew ? { auto_renew: true } : {}),
       };
       let made: RoofCarePlan;
       if (prefill) {
@@ -3775,6 +3876,34 @@ function SignUpDialog({
                     <span>{AGREE_WORDS}</span>
                   </label>
                 </div>
+                {/* Dec 4, 2026 (owner: "go with option A"): automatic renewal, the customer's
+                    own choice. Its terms in a box of their own, set off from the rest, right
+                    beside its tick, which is never ticked for them (Kentucky KRS 365.402,
+                    Tennessee 47-18-133; roof-care-auto-renew.ts). Card only, not a quoted
+                    price, and not from a public request: that customer is not at this screen
+                    and is asked on their payment page. */}
+                {autoRenewOffered && autoRenewLines && (
+                  <div
+                    className="space-y-2 rounded-lg border-2 border-amber-500/70 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-50"
+                    data-auto-renew-offer
+                  >
+                    <p className="text-base font-semibold">{AUTO_RENEW_HEADING}, optional</p>
+                    <ul className="list-disc space-y-1 pl-5">
+                      {autoRenewLines.map((t) => (
+                        <li key={t}>{t}</li>
+                      ))}
+                    </ul>
+                    <label className="flex min-h-11 cursor-pointer items-start gap-2 rounded-md border border-amber-600/50 bg-background p-3 font-semibold text-foreground">
+                      <Checkbox
+                        checked={autoRenew}
+                        onCheckedChange={(v) => setAutoRenew(v === true)}
+                        className="mt-0.5"
+                        data-auto-renew
+                      />
+                      <span>{AUTO_RENEW_TICK}</span>
+                    </label>
+                  </div>
+                )}
               </SignStep>
 
               {/* The office's own part: not for the customer. */}

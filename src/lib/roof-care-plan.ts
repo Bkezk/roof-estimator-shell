@@ -279,6 +279,18 @@ export interface RoofCarePlan {
    */
   page_price?: PlanPagePrice | null;
   /**
+   * Dec 4, 2026: automatic renewal (roof-care-auto-renew.ts): on or off, the card Stripe saved
+   * (brand and last four digits only), and when it was turned off. Absent when not read.
+   */
+  auto_renew?: {
+    on: boolean;
+    card_brand: string | null;
+    card_last4: string | null;
+    off_at: string | null;
+    agreed_by: string | null;
+    agreed_how: string | null;
+  } | null;
+  /**
    * Dec 2, 2026: the plan was signed at a quoted price, not from the price list
    * (roof-care-quoted.ts): the price and who quoted it. Null for every other plan, and for a
    * reader who is not given it.
@@ -1720,7 +1732,13 @@ export const CARE_PLAN_COVERED = "Included in the Roof Care plan";
 // responsible for leaks from a condition we reported and the customer chose not to repair.
 // IF ROOF GUARD IS GIVEN FREE LEAK CALLS AGAIN (the Setup box above 0), a refund takes their
 // travel off again (refundLines below): term 9 must say so again first, in a new version.
-export const ROOF_CARE_TERMS_VERSION = "2026-12-01.2";
+// Dec 4, 2026 (version 2026-12-04.1; owner: "go with option A", "ensure the terms meet the tn and
+// ky requirements"): automatic renewal. Term 10 no longer says a plan ends unless it is renewed
+// by hand, and term 12 is the automatic renewal offer's terms as Kentucky KRS 365.400(2) lists
+// them and Tennessee 47-18-133 asks: it continues until turned off, how to turn it off, what is
+// charged and that it may change, the twelve-month term, no minimum purchase. The amounts of a
+// plan are shown next to the tick box at sign-up (roof-care-auto-renew.ts autoRenewOffer).
+export const ROOF_CARE_TERMS_VERSION = "2026-12-04.1";
 export const ROOF_CARE_TERMS: readonly string[] = [
   "Your plan includes the services listed for it on the Roof Care Plans sheet.",
   "The yearly price is paid in full before the plan starts. We send one invoice for the year.",
@@ -1738,7 +1756,7 @@ export const ROOF_CARE_TERMS: readonly string[] = [
   // Dec 1, later (owner: "go on 1 and 2"; 2: the refund no longer names leak call travel, which
   // takes nothing off since Roof Guard has no free leak calls).
   "Either party can end the plan in writing. We refund the share for inspections not yet done, less any minor repairs the plan has already covered. A storm inspection counts as an inspection done. A year paid by card is refunded less the card processing fee on the amount refunded.",
-  "The plan ends after its twelve months unless it is renewed. If an inspection was not done by then because we could not get there, the price of one inspection is taken off the renewal. If it was not done because we were not given access, it can still be done in the first 60 days of the new plan year.",
+  "The plan ends after its twelve months unless it is renewed, by you or, if you chose automatic renewal, by itself as term 12 says. If an inspection was not done by then because we could not get there, the price of one inspection is taken off the renewal. If it was not done because we were not given access, it can still be done in the first 60 days of the new plan year.",
   // Nov 24 (owner: "we likely need to add a disclaimer ... were not responsible essentially if we
   // miss something and they have a leak"; of the two drafts, "the shorter version looks fine").
   // Dec 1 (owner: "on number 11 figure out a way to add there is no guarantee every problem will
@@ -1747,6 +1765,8 @@ export const ROOF_CARE_TERMS: readonly string[] = [
   // Dec 1, later (owner: "go on 1 and 2"; 1: a leak from a condition we reported and the
   // customer chose not to repair).
   "The plan is not a warranty or insurance and does not cover replacing the roof. An inspection is a visual check on the day of the visit, and there is no guarantee that every problem will be found. We are not responsible for leaks, or for consequential damage from leaks, from a condition that we did not discover. We are also not responsible for leaks from a condition we reported and you chose not to repair.",
+  // Dec 4, 2026 (version 2026-12-04.1): automatic renewal, the customer's choice.
+  "Automatic renewal is your choice, made with its own tick box when you sign up. With it, your plan renews by itself for another twelve months at the end of each plan year and keeps renewing each year until you turn automatic renewal off or the plan is ended. On the renewal day we charge the card you paid with for the next year: that year's price for your roof, less the automatic renewal discount, less anything term 10 takes off. The price can change from year to year. At least 30 days before each renewal we email you the date, the amount we will charge and how to turn automatic renewal off, and we never charge more than that email says. You can turn automatic renewal off at any time before the renewal day, at no cost: online with the link in any email about your plan, by email or by phone. There is no minimum purchase beyond the plan year you have paid for. Turning automatic renewal off does not end the current plan year; ending the plan is term 9.",
 ];
 export const TERMS_NOT_AGREED = "The customer has to agree to the plan's terms";
 

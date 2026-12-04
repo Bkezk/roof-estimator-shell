@@ -19,6 +19,8 @@ import {
   type BankPending,
   type CardSession,
   type CheckoutAsk,
+  savedCardEvent,
+  savedCardOf,
   checkoutForm,
 } from "@/lib/roof-care-checkout";
 
@@ -262,6 +264,44 @@ export async function expirePlanCardPages(
 }
 
 /**
+ * Keep the card Stripe saved for a plan with automatic renewal (Dec 4, 2026), from the paid
+ * page's message: the customer, then the card read from its payment (brand and last four
+ * digits only). Never throws; a card not read is kept as the customer alone, and the plan says
+ * the card is not saved yet.
+ */
+export async function keepSavedCard(
+  admin: Client,
+  planId: string,
+  event: unknown,
+  fetcher: typeof fetch = fetch,
+): Promise<void> {
+  const saved = savedCardEvent(event);
+  if (!saved) return;
+  let card: { id: string; brand: string; last4: string } | null = null;
+  const key = stripeSecretKey();
+  if (key) {
+    try {
+      const res = await fetcher(
+        `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(saved.payment_intent)}?expand[]=payment_method`,
+        { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(8000) },
+      );
+      if (res.ok) card = savedCardOf(await res.json());
+      else console.error("Roof Care: the saved card could not be read from Stripe —", res.status);
+    } catch (e) {
+      console.error("Roof Care: the saved card could not be read from Stripe —", errText(e));
+    }
+  }
+  const { error } = await loose(admin).rpc("roof_care_card_saved", {
+    p_plan: planId,
+    p_customer: saved.customer,
+    p_payment_method: card?.id ?? "",
+    p_brand: card?.brand ?? "",
+    p_last4: card?.last4 ?? "",
+  });
+  if (error) console.error("Roof Care: the saved card was not kept on the plan —", error.message);
+}
+
+/**
  * The card page for a plan, kept on the plan (Nov 26, the audit's number 1): the one door for
  * the office's button and the customer's link.
  *
@@ -278,12 +318,31 @@ export async function openPlanCardPage(
 ): Promise<{ id: string; url: string }> {
   const fetcher = opts.fetcher ?? fetch;
   const nowS = opts.nowS ?? nowSeconds();
+  // Dec 4, 2026: a plan with automatic renewal has its card saved at this payment.
+  if (ask.save_card === undefined) {
+    const { planSavesCard } = await import("@/lib/roof-care-auto-renew.server");
+    ask = { ...ask, save_card: await planSavesCard(admin, ask.plan_id) };
+  }
   let sessions = (await planCardState(admin, ask.plan_id)).sessions;
   if (openCardSessions(sessions, nowS).some((s) => s.cents !== ask.cents)) {
     await expirePlanCardPages(admin, ask.plan_id, { fetcher, nowS });
     sessions = (await planCardState(admin, ask.plan_id)).sessions;
   }
-  let made = await createCheckoutSession(ask, fetcher, nowS);
+  let made: { id: string; url: string };
+  try {
+    made = await createCheckoutSession(ask, fetcher, nowS);
+  } catch (e) {
+    // Dec 4, 2026: Stripe refused to save the card (the key may not allow it yet). The year is
+    // still paid by card; the card is just not saved, and the plan says so ("The card is saved
+    // when the plan is paid by card" stays on it). Anything else is thrown as before.
+    if (!ask.save_card) throw e;
+    console.error(
+      "Roof Care: the card page could not save the card for automatic renewal; made without it —",
+      e,
+    );
+    ask = { ...ask, save_card: false };
+    made = await createCheckoutSession(ask, fetcher, nowS);
+  }
   if (sessions.some((s) => s.id === made.id && s.closed))
     made = await createCheckoutSession(ask, fetcher, nowS, `again-${nowS}`);
   const { error } = await loose(admin).rpc("roof_care_card_session_keep", {

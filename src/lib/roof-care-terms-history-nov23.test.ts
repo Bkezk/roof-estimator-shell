@@ -33,7 +33,8 @@ const EVERY_VERSION: readonly [string, string][] = [
   ["2026-11-24.1", mark(ROOF_CARE_TERMS_PAST["2026-11-24.1"] ?? [])],
   ["2026-11-24.2", mark(ROOF_CARE_TERMS_PAST["2026-11-24.2"] ?? [])],
   ["2026-12-01.1", mark(ROOF_CARE_TERMS_PAST["2026-12-01.1"] ?? [])],
-  ["2026-12-01.2", "02a5ac595275bf31"],
+  ["2026-12-01.2", mark(ROOF_CARE_TERMS_PAST["2026-12-01.2"] ?? [])],
+  ["2026-12-04.1", "0ed654c167fd740c"],
 ];
 
 const facts = (terms_version: string): PlanEmailFacts => ({
@@ -115,12 +116,29 @@ describe("every set of terms that was in use is kept", () => {
     const before = ROOF_CARE_TERMS_PAST["2026-12-01.1"]!;
     expect(mark(before)).toBe("29bf829b4dc43f6e");
     // Dec 1, later (owner: "go on 1 and 2"): terms 9 and 11 alone changed.
-    expect(ROOF_CARE_TERMS).toHaveLength(before.length);
-    ROOF_CARE_TERMS.forEach((line, i) => {
+    // (Dec 4: the set that changed them again is itself filed now, as 2026-12-01.2.)
+    const after = ROOF_CARE_TERMS_PAST["2026-12-01.2"]!;
+    expect(after).toHaveLength(before.length);
+    after.forEach((line, i) => {
       if (i !== 8 && i !== 10) expect(line).toBe(before[i]);
     });
-    expect(ROOF_CARE_TERMS[8]).not.toBe(before[8]);
-    expect(ROOF_CARE_TERMS[10]).not.toBe(before[10]);
+    expect(after[8]).not.toBe(before[8]);
+    expect(after[10]).not.toBe(before[10]);
+  });
+  it("the second Dec 1 set was filed word for word when automatic renewal was added", () => {
+    // Its fingerprint as this test knew it while it was the set in use.
+    const before = ROOF_CARE_TERMS_PAST["2026-12-01.2"]!;
+    expect(mark(before)).toBe("02a5ac595275bf31");
+    // Dec 4 (owner: "go with option A", "ensure the terms meet the tn and ky requirements"):
+    // term 10 names automatic renewal and a twelfth term is its terms. Nothing else moved.
+    expect(ROOF_CARE_TERMS).toHaveLength(before.length + 1);
+    before.forEach((line, i) => {
+      if (i !== 9) expect(ROOF_CARE_TERMS[i]).toBe(line);
+    });
+    expect(ROOF_CARE_TERMS[9]).not.toBe(before[9]);
+    expect(before[9]).toMatch(/^The plan ends after its twelve months unless it is renewed\. /);
+    expect(before.join(" ")).not.toMatch(/automatic renewal/i);
+    expect(ROOF_CARE_TERMS[11]).toMatch(/^Automatic renewal is your choice/);
   });
   it("each earlier version is on file, with words, and none has been dropped", () => {
     const past = EVERY_VERSION.slice(0, -1).map(([v]) => v);

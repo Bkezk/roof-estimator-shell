@@ -126,7 +126,7 @@ describe("2. the refund counts the leak call travel and the storm inspection", (
 });
 
 describe('the agreement says both (owner: "ensure it makes it into the service agreement")', () => {
-  it("is a new version of eleven terms", () => {
+  it("is a new version of eleven terms (twelve since Dec 4, 2026)", () => {
     // (Nov 19, night: version 2026-11-19.3. Term 9 also says a year paid by card is refunded
     // less the card fee. roof-care-go-aheads-nov19.test.ts.)
     // (Nov 19, late: version 2026-11-19.4. Term 7 charges the return trip after the first visit
@@ -144,8 +144,10 @@ describe('the agreement says both (owner: "ensure it makes it into the service a
     // no guarantee that every problem will be found. roof-care-terms-dec01.test.ts.)
     // (Dec 1, later: version 2026-12-01.2. Term 9 no longer names leak call travel, and the last
     // term names a leak from a condition we reported. The same test file.)
-    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-01.2");
-    expect(ROOF_CARE_TERMS).toHaveLength(11);
+    // (Dec 4, 2026: version 2026-12-04.1. Term 10 names automatic renewal and a twelfth term is
+    // its terms; owner: "go with option A". roof-care-auto-renew-dec04.test.ts.)
+    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-04.1");
+    expect(ROOF_CARE_TERMS).toHaveLength(12);
     expect(ROOF_CARE_TERMS.join(" ")).not.toMatch(/\$\s?\d/);
   });
 
@@ -162,8 +164,10 @@ describe('the agreement says both (owner: "ensure it makes it into the service a
   });
 
   it("a new term says the plan ends after its year, and what happens with an inspection not done", () => {
+    // Dec 4, 2026 (version 2026-12-04.1): it is renewed by the customer, or by itself when they
+    // chose automatic renewal (term 12). The rest of the term did not move.
     expect(ROOF_CARE_TERMS[9]).toBe(
-      "The plan ends after its twelve months unless it is renewed. If an inspection was not done by then because we could not get there, the price of one inspection is taken off the renewal. If it was not done because we were not given access, it can still be done in the first 60 days of the new plan year.",
+      "The plan ends after its twelve months unless it is renewed, by you or, if you chose automatic renewal, by itself as term 12 says. If an inspection was not done by then because we could not get there, the price of one inspection is taken off the renewal. If it was not done because we were not given access, it can still be done in the first 60 days of the new plan year.",
     );
     // Not "half": that was the rule the numbers argued against.
     expect(ROOF_CARE_TERMS[9]).not.toMatch(/half/i);

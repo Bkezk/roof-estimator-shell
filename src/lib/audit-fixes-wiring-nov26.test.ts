@@ -60,9 +60,10 @@ describe("open card payment pages are closed when the amount or the plan changes
 
 describe("how a plan year was paid online", () => {
   it("the plan's row says when it was from a bank account", () => {
-    // Nov 30, 2026: the same read now also brings the price the public page showed.
+    // Nov 30, 2026: the same read now also brings the price the public page showed, and
+    // Dec 4, 2026 automatic renewal with its saved card.
     expect(server).toContain(
-      '.select("id, size_changes, size_paid_price, size_refunds, paid_by_bank, page_price")',
+      '"id, size_changes, size_paid_price, size_refunds, paid_by_bank, page_price, auto_renew, card_brand, card_last4, auto_renew_off_at, auto_renew_agreed_by, auto_renew_agreed_how",',
     );
     expect(server).toContain("if (r.paid_by_bank === true) byBank.add(r.id);");
     expect(server).toContain("bank: byBank.has(p.id),");

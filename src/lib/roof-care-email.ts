@@ -65,6 +65,70 @@ export interface PlanEmailFacts {
    * then says so in its second paragraph. Absent when the plan stands at the price they saw.
    */
   page_price?: { shown: number } | null;
+  /**
+   * Dec 4, 2026: the customer chose automatic renewal. The agreement and the receipt then carry
+   * its terms as they were agreed (roof_care_plans.auto_renew_words) and the link that turns it
+   * off: the acknowledgment Kentucky and Tennessee ask for (roof-care-auto-renew.ts).
+   */
+  auto_renew?: { words: string; off_link: string } | null;
+}
+
+/**
+ * The automatic renewal part of an email: its terms as agreed, how to turn it off, and the link
+ * (Dec 4, 2026; Kentucky KRS 365.402(1)(c) and Tennessee 47-18-133(a)(3): an acknowledgment the
+ * customer can keep, with the terms, the cancellation policy and how to cancel).
+ */
+export function autoRenewBlocks(
+  a: { words: string; off_link: string } | null | undefined,
+): Block[] {
+  if (!a || !a.words.trim()) return [];
+  const lines = a.words
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !l.endsWith(":") && !l.startsWith("Ticked:"));
+  return [
+    { kind: "h", text: "Automatic renewal" },
+    {
+      kind: "p",
+      text: "You chose to have your plan renew automatically each year. As you agreed:",
+    },
+    { kind: "ul", items: lines },
+    {
+      kind: "p",
+      text: "To turn automatic renewal off, use this link at any time before a renewal day, reply to this email, or call us. There is no cost.",
+    },
+    { kind: "link", text: "Turn off automatic renewal", url: a.off_link },
+  ];
+}
+
+export interface AutoRenewOffFacts {
+  plan: PlanKey;
+  plan_number: number | null;
+  site: string;
+  address: string;
+  agreed_by: string;
+  renews_on: string | null;
+  company: string;
+  contact: string;
+}
+
+/** The confirmation that automatic renewal is off, kept by the customer (Dec 4, 2026). */
+export function autoRenewOffEmail(f: AutoRenewOffFacts): Email {
+  const name = PLAN_NAMES[f.plan];
+  const until = f.renews_on ? ` It runs until ${longDay(f.renews_on)}.` : "";
+  const blocks: Block[] = [
+    { kind: "p", text: `Hello ${f.agreed_by.trim() || "there"},` },
+    {
+      kind: "p",
+      text: `Automatic renewal is off for the ${name} plan${label(f)} at ${place(f)}. Your plan goes on to the end of its year and your card is not charged again.${until} You can still renew it with us before it ends.`,
+    },
+    ...signOff(f),
+  ];
+  return render(
+    `Automatic renewal is off for your ${f.company} ${planName(f.plan)} plan${label(f)}`,
+    { company: f.company, title: "Automatic renewal is off.", lead: `${name}${label(f)}` },
+    blocks,
+  );
 }
 
 /** In the agreement's plan card and its plain-text list. */
@@ -431,6 +495,7 @@ export function agreementEmail(f: PlanEmailFacts): Email | null {
     },
     ...payBlocks(f),
     ...planBlocks(f, terms),
+    ...autoRenewBlocks(f.auto_renew),
     ...signOff(f),
   ];
   return render(
@@ -508,6 +573,7 @@ export function receiptEmail(f: ReceiptFacts): Email {
     // Nov 24: the receipt is the email a customer keeps, so it says what the plan includes and
     // the terms too, as the agreement does.
     ...planBlocks(f, TERMS_BY_VERSION[f.terms_version]),
+    ...autoRenewBlocks(f.auto_renew),
     ...signOff(f),
   ];
   return render(

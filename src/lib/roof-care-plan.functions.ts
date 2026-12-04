@@ -16,6 +16,8 @@
  * Every write is the database's own function, called with the caller's sign-in: who may do
  * what is decided there, and said back in its words.
  */
+import { autoRenewDiscount } from "@/lib/roof-care-auto-renew";
+import type { PlanKey } from "@/lib/roof-care-price";
 import { createServerFn } from "@tanstack/react-start";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -216,6 +218,13 @@ export interface RoofCareOffer {
    * size against; null when the map has none. Absent on an older answer.
    */
   map_sqft?: number | null;
+  /**
+   * Dec 4, 2026: the Setup box "Automatic renewal discount, %", read with the server's key so
+   * a technician's window shows the same offer the server keeps (roof-care-auto-renew.ts).
+   */
+  auto_renew_pct?: number | null;
+  /** Each plan's automatic renewal discount in dollars (Dec 4, 2026). */
+  auto_renew_off?: Partial<Record<PlanKey, number>>;
 }
 
 // Any number: a size that cannot be right is answered in words by the handler and by the
@@ -233,6 +242,7 @@ export const roofCareOffer = createServerFn({ method: "GET" })
     const site = await siteOf(sb, data.site_id);
     const drive = await siteDrive(sb, site);
     let price: ShownPrice | null = null;
+    let full: ReturnType<typeof readPriceAnswer> | null = null;
     if (data.sqft != null && !(data.sqft > 0)) throw new Error(SIZE_NEEDED);
     if (drive && data.sqft != null) {
       const { data: answer, error } = await sb.rpc("roof_care_price", {
@@ -241,7 +251,8 @@ export const roofCareOffer = createServerFn({ method: "GET" })
         p_miles: drive.miles,
       });
       if (error) throw new Error(error.message);
-      price = shownPrice(readPriceAnswer(answer));
+      full = readPriceAnswer(answer);
+      price = shownPrice(full);
     }
     const estimate: PriceEstimate = !drive
       ? null
@@ -251,12 +262,29 @@ export const roofCareOffer = createServerFn({ method: "GET" })
           ? "just-now"
           : null;
     const map = site.map_roof_sqft == null ? null : Number(site.map_roof_sqft);
+    let autoRenewPctNow: number | null = null;
+    try {
+      const [{ serverClient }, { autoRenewPct }] = await Promise.all([
+        import("@/lib/notify.server"),
+        import("@/lib/roof-care-auto-renew.server"),
+      ]);
+      autoRenewPctNow = await autoRenewPct(await serverClient(sb));
+    } catch (e) {
+      console.error("Roof Care offer: the automatic renewal discount was not read —", e);
+    }
+    // Each plan's discount in dollars: worked from the price before travel here, so the window
+    // shows the discount without being told the drive's part of the price.
+    const autoRenewOff: Partial<Record<PlanKey, number>> = {};
+    if (full?.ready && !full.custom_quote)
+      for (const o of full.plans) autoRenewOff[o.plan] = autoRenewDiscount(o.list, autoRenewPctNow);
     return {
       site: { id: site.id, name: site.name },
       placed: !!drive,
       estimate,
       price,
       map_sqft: sizeAgainstMap(1, map) === "unchecked" ? null : map,
+      auto_renew_pct: autoRenewPctNow,
+      auto_renew_off: autoRenewOff,
     };
   });
 
@@ -689,6 +717,7 @@ export async function plansOfSites(
   const byBank = new Set<string>();
   // Nov 30: the price the public page showed, when it was not the plan's (page_price).
   const pagePrices = new Map<string, PlanPagePrice>();
+  const autoRenews = new Map<string, NonNullable<RoofCarePlan["auto_renew"]>>();
   // Nov 30 (the audit's 3): each correction with its time, and when the customer was last
   // emailed a price, for "the price changed and the customer has not been told".
   const timed = new Map<string, TimedChange[]>();
@@ -708,6 +737,12 @@ export async function plansOfSites(
                   size_refunds?: unknown;
                   paid_by_bank?: unknown;
                   page_price?: unknown;
+                  auto_renew?: unknown;
+                  card_brand?: unknown;
+                  card_last4?: unknown;
+                  auto_renew_off_at?: unknown;
+                  auto_renew_agreed_by?: unknown;
+                  auto_renew_agreed_how?: unknown;
                 }[]
               | null;
             error: unknown;
@@ -717,7 +752,9 @@ export async function plansOfSites(
     };
     const { data: rows } = await loose
       .from("roof_care_plans")
-      .select("id, size_changes, size_paid_price, size_refunds, paid_by_bank, page_price")
+      .select(
+        "id, size_changes, size_paid_price, size_refunds, paid_by_bank, page_price, auto_renew, card_brand, card_last4, auto_renew_off_at, auto_renew_agreed_by, auto_renew_agreed_how",
+      )
       .in(
         "id",
         plans.map((p) => p.id),
@@ -728,6 +765,16 @@ export async function plansOfSites(
       if (r.paid_by_bank === true) byBank.add(r.id);
       const page = readPagePrice(r.page_price);
       if (page) pagePrices.set(r.id, page);
+      // Dec 4, 2026: automatic renewal.
+      const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+      autoRenews.set(r.id, {
+        on: r.auto_renew === true,
+        card_brand: str(r.card_brand),
+        card_last4: str(r.card_last4),
+        off_at: str(r.auto_renew_off_at),
+        agreed_by: str(r.auto_renew_agreed_by),
+        agreed_how: str(r.auto_renew_agreed_how),
+      });
       const paid = r.size_paid_price == null ? null : Number(r.size_paid_price);
       settled.set(r.id, {
         paidPrice: paid != null && Number.isFinite(paid) ? paid : null,
@@ -937,6 +984,7 @@ export async function plansOfSites(
       forecast_sent_on: p.forecast_sent_on ?? null,
       // Dollars: for those who see invoices only, as every other amount on the plan.
       page_price: money ? (pagePrices.get(p.id) ?? null) : null,
+      auto_renew: autoRenews.get(p.id) ?? null,
       // Dec 2, 2026: signed at a quoted price, and by whom. For those who see invoices.
       quoted: money ? (quoted?.get(p.id) ?? null) : null,
       card_paid: p.card_paid_on
@@ -1029,6 +1077,10 @@ const signUpInput = z.object({
   // The ticket the sign-up was opened on (Dec 1, 2026): for the same day inspection, it is not
   // one of the person's "other jobs" today. Checked on the server against the property.
   job_id: z.string().uuid().optional(),
+  // Dec 4, 2026 (owner: "go with option A"): the customer ticked automatic renewal in the
+  // window, beside its terms. Only with Card and a price from the price list; the server keeps
+  // the words the box showed, worked out again from the saved plan (roof-care-auto-renew.ts).
+  auto_renew: z.boolean().optional(),
 });
 
 /**
@@ -1194,6 +1246,18 @@ async function signUpPlan(
             });
     if (error) throw new Error(error.message);
     if (!planId) throw new Error("The plan was not signed. Reload the page and try again.");
+    // Dec 4, 2026: automatic renewal, agreed in person beside its terms. Kept before the
+    // agreement goes, so the agreement carries it. A failure does not undo the sign-up: the
+    // plan then shows no automatic renewal, and the window says so (AUTO_RENEW_NOT_KEPT).
+    if (data.auto_renew === true && data.pay_method === "card" && quoted == null) {
+      try {
+        const { serverClient } = await import("@/lib/notify.server");
+        const { keepAutoRenew } = await import("@/lib/roof-care-auto-renew.server");
+        await keepAutoRenew(await serverClient(sb), planId, "in_person", data.agreed_by);
+      } catch (e) {
+        console.error("Plan sign-up: plan", planId, "automatic renewal was not kept —", e);
+      }
+    }
     // Where the agreement and the receipt go. A failure here does not undo the sign-up: the
     // plan then says it has no email address, and the office adds it.
     const email = (data.email ?? "").trim();

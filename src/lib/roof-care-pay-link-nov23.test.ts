@@ -192,8 +192,10 @@ describe("the link's address", () => {
   });
   it("the sign-in gate lets it through beside the two QR pages, and nothing else", () => {
     const gate = flat(read("src/components/auth-gate.tsx"));
+    // Dec 4, 2026: and the renewal page, where automatic renewal is turned off online
+    // (roof-care-auto-renew-dec04.test.ts).
     expect(gate).toContain(
-      "const isPublicForm = isPublicFormPath(pathname) || isPublicPayPath(pathname);",
+      "const isPublicForm = isPublicFormPath(pathname) || isPublicPayPath(pathname) || isPublicRenewalPath(pathname);",
     );
     // No page of the office's is behind this address.
     expect(pageForPath(`/pay/${TOKEN}`)).toBeNull();
@@ -224,6 +226,8 @@ describe("what the page shows", () => {
       site: "Main plant",
       amount: 2222,
       runs_until: null,
+      // Dec 4, 2026: automatic renewal is not offered by a page with no offer to make.
+      auto_renew: null,
     });
     expect(JSON.stringify(out)).not.toContain("pat@example.com");
     expect(env.rpcCalls.filter((c) => c.fn === "public_form_take")).toEqual([

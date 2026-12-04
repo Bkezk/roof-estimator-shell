@@ -171,6 +171,8 @@ describe("18b. the customer's own page while the roof size is not confirmed", ()
       site: "Main plant",
       amount: null,
       runs_until: null,
+      // Dec 4, 2026: automatic renewal is offered only where the year can be paid.
+      auto_renew: null,
     });
     expect(payPageOffersPay(payPageView("held", false, false))).toBe(false);
     expect(PAY_SIZE_NOT_READY).toBe(
@@ -191,7 +193,8 @@ describe("18b. the customer's own page while the roof size is not confirmed", ()
   });
   it("the page reads the size itself: it is in what the server asks the plan for", () => {
     expect(flat(read("src/lib/roof-care-pay-link.functions.ts"))).toContain(
-      '"id, plan, plan_number, site_id, status, price, renewal_credit, customer_email, renews_on, pay_token, size_unchecked" as const;',
+      // (Dec 4, 2026: and who agreed, named when automatic renewal is agreed on the page.)
+      '"id, plan, plan_number, site_id, status, price, renewal_credit, customer_email, renews_on, pay_token, size_unchecked, agreed_by" as const;',
     );
   });
 });

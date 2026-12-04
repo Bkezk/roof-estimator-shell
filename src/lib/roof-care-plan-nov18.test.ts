@@ -463,6 +463,9 @@ describe("the price for a property", () => {
       price: null,
       // (Nov 20: the map's roof size for the property; none here.)
       map_sqft: null,
+      // (Dec 4, 2026: no price, so no automatic renewal discount either.)
+      auto_renew_pct: null,
+      auto_renew_off: {},
     });
     expect(env.rpcCalls).toEqual([]);
   });
@@ -1300,8 +1303,9 @@ describe("Care Plan and Additional Services (owner, Nov 18)", () => {
 describe("the terms (owner, Nov 18: “i like all 10 you came up with”)", () => {
   // Nov 19, later: eleven. Term 10 is new (the plan ends after its year, and what happens with
   // an inspection not done), and term 9 names the leak call travel and the storm inspection.
-  it("are eleven, dated, and none of them names a price", () => {
-    expect(ROOF_CARE_TERMS).toHaveLength(11);
+  // Dec 4, 2026: twelve. Term 12 is automatic renewal (roof-care-auto-renew-dec04.test.ts).
+  it("are twelve, dated, and none of them names a price", () => {
+    expect(ROOF_CARE_TERMS).toHaveLength(12);
     // (Nov 19: terms 2, 3 and 9 changed with paying for the year first, so the version did.)
     // (Nov 19, night: version 2026-11-19.3. Term 9 also says a year paid by card is refunded
     // less the card fee. roof-care-go-aheads-nov19.test.ts.)
@@ -1320,7 +1324,9 @@ describe("the terms (owner, Nov 18: “i like all 10 you came up with”)", () =
     // no guarantee that every problem will be found. roof-care-terms-dec01.test.ts.)
     // (Dec 1, later: version 2026-12-01.2. Term 9 no longer names leak call travel, and the last
     // term names a leak from a condition we reported. The same test file.)
-    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-01.2");
+    // (Dec 4, 2026: version 2026-12-04.1. Term 10 names automatic renewal and a twelfth term is
+    // its terms; owner: "go with option A". roof-care-auto-renew-dec04.test.ts.)
+    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-04.1");
     expect(ROOF_CARE_TERMS.join(" ")).not.toMatch(/\$\s?\d/);
     expect(ROOF_CARE_TERMS[1]).toBe(
       "The yearly price is paid in full before the plan starts. We send one invoice for the year.",

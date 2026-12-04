@@ -93,6 +93,8 @@ export const roofCareSettingsSchema = z.object({
    * for each payment. Taken off a refund of a year paid by card. Blank: nothing is taken off.
    */
   card_fee_pct: num.optional(),
+  /** Dec 4, 2026: the automatic renewal discount, % of the price before travel (roof-care-auto-renew.ts). */
+  auto_renew_discount_pct: num.optional(),
   card_fee_flat: num.optional(),
   /**
    * What a return trip is charged after a visit we could not do (owner, Nov 20: "go" on a trip
@@ -127,6 +129,7 @@ export function emptyRoofCareSettings(): RoofCareSettings {
     custom_quote_over_sqft: null,
     min_price_sqft: null,
     card_fee_pct: null,
+    auto_renew_discount_pct: null,
     card_fee_flat: null,
     trip_charge_per_hour: null,
     trip_charge_per_mile: null,
@@ -168,6 +171,7 @@ export const SETTING_LABELS = {
   custom_quote_over_sqft: "Custom quote for roofs over (sq ft)",
   min_price_sqft: "Smallest roof the price is worked for (sq ft)",
   card_fee_pct: "Card fee, % of a payment",
+  auto_renew_discount_pct: "Automatic renewal discount, % of the price before travel",
   card_fee_flat: "Card fee, flat sum per payment ($)",
   trip_charge_per_hour: "Return trip charge per hour of the round trip, whole crew ($)",
   trip_charge_per_mile: "Return trip charge per mile ($)",
@@ -279,6 +283,7 @@ function ready(s: RoofCareSettings): Ready | null {
     custom_quote_over_sqft: n(s.custom_quote_over_sqft),
     min_price_sqft: n(s.min_price_sqft),
     card_fee_pct: n(s.card_fee_pct ?? null),
+    auto_renew_discount_pct: n(s.auto_renew_discount_pct ?? null),
     card_fee_flat: n(s.card_fee_flat ?? null),
     trip_charge_per_hour: n(s.trip_charge_per_hour ?? null),
     trip_charge_per_mile: n(s.trip_charge_per_mile ?? null),

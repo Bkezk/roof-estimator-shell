@@ -13,6 +13,11 @@
  * set before keeps that set, word for word, in its agreement email.
  *
  * None of the "new words" tests pass on the code before.
+ *
+ * Dec 4, 2026: the terms moved on to 2026-12-04.1 (automatic renewal: term 10's first sentence
+ * and a twelfth term; roof-care-auto-renew-dec04.test.ts). The set of Dec 1 is filed word for
+ * word as 2026-12-01.2, and is what "the Dec 1 words" below are read from; terms 9 and 11 are
+ * still the words in use.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -78,15 +83,27 @@ describe("the new words", () => {
     expect(TERM_11).toContain("An inspection is a visual check on the day of the visit");
   });
   it("it is a new version, and still eleven terms with no amount in them", () => {
-    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-01.2");
-    expect(ROOF_CARE_TERMS).toHaveLength(11);
+    // Dec 4, 2026: the set of Dec 1 is filed as 2026-12-01.2, eleven terms; the set in use is
+    // 2026-12-04.1 with a twelfth.
+    const dec1 = ROOF_CARE_TERMS_PAST["2026-12-01.2"]!;
+    expect(dec1).toHaveLength(11);
+    expect(dec1.join(" ")).not.toMatch(/\$\s?\d/);
+    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-04.1");
+    expect(ROOF_CARE_TERMS).toHaveLength(12);
     expect(ROOF_CARE_TERMS.join(" ")).not.toMatch(/\$\s?\d/);
   });
   it("only terms 9 and 11 changed", () => {
     const before = ROOF_CARE_TERMS_PAST["2026-11-24.2"]!;
+    const dec1 = ROOF_CARE_TERMS_PAST["2026-12-01.2"]!;
     expect(before).toHaveLength(11);
-    ROOF_CARE_TERMS.forEach((line, i) => {
+    dec1.forEach((line, i) => {
       if (i !== 8 && i !== 10) expect(line, `term ${i + 1}`).toBe(before[i]);
+    });
+    expect(dec1[8]).toBe(TERM_9);
+    expect(dec1[10]).toBe(TERM_11);
+    // Dec 4, 2026: of the Dec 1 set, only term 10 moved since, and a twelfth was added.
+    ROOF_CARE_TERMS.slice(0, 11).forEach((line, i) => {
+      if (i !== 9) expect(line, `term ${i + 1}`).toBe(dec1[i]);
     });
   });
 });
@@ -103,7 +120,7 @@ describe("a plan signed before keeps the words it agreed to", () => {
       mid[10] +
         " We are also not responsible for leaks from a condition we reported and you chose not to repair.",
     ).toBe(TERM_11);
-    ROOF_CARE_TERMS.forEach((line, i) => {
+    ROOF_CARE_TERMS_PAST["2026-12-01.2"]!.forEach((line, i) => {
       if (i !== 8 && i !== 10) expect(line, `term ${i + 1}`).toBe(mid[i]);
     });
     expect(before[10]).toBe(
@@ -123,8 +140,16 @@ describe("a plan signed before keeps the words it agreed to", () => {
     expect(mid.text).toContain("any leak call travel we did not charge");
     expect(mid.text).not.toContain("you chose not to repair");
 
+    // Dec 4, 2026: a plan signed under the Dec 1 words keeps them, with no automatic renewal
+    // term; a new plan's agreement prints the set in use.
+    const dec1 = agreementEmail(facts("2026-12-01.2"))!;
+    expect(dec1.text).toContain("Terms version 2026-12-01.2.");
+    expect(dec1.text).toContain(TERM_9);
+    expect(dec1.text).toContain(TERM_11);
+    expect(dec1.text).not.toContain("Automatic renewal is your choice");
+
     const now = agreementEmail(facts(ROOF_CARE_TERMS_VERSION))!;
-    expect(now.text).toContain("Terms version 2026-12-01.2.");
+    expect(now.text).toContain("Terms version 2026-12-04.1.");
     expect(now.text).not.toContain("leak call");
     expect(now.text).toContain(TERM_9);
     expect(now.text).toContain(TERM_11);

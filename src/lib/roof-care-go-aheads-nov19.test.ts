@@ -142,7 +142,10 @@ describe("a year paid by card is refunded less the card fee", () => {
     expect(SETTING_LABELS.card_fee_pct).toBe("Card fee, % of a payment");
     expect(SETTING_LABELS.card_fee_flat).toBe("Card fee, flat sum per payment ($)");
     const page = flat(read("src/components/roof-care-settings.tsx"));
-    expect(page).toContain('"min_price_sqft", "card_fee_pct", "card_fee_flat", ],');
+    // (Dec 4, 2026: the automatic renewal discount's box follows them.)
+    expect(page).toContain(
+      '"min_price_sqft", "card_fee_pct", "card_fee_flat", "auto_renew_discount_pct", ],',
+    );
     const s = asRoofCareSettings({ card_fee_pct: 3.5, card_fee_flat: 0.25 });
     expect([s.card_fee_pct, s.card_fee_flat]).toEqual([3.5, 0.25]);
     // Neither is asked for before a price can be given.
@@ -164,11 +167,13 @@ describe("a year paid by card is refunded less the card fee", () => {
     // no guarantee that every problem will be found. roof-care-terms-dec01.test.ts.)
     // (Dec 1, later: version 2026-12-01.2. Term 9 no longer names leak call travel, and the last
     // term names a leak from a condition we reported. The same test file.)
-    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-01.2");
+    // (Dec 4, 2026: version 2026-12-04.1. Term 10 names automatic renewal and a twelfth term is
+    // its terms; owner: "go with option A". roof-care-auto-renew-dec04.test.ts.)
+    expect(ROOF_CARE_TERMS_VERSION).toBe("2026-12-04.1");
     expect(ROOF_CARE_TERMS[8]).toContain(
       "A year paid by card is refunded less the card processing fee on the amount refunded.",
     );
-    expect(ROOF_CARE_TERMS).toHaveLength(11);
+    expect(ROOF_CARE_TERMS).toHaveLength(12);
   });
 });
 

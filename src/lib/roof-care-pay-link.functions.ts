@@ -73,6 +73,14 @@ export interface PayDeps {
   base: string;
   /** Is paying by card online set up? */
   stripe: boolean;
+  /**
+   * Dec 4, 2026: automatic renewal on this page (roof-care-auto-renew.server.ts). Absent in a
+   * test that does not ask about it: then it is not offered.
+   */
+  autoRenew?: {
+    offer: (admin: Client, planId: string) => Promise<{ offer: string[]; on: boolean } | null>;
+    keep: (admin: Client, planId: string, by: string) => Promise<void>;
+  };
   owed: (admin: Client, plan: PlanRead) => Promise<number | null>;
   /** Nov 26: is a payment from the customer's bank account on its way? */
   card: (admin: Client, planId: string) => Promise<{ bank_pending: BankPending | null }>;
@@ -92,10 +100,12 @@ interface PlanRead {
   pay_token: string;
   /** Nov 26: read here too. A size nobody confirmed takes no payment on this page either. */
   size_unchecked: boolean | null;
+  /** Dec 4, 2026: who agreed to the plan, named when they agree to automatic renewal here. */
+  agreed_by?: string | null;
 }
 
 const PLAN_SELECT =
-  "id, plan, plan_number, site_id, status, price, renewal_credit, customer_email, renews_on, pay_token, size_unchecked" as const;
+  "id, plan, plan_number, site_id, status, price, renewal_credit, customer_email, renews_on, pay_token, size_unchecked, agreed_by" as const;
 
 const CLOSED: PublicPayFacts = {
   state: "closed",
@@ -194,11 +204,16 @@ export async function payPageFor(tokenIn: unknown, d: PayDeps): Promise<PublicPa
     site: await siteName(d.admin, plan.site_id),
     amount: cents != null ? cents / 100 : null,
     runs_until: state === "paid" ? plan.renews_on : null,
+    auto_renew: state === "pay" && d.autoRenew ? await d.autoRenew.offer(d.admin, plan.id) : null,
   };
 }
 
 /** The Pay button: the card payment page for this link's plan. */
-export async function payStartFor(tokenIn: unknown, d: PayDeps): Promise<{ url: string }> {
+export async function payStartFor(
+  tokenIn: unknown,
+  d: PayDeps,
+  opts: { auto_renew?: boolean } = {},
+): Promise<{ url: string }> {
   const token = cleanPayToken(tokenIn);
   if (!d.admin) {
     if (d.sample) throw new Error(PAY_SAMPLE_START);
@@ -216,6 +231,20 @@ export async function payStartFor(tokenIn: unknown, d: PayDeps): Promise<{ url: 
   if (!d.stripe || !d.base) throw new Error(PAY_OFFLINE);
   const cents = await d.owed(d.admin, plan);
   if (cents == null) throw new Error(PAY_CLOSED);
+  // Dec 4, 2026: the customer ticked automatic renewal beside its terms, online. Kept before
+  // the page is made, so the page saves the card. A failure stops here: they ticked it.
+  if (opts.auto_renew === true && d.autoRenew) {
+    try {
+      await d.autoRenew.keep(
+        d.admin,
+        plan.id,
+        `${(plan.agreed_by ?? "").trim() || "The customer"}`,
+      );
+    } catch (e) {
+      console.error("Payment link: automatic renewal was not kept —", e);
+      throw new Error(PUBLIC_TRY_AGAIN);
+    }
+  }
   const link = payLinkFor(d.base, plan.pay_token);
   try {
     const made = await d.makePage({
@@ -261,6 +290,19 @@ async function realDeps(): Promise<PayDeps> {
       if (!admin) throw new Error(PAY_OFFLINE);
       return checkout.openPlanCardPage(admin, ask);
     },
+    autoRenew: {
+      offer: async (a, planId) => {
+        const { planAutoRenewOffer } = await import("@/lib/roof-care-auto-renew.server");
+        const read = await planAutoRenewOffer(a, planId);
+        if (!read || read.plan["quoted_price"] != null || read.plan["pay_method"] !== "card")
+          return null;
+        return { offer: read.offer, on: read.plan["auto_renew"] === true };
+      },
+      keep: async (a, planId, by) => {
+        const { keepAutoRenew } = await import("@/lib/roof-care-auto-renew.server");
+        await keepAutoRenew(a, planId, "online", by);
+      },
+    },
   };
 }
 
@@ -272,9 +314,10 @@ export const publicPayPage = createServerFn({ method: "POST" })
 
 export const publicPayStart = createServerFn({ method: "POST" })
   .validator((d: unknown) => d)
-  .handler(async ({ data }): Promise<{ url: string }> =>
-    payStartFor((data as { token?: unknown } | null)?.token, await realDeps()),
-  );
+  .handler(async ({ data }): Promise<{ url: string }> => {
+    const d = data as { token?: unknown; auto_renew?: unknown } | null;
+    return payStartFor(d?.token, await realDeps(), { auto_renew: d?.auto_renew === true });
+  });
 
 // ── The office's side ────────────────────────────────────────────────────────────────────────
 

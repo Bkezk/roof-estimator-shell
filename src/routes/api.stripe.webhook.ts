@@ -93,7 +93,8 @@ async function run(request: Request): Promise<Response> {
 }
 
 async function handle(event: unknown): Promise<Response> {
-  const { stripeSecretKey, expirePlanCardPages } = await import("@/lib/roof-care-checkout.server");
+  const { stripeSecretKey, expirePlanCardPages, keepSavedCard } =
+    await import("@/lib/roof-care-checkout.server");
   const notifyMod = await import("@/lib/notify.server");
   const paid = paidPlanEvent(event);
   // Nov 24: a payment from a bank account says two more things before or instead of "paid":
@@ -309,6 +310,8 @@ async function handle(event: unknown): Promise<Response> {
     // Nov 26: the payment is in. Every other page still open for this plan is closed, so a
     // second one cannot be paid. After a payment that was short, too: its own page is over.
     await expirePlanCardPages(supabaseAdmin, plan.id, { over: overNow });
+    // Dec 4, 2026: a plan with automatic renewal keeps the card Stripe saved (best effort).
+    await keepSavedCard(supabaseAdmin, plan.id, event);
     // The payment as the database kept it: what it was for, what was owed, what is over.
     let payment: CardPaymentRow | null = null;
     try {

@@ -14,6 +14,7 @@
  * agreement that arrives weeks late is worse than none.
  */
 import {
+  appUrl,
   emailConfigured,
   hasServiceRole,
   sendEmail,
@@ -35,6 +36,7 @@ import {
   type FirstVisit,
 } from "@/lib/roof-care-plan";
 import { asPlanKey } from "@/lib/roof-care-plan";
+import { renewalLinkFor } from "@/lib/roof-care-auto-renew";
 import { localYmd, TASK_TZ } from "@/lib/tasks";
 import { plusDays } from "@/lib/working-days";
 
@@ -148,6 +150,7 @@ export async function dispatchPlanEmails(
   // the page had shown (page_price, newer than the generated types, so read loose). A read
   // that fails leaves the sentence out and nothing else.
   const pageShown = new Map<string, number>();
+  const autoRenew = new Map<string, { words: string; off_link: string }>();
   try {
     const loose = admin as unknown as {
       from: (t: string) => {
@@ -161,7 +164,7 @@ export async function dispatchPlanEmails(
     };
     const { data: rows } = await loose
       .from("roof_care_plans")
-      .select("id, page_price")
+      .select("id, page_price, auto_renew, auto_renew_words, renewal_token")
       .in(
         "id",
         due.map((p) => p.id),
@@ -169,6 +172,18 @@ export async function dispatchPlanEmails(
     for (const r of rows ?? []) {
       const page = readPagePrice(r.page_price);
       if (page?.choice === "today") pageShown.set(r.id, page.shown);
+      // Dec 4, 2026: automatic renewal's terms as agreed, and the link that turns it off.
+      const x = r as { auto_renew?: unknown; auto_renew_words?: unknown; renewal_token?: unknown };
+      if (
+        x.auto_renew === true &&
+        typeof x.auto_renew_words === "string" &&
+        x.renewal_token &&
+        appUrl()
+      )
+        autoRenew.set(r.id, {
+          words: x.auto_renew_words,
+          off_link: renewalLinkFor(appUrl(), String(x.renewal_token)),
+        });
     }
   } catch (e) {
     console.error("Roof Care plan email: the page's price was not read —", e);
@@ -201,6 +216,7 @@ export async function dispatchPlanEmails(
       contact,
       awaits_card: cardOnline && p.pay_method === "card" && p.status === "awaiting_payment",
       ...(pageShown.has(p.id) ? { page_price: { shown: pageShown.get(p.id)! } } : {}),
+      ...(autoRenew.has(p.id) ? { auto_renew: autoRenew.get(p.id)! } : {}),
     };
 
     if (!p.agreement_sent_at && p.status !== "ended" && p.signed_on >= since) {

@@ -342,7 +342,10 @@ then said: "we need some rules so the worst case on roof guard … doesnt happen
 **Not built yet, all with Stripe:**
 
 1. A pay link or QR code at the sign-up.
-2. Renewing by itself, its notice to the office, and its discount in dollars. **A rule it has
+2. Renewing by itself, its notice to the office, and its discount in dollars. **Part 1 built on
+   Dec 4, 2026** (owner: "go with option A"; `docs/qa/roof-care-auto-renew-part1-2026-12-04.md`):
+   the customer's tick and its terms, the saved card, turning it off, the Setup box. Part 2,
+   the 30-day email and the renewal-day charge, is still to build. **A rule it has
    to keep (the owner, Nov 20):** "we should probably ensure if someone ticks auto renew we dont
    charge them more if prices change and they auto renew w/o knowing". A plan that renews by
    itself never charges more than the yearly price the customer last agreed to, unless they

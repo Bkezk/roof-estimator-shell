@@ -31,6 +31,13 @@ How the two Stripe values are made (Nov 24, 2026, checked against Stripe's own p
   It needs one permission, Checkout Sessions: Write. The site opens a payment page with it
   and, since Nov 26, 2026, closes one and reads whether one is still open. All three are
   Checkout Sessions. A restricted key starts with `rk_`; the site takes either kind.
+- Automatic renewal (Dec 4, 2026; `src/lib/roof-care-auto-renew.ts`) asks more of the same key:
+  Customers: Write (Stripe makes a customer at a payment that saves the card), PaymentMethods:
+  Read (the saved card's brand and last four digits) and PaymentIntents: Write (reading the
+  payment now, and charging the saved card on the renewal day in part 2). The owner adds them
+  to the restricted key himself; no new secret and no new webhook event. Until they are added,
+  a payment page that cannot save the card is made without saving it, and the plan says the
+  card is not saved.
 - The webhook is made in Stripe under Workbench, Webhooks, "Create an event destination", for
   "Your account", with Snapshot events (the site does not read Thin events), sent to the
   endpoint above. Three events: `checkout.session.completed`,

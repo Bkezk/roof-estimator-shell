@@ -25,6 +25,7 @@ import { SidebarProvider, SidebarTrigger, SidebarInset, useSidebar } from "@/com
 import { foldMenuOnArrival } from "@/lib/narrow-menu";
 import { isPublicFormPath } from "@/lib/public-forms";
 import { isPublicPayPath } from "@/lib/roof-care-pay-link";
+import { isPublicRenewalPath } from "@/lib/roof-care-auto-renew";
 import { onRecoveryChange, recoveryState } from "@/lib/recovery-link";
 
 /**
@@ -150,7 +151,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
   // Nothing else is opened by this: every other path still sends a visitor to the sign-in.
   // Nov 23: and a Roof Care customer's own card payment link, a path that is exactly
   // /pay/<token> (lib/roof-care-pay-link.ts). The same bare page, the same rule.
-  const isPublicForm = isPublicFormPath(pathname) || isPublicPayPath(pathname);
+  // Dec 4, 2026: the customer's renewal page, where automatic renewal is turned off online.
+  const isPublicForm =
+    isPublicFormPath(pathname) || isPublicPayPath(pathname) || isPublicRenewalPath(pathname);
   const recovery = useSyncExternalStore(
     onRecoveryChange,
     () => recoveryState(window.sessionStorage),
