@@ -44,6 +44,8 @@ import { isAnnotatableRole, photoMarksSchema, serializePhotoMarks } from "@/lib/
 import { deletedPressProblem, deletedTicketProblem } from "@/lib/ticket-deleted";
 import { stopsOthersClocks } from "@/lib/ticket-taken-off";
 import { easternYmd, resolveFieldDay } from "@/lib/field-day";
+import { comingBackProblem } from "@/lib/coming-back";
+import { officeDay } from "@/lib/working-days";
 import {
   clockTransition,
   durationHours,
@@ -564,6 +566,11 @@ export const setFieldStatus = createServerFn({ method: "POST" })
         id: z.string().uuid(),
         to: z.enum(["en_route", "on_site", "leave", "done", "undo"]),
         day: phoneDay,
+        /** Leave site only: the day the technician is coming back (src/lib/coming-back.ts). */
+        back_on: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .optional(),
       })
       .parse(d),
   )
@@ -572,6 +579,13 @@ export const setFieldStatus = createServerFn({ method: "POST" })
     // so a refused day changes nothing.
     const at = new Date();
     const onDate = resolveFieldDay(data.day, at);
+    // "Coming back" (Dec 4, 2026; coming-back.ts): only with Leave site, and a day that can be
+    // booked, checked before anything is written so a refused day stops no clock.
+    if (data.back_on !== undefined) {
+      if (data.to !== "leave") throw new Error("A return day goes only with Leave site.");
+      const backProblem = comingBackProblem(data.back_on, officeDay(at));
+      if (backProblem) throw new Error(backProblem);
+    }
     const p = await me(context);
     // Complete is the lead's or the office's (the close-out, ownJob); the clock buttons are the
     // crew's too (clockJob).
@@ -718,7 +732,7 @@ export const setFieldStatus = createServerFn({ method: "POST" })
     } else if (data.to === "leave") {
       const t = clockTransition(open, "leave", job.id, at, job.helper_count, tech);
       if ((await applyClock(t)) === "moved") return moved;
-      if (!t.changed && !job.field_status) return unchanged(t);
+      if (!t.changed && !job.field_status && !data.back_on) return unchanged(t);
       transition = report(t);
       patch = { field_status: null };
       await note({ kind: "field", note: "left site" });
@@ -857,6 +871,16 @@ export const setFieldStatus = createServerFn({ method: "POST" })
       } catch (e) {
         console.error(`Ticket #${row.number}: the Service done timeline row was not written`, e);
       }
+    }
+    // "Coming back" (Dec 4, 2026): the ticket moves to the day he is coming back, with its
+    // reminders. Leave site never changes the stage, so nothing below is needed for it.
+    if (data.to === "leave" && data.back_on) {
+      const { moveTicketForReturn } = await import("@/lib/service.functions");
+      const back = await moveTicketForReturn(sb, row, data.back_on, officeDay(at), {
+        id: context.userId,
+        name: who,
+      });
+      return { row: back, transition, ...(warnings.length ? { warning: warnings.join(" ") } : {}) };
     }
     if (row.stage !== job.stage) {
       const { afterTicketStage } = await import("@/lib/ticket-events.server");

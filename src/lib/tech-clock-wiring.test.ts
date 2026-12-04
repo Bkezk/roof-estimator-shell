@@ -550,7 +550,8 @@ describe("My tickets (today-page.tsx): the clock's banner and buttons", () => {
       expect(today).toContain(label);
     expect(today).toContain('press_.mutate("en_route")');
     expect(today).toContain('press_.mutate("on_site")');
-    expect(today).toContain('press.mutate("leave")');
+    // Dec 4, 2026: Leave site opens "Coming back" first (leave-site-sheet.tsx).
+    expect(today).toContain('press.mutate(backOn ? { to: "leave", back_on: backOn } : "leave", {');
     // Owner, Oct 15 ("two On site buttons"): the card never repeats the banner's buttons.
     expect(today).not.toContain('press_.mutate("leave")');
     expect(today).not.toContain('actions.includes("complete")');
@@ -566,8 +567,8 @@ describe("My tickets (today-page.tsx): the clock's banner and buttons", () => {
     expect(today).toContain("— use the clock at the top");
   });
   it("a press sends the phone's day, re-reads the day, the clock and the time, and toasts pressLine from the server's report; failures are loud", () => {
-    expect(today).toContain("statusFn({ data: { id: ticket.id, to, day: localYmd() } }),");
-    expect(today).toContain("else toast.success(pressLine(transition, to, ticket));");
+    expect(today).toContain("to: pressTo(p),\n          day: localYmd(),");
+    expect(today).toContain("else toast.success(pressLine(transition, pressTo(p), ticket));");
     expect(flat(today)).toContain("fieldKeys.today, fieldKeys.clock, fieldKeys.time(ticket.id),");
     expect(today).toContain("[fieldKeys.time(left), fieldKeys.job(left), fieldKeys.events(left)]");
     expect(today).toContain('onError: (e) => loudError("The clock did not move", e),');
@@ -587,7 +588,7 @@ describe("the close-out (closeout.tsx): the clock line and Complete", () => {
     expect(closeout).toContain('data-line="closeout-clock"');
     expect(flat(closeout)).toContain("runningLabel( clockHere,");
     expect(closeout).toContain(
-      'await statusFn({ data: { id: job.id, to: "leave", day: localYmd() } }),',
+      'data: { id: job.id, to: "leave", day: localYmd(), ...(backOn ? { back_on: backOn } : {}) },',
     );
     expect(closeout).toContain("Leave site");
   });
@@ -748,7 +749,7 @@ describe("the server reports what the press did (audit risk 3)", () => {
     const today = read("src/components/service/today-page.tsx");
     expect(today).not.toContain("qc.getQueryData<MyClock | null>(fieldKeys.clock)");
     expect(today).not.toContain("pressLine(before");
-    expect(today).toContain("onSuccess: ({ transition, warning }, to) => {");
+    expect(today).toContain("onSuccess: ({ transition, warning }, p) => {");
     expect(today).toContain("if (warning) toast.warning(warning);");
     const closeout = read("src/components/service/closeout.tsx");
     expect(closeout).not.toContain("closedLine(");

@@ -10,9 +10,9 @@
  * People) and ?tab=margin (the report, now part of Business). Work Overview keeps the List and
  * the Calendar; routes/my-work.tsx sends an old /my-work?view=owner link here.
  */
-export const OWNER_TABS = ["people", "business"] as const;
+export const OWNER_TABS = ["people", "business", "timing"] as const;
 export type OwnerTab = (typeof OWNER_TABS)[number];
 
 /** ?tab= from the URL: people or business; the old names map over; anything else is People. */
 export const parseOwnerTab = (v: unknown): OwnerTab =>
-  v === "business" || v === "margin" ? "business" : "people";
+  v === "business" || v === "margin" ? "business" : v === "timing" ? "timing" : "people";

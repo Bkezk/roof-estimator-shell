@@ -1062,6 +1062,60 @@ async function logTicketDateMove(
   if (error) console.error("Could not log the date move", error.message);
 }
 
+/**
+ * "Coming back" on Leave site (owner, Dec 4, 2026: "go on 2"; src/lib/coming-back.ts): the
+ * ticket's date moves to the day the technician is coming back. A day somebody states is the
+ * ticket's date (boardDateWrite, "form"), so a date kept from the board is done with. The move
+ * is on the activity twice over: the date line every date move writes, and the technician's own
+ * "Not finished on …. Coming back …." line. Its reminders follow the new date (syncFollowup), so
+ * it is not overdue before then. Only an Open or Scheduled ticket moves; the caller (setFieldStatus)
+ * has already checked the day with comingBackProblem.
+ */
+export async function moveTicketForReturn(
+  sb: SupabaseClient<Database>,
+  job: ServiceJobRow,
+  day: string,
+  today: string,
+  actor: { id: string; name: string | null },
+): Promise<ServiceJobRow> {
+  if (job.stage !== "open" && job.stage !== "scheduled")
+    throw new Error("Only an open ticket can be moved to the day you are coming back.");
+  const write = boardDateWrite(
+    job,
+    { technician_id: job.technician_id, scheduled_date: day },
+    "form",
+  );
+  const { data: row, error } = await sb
+    .from("service_jobs")
+    .update(
+      withKeptDate(
+        {
+          scheduled_date: write.scheduled_date,
+          stage: job.technician_id && write.scheduled_date ? "scheduled" : job.stage,
+          updated_by_name: actor.name,
+        },
+        write,
+      ),
+    )
+    .eq("id", job.id)
+    .select("*")
+    .single();
+  if (error) throw new Error(`The ticket was not moved to ${day}: ${error.message}`);
+  await logTicketDateMove(sb, row.id, job.scheduled_date, row.scheduled_date, actor);
+  const { comingBackNote } = await import("@/lib/coming-back");
+  const { error: noteErr } = await sb.from("service_job_events").insert({
+    service_job_id: row.id,
+    kind: "note",
+    note: comingBackNote(day, today),
+    by_user: actor.id,
+    by_name: actor.name,
+    meta: { coming_back: day },
+  });
+  if (noteErr) console.error("Could not log the return day", noteErr.message);
+  await syncTicketFollowup(row, actor, sb, job.stage, job);
+  return row;
+}
+
 /** Stages at which the assignee's follow-up timer ends (Done: the tech's part is finished). */
 const TICKET_CLOSING: readonly ServiceStage[] = FINISHED_STAGES;
 /**

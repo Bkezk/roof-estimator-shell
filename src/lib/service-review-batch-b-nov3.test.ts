@@ -106,7 +106,10 @@ describe("22. a failed tap keeps a Try again", () => {
   });
   it("the repair chip, the time lines, the clock, the material tap and the signature use it", () => {
     expect(closeout).toContain('loudError("Could not add the repair", e, () => add.mutate(t))');
-    expect(closeout).toContain('loudError("The clock did not stop", e, () => leave.mutate())');
+    // Dec 4, 2026: the retry carries the return day the press had (coming-back.ts).
+    expect(closeout).toContain(
+      'loudError("The clock did not stop", e, () => leave.mutate(backOn))',
+    );
     expect(closeout).toContain("() => saveSig.mutate(png)");
     expect(shared).toContain('loudError("Could not save the time", e, () => save.mutate(v))');
     expect(shared).toContain('loudError("Could not add the time", e, () => save.mutate())');

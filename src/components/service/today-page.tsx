@@ -26,6 +26,8 @@
  * section; a card whose crew is already answered names it and "Change" reopens it.
  */
 import { useEffect, useState } from "react";
+import { comingBackToast } from "@/lib/coming-back";
+import { LeaveSiteSheet } from "./leave-site-sheet";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -114,6 +116,9 @@ function useTick(everyMs: number): number {
 }
 
 type ClockAction = "en_route" | "on_site" | "leave" | "undo";
+/** A press: the action, or Leave site with the day he is coming back (coming-back.ts). */
+type ClockPress = ClockAction | { to: "leave"; back_on: string };
+const pressTo = (p: ClockPress): ClockAction => (typeof p === "string" ? p : p.to);
 
 /**
  * A clock press on a ticket: setFieldStatus with the phone's day (field-day.ts), then the day,
@@ -127,11 +132,19 @@ function useClockPress(ticket: { id: string; number: number; customer_name: stri
   const qc = useQueryClient();
   const statusFn = useServerFn(setFieldStatus);
   return useMutation({
-    mutationFn: (to: ClockAction): Promise<FieldStatusResult> =>
-      statusFn({ data: { id: ticket.id, to, day: localYmd() } }),
-    onSuccess: ({ transition, warning }, to) => {
+    mutationFn: (p: ClockPress): Promise<FieldStatusResult> =>
+      statusFn({
+        data: {
+          id: ticket.id,
+          to: pressTo(p),
+          day: localYmd(),
+          ...(typeof p === "string" ? {} : { back_on: p.back_on }),
+        },
+      }),
+    onSuccess: ({ transition, warning }, p) => {
       if (transition.note === "moved") toast.info(CLOCK_MOVED_LINE);
-      else toast.success(pressLine(transition, to, ticket));
+      else toast.success(pressLine(transition, pressTo(p), ticket));
+      if (typeof p !== "string") toast.success(comingBackToast(ticket.number, p.back_on));
       if (warning) toast.warning(warning);
       // The ticket the clock left, when it was another one: its time and timeline changed too.
       const left =
@@ -380,6 +393,8 @@ function ClockBanner({ clock, jobs }: { clock: MyClock; jobs: TodayJob[] }) {
     customer_name: clock.customer_name,
   };
   const press = useClockPress(ticket);
+  // Leave site opens "Coming back" first (owner, Dec 4, 2026: "go on 2"; leave-site-sheet.tsx).
+  const [leaving, setLeaving] = useState(false);
   const openCloseout = () => {
     const j = jobs.find((x) => x.id === clock.service_job_id);
     if (j)
@@ -472,7 +487,7 @@ function ClockBanner({ clock, jobs }: { clock: MyClock; jobs: TodayJob[] }) {
               variant="outline"
               className="h-14 flex-1 flex-col gap-0 text-base font-semibold"
               disabled={press.isPending}
-              onClick={() => press.mutate("leave")}
+              onClick={() => setLeaving(true)}
             >
               <span className="flex items-center">
                 {press.isPending ? (
@@ -509,6 +524,17 @@ function ClockBanner({ clock, jobs }: { clock: MyClock; jobs: TodayJob[] }) {
           Started travel by mistake? Cancel it (nothing is logged)
         </button>
       )}
+      <LeaveSiteSheet
+        open={leaving}
+        onOpenChange={setLeaving}
+        number={clock.number}
+        busy={press.isPending}
+        onConfirm={(backOn) =>
+          press.mutate(backOn ? { to: "leave", back_on: backOn } : "leave", {
+            onSuccess: () => setLeaving(false),
+          })
+        }
+      />
     </section>
   );
 }

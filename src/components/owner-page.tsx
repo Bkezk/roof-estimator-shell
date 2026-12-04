@@ -17,6 +17,7 @@ import type { OwnerTab } from "@/lib/owner-page";
 import { MarginReport } from "@/components/margin-report";
 import { OwnerAttention } from "@/components/owner-attention";
 import { OwnerBusiness } from "@/components/owner-business";
+import { OwnerTiming } from "@/components/owner-timing";
 import { OwnerView } from "@/components/owner-view";
 import { Button } from "@/components/ui/button";
 
@@ -54,9 +55,20 @@ export function OwnerPage(props: { tab: OwnerTab; onTab: (tab: OwnerTab) => void
         >
           Business
         </Button>
+        {/* Owner, Dec 4, 2026 ("go on 2, 4, 5, 6, 7"): how long things take (owner-timing.tsx). */}
+        <Button
+          size="sm"
+          variant={tab === "timing" ? "default" : "ghost"}
+          aria-pressed={tab === "timing"}
+          onClick={() => props.onTab("timing")}
+        >
+          Timing
+        </Button>
       </div>
 
-      {tab === "people" ? (
+      {tab === "timing" ? (
+        <OwnerTiming />
+      ) : tab === "people" ? (
         <>
           {/* Owner, Nov 15: what has not been started or followed up, found by rules, first. */}
           <OwnerAttention />

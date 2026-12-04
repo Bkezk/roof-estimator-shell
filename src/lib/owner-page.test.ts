@@ -32,7 +32,9 @@ describe("access: /owner is an admin page, like Admin › Users", () => {
 
 describe("the ?tab= of /owner", () => {
   it("people and business; the old names land; anything else, or nothing, is People (Oct 21)", () => {
-    expect(OWNER_TABS).toEqual(["people", "business"]);
+    // Dec 4, 2026: Timing joined them ("go on 2, 4, 5, 6, 7"; owner-timing.tsx).
+    expect(OWNER_TABS).toEqual(["people", "business", "timing"]);
+    expect(parseOwnerTab("timing")).toBe("timing");
     expect(parseOwnerTab("people")).toBe("people");
     expect(parseOwnerTab("business")).toBe("business");
     // The first cut's names (Team | Margin), kept as aliases for bookmarks.
@@ -96,7 +98,9 @@ describe("source: the Owner page", () => {
     expect(page).toContain('onClick={() => props.onTab("business")}');
     expect(page).toMatch(/>\s*People\s*<\/Button>/);
     expect(page).toMatch(/>\s*Business\s*<\/Button>/);
-    expect(page.match(/aria-pressed=/g)).toHaveLength(2);
+    // People | Business | Timing (Dec 4, 2026).
+    expect(page.match(/aria-pressed=/g)).toHaveLength(3);
+    expect(page).toMatch(/>\s*Timing\s*<\/Button>/);
     expect(page).not.toMatch(/>\s*Team\s*<\/Button>/);
     expect(page).not.toMatch(/>\s*Margin\s*<\/Button>/);
   });

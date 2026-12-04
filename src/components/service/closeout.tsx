@@ -58,6 +58,8 @@
  * warranty and other keep the seven repair steps (the owner did not say otherwise for scope).
  */
 import { useEffect, useRef, useState } from "react";
+import { comingBackToast } from "@/lib/coming-back";
+import { LeaveSiteSheet } from "./leave-site-sheet";
 import { flushSync } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -813,12 +815,18 @@ function CloseoutForm({ job }: { job: ServiceJobWithTech }) {
     const t = setInterval(() => setTick(Date.now()), 30_000);
     return () => clearInterval(t);
   }, []);
+  // Leave site opens "Coming back" first (Dec 4, 2026; leave-site-sheet.tsx).
+  const [leaving, setLeaving] = useState(false);
   const leave = useMutation({
-    mutationFn: async () =>
+    mutationFn: async (backOn: string | null) =>
       // The toast says what the server did (its report), not what the cached clock promised.
-      await statusFn({ data: { id: job.id, to: "leave", day: localYmd() } }),
-    onSuccess: ({ transition, warning }) => {
+      await statusFn({
+        data: { id: job.id, to: "leave", day: localYmd(), ...(backOn ? { back_on: backOn } : {}) },
+      }),
+    onSuccess: ({ transition, warning }, backOn) => {
+      setLeaving(false);
       toast.success(pressLine(transition, "leave", job));
+      if (backOn) toast.success(comingBackToast(job.number, backOn));
       if (warning) toast.warning(warning);
       for (const k of [
         fieldKeys.clock,
@@ -829,7 +837,7 @@ function CloseoutForm({ job }: { job: ServiceJobWithTech }) {
       ])
         void qc.invalidateQueries({ queryKey: k });
     },
-    onError: (e) => loudError("The clock did not stop", e, () => leave.mutate()),
+    onError: (e, backOn) => loudError("The clock did not stop", e, () => leave.mutate(backOn)),
   });
 
   const [stored] = useState<TextDraft | null>(() => readDraft(job.id));
@@ -1251,7 +1259,7 @@ function CloseoutForm({ job }: { job: ServiceJobWithTech }) {
             variant="outline"
             className="h-11"
             disabled={leave.isPending || busy}
-            onClick={() => leave.mutate()}
+            onClick={() => setLeaving(true)}
           >
             {leave.isPending ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -1260,6 +1268,13 @@ function CloseoutForm({ job }: { job: ServiceJobWithTech }) {
             )}
             Leave site
           </Button>
+          <LeaveSiteSheet
+            open={leaving}
+            onOpenChange={setLeaving}
+            number={job.number}
+            busy={leave.isPending}
+            onConfirm={(backOn) => leave.mutate(backOn)}
+          />
         </div>
       )}
       <StepStrip

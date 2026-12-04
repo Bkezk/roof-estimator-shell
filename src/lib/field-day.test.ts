@@ -319,7 +319,8 @@ describe("the phone sends its own day with every field action that stamps one", 
     const today = readFileSync("src/components/service/today-page.tsx", "utf8");
     // Owner, Oct 15: Start travel / On site / Leave site send the phone's day (the Oct 8 screen
     // had no button that stamped one).
-    expect(today).toContain("statusFn({ data: { id: ticket.id, to, day: localYmd() } }),");
+    // Dec 4, 2026: a press may carry the return day (coming-back.ts), so the data is built.
+    expect(today).toContain("to: pressTo(p),\n          day: localYmd(),");
     expect(today).toContain("search: { id: j.id, closeout: 1 }");
     const closeout = readFileSync("src/components/service/closeout.tsx", "utf8");
     expect(closeout).toContain('statusFn({ data: { id: job.id, to: "done", day: localYmd() } })');
