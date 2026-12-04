@@ -286,8 +286,26 @@ describe("the migration", () => {
       "insert into public.inspection_checklist_items (label, sort) select 'Gutters/downspouts', 45 where not exists ( select 1 from public.inspection_checklist_items where label = 'Gutters/downspouts');",
     );
     expect(flat).not.toContain("delete from");
+    // Dec 4, 2026: "Membrane condition" became "Roofing material condition" (20261204300000).
+    const dec04 = readFileSync(
+      new URL(
+        "../../supabase/migrations/20261204300000_roofing_material_condition.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    )
+      .replace(/--[^\n]*/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    expect(dec04).toBe(
+      "update public.inspection_checklist_items set label = 'Roofing material condition' where label = 'Membrane condition';",
+    );
+    const relabel: Record<string, string> = {
+      Flashings: "Perimeter flashings",
+      "Membrane condition": "Roofing material condition",
+    };
     const live = [
-      ...seeded.map((r) => (r.label === "Flashings" ? { ...r, label: "Perimeter flashings" } : r)),
+      ...seeded.map((r) => (relabel[r.label] ? { ...r, label: relabel[r.label]! } : r)),
       { label: "Gutters/downspouts", sort: 45 },
     ]
       .sort((a, b) => a.sort - b.sort)

@@ -39,7 +39,9 @@ import { FINISHED_STAGES } from "@/lib/ticket-stages";
  * "Gutters/downspouts" added between Drains/scuppers and Penetrations).
  */
 export const DEFAULT_CHECKLIST = [
-  "Membrane condition",
+  // Dec 4, 2026 (owner: "membrane condition needs to be updated to roofing material condition";
+  // 20261204300000).
+  "Roofing material condition",
   "Seams",
   "Perimeter flashings",
   "Drains/scuppers",
