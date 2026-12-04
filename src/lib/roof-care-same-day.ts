@@ -130,22 +130,19 @@ export function firstPickKept(first: FirstVisit | null, offered: boolean): First
 export const SAME_DAY_CHOICE = "The same day, if your payment is received today before noon";
 export const SAME_DAY_OTHERWISE = "Otherwise your first inspection is in the inspection window.";
 
-export const SAME_DAY_AFTER_NOON_LINE = "A same day inspection is not offered after noon.";
-export const SAME_DAY_OTHER_JOBS_LINE =
-  "A same day inspection is not offered while you have other jobs today that are not finished.";
 /** The read of the person's jobs failed: said, never swallowed. */
 export const SAME_DAY_NOT_READ_LINE =
   "Your jobs for today could not be read, so a same day inspection is not offered. Close this window and open it again.";
 
 /**
- * The one muted line under the first inspection choices, so the technician can answer the
- * customer. Nothing for a person who is not a technician: the choice is simply not there.
- * `read_failed`: the window's read of the jobs failed (while it is only loading, nothing is said).
+ * The one muted line under the first inspection choices: only when the window's read of the jobs
+ * failed (while it is only loading, nothing is said). Past noon or with other jobs open the choice
+ * is simply not there, with no line (Dec 4, 2026, owner: "we dont need this line to show, the
+ * option is there if its before noon and the tech has no other jobs and its not if those
+ * parameters arent met"). Nothing for a person who is not a technician either.
  */
 export function sameDayLine(a: SameDayAnswer, read_failed = false): string | null {
   if (a.offered) return null;
-  if (a.why === "past_noon") return SAME_DAY_AFTER_NOON_LINE;
-  if (a.why === "other_jobs") return SAME_DAY_OTHER_JOBS_LINE;
   if (a.why === "not_read" && read_failed) return SAME_DAY_NOT_READ_LINE;
   return null;
 }

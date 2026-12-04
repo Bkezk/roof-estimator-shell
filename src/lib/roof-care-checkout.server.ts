@@ -214,7 +214,12 @@ async function expireOne(id: string, key: string, fetcher: typeof fetch): Promis
 export async function expirePlanCardPages(
   admin: Client,
   planId: string,
-  opts: { fetcher?: typeof fetch; nowS?: number } = {},
+  opts: {
+    fetcher?: typeof fetch;
+    nowS?: number;
+    /** Pages known to be over (the one Stripe's message is about): marked, never asked about. */
+    over?: readonly string[];
+  } = {},
 ): Promise<{ closed: number; failed: string[] }> {
   const out = { closed: 0, failed: [] as string[] };
   try {
@@ -225,8 +230,9 @@ export async function expirePlanCardPages(
     const key = stripeSecretKey();
     const done: string[] = [];
     for (const s of open) {
-      // Over by itself: nothing to ask Stripe.
-      if (s.expires > 0 && s.expires <= nowS) {
+      // Over by itself, or the page just paid on: nothing to ask Stripe (a paid page cannot
+      // be closed, and Stripe answers that with a 400; Dec 4, 2026).
+      if ((s.expires > 0 && s.expires <= nowS) || opts.over?.includes(s.id)) {
         done.push(s.id);
         continue;
       }

@@ -276,6 +276,20 @@ export interface PaidEvent {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
+ * The checkout page an event is about ("cs_…"), or null. Dec 4, 2026: after the owner's live
+ * payment the site asked Stripe to close the page that had just been paid, and Stripe answered
+ * 400 (a paid page cannot be closed). The page an event names is over: it is marked closed on
+ * the plan without asking Stripe (expirePlanCardPages `over`).
+ */
+export function eventSessionId(event: unknown): string | null {
+  const o = (
+    ((event ?? {}) as Record<string, unknown>)["data"] as Record<string, unknown> | undefined
+  )?.["object"] as Record<string, unknown> | undefined;
+  const id = o?.["id"];
+  return typeof id === "string" && id.startsWith("cs_") ? id : null;
+}
+
+/**
  * A paid Roof Care checkout out of Stripe's event, or null for anything else (another kind of
  * event, a checkout of something that is not a plan, one not paid yet, another currency).
  */

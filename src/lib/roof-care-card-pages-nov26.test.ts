@@ -26,6 +26,7 @@ import {
   CARD_PAGE_NOT_KEPT,
   cardPageKey,
   cardPageTimes,
+  eventSessionId,
   checkoutForm,
   openCardSessions,
   readCardSessions,
@@ -403,7 +404,10 @@ describe("4. the one door a card page is made through", () => {
   });
   it("the route closes the plan's other pages once a payment is in, and when a bank payment starts", () => {
     const route = flat("src/routes/api.stripe.webhook.ts");
-    expect(route.split("await expirePlanCardPages(supabaseAdmin, plan.id);")).toHaveLength(3);
+    // Dec 4, 2026: with the page the message is about marked, not asked about.
+    expect(
+      route.split("await expirePlanCardPages(supabaseAdmin, plan.id, { over: overNow });"),
+    ).toHaveLength(3);
   });
 });
 
@@ -443,5 +447,38 @@ describe("the database", () => {
     expect(sql).toContain(
       "revoke all on function public.roof_care_card_sessions_closed(uuid, text[]) from public, anon, authenticated; grant execute on function public.roof_care_card_sessions_closed(uuid, text[]) to service_role;",
     );
+  });
+});
+
+describe("the page just paid on is marked, never asked about (Dec 4, 2026)", () => {
+  // The owner's first live payment: after it, the site asked Stripe to close the page that had
+  // just been paid, and Stripe's log showed a 400 (a paid page cannot be closed).
+  it("`over` marks the paid page closed with no call to Stripe; the other open page is closed", async () => {
+    const env = world([
+      { id: "cs_live_paid_now", cents: 84000, via: "office", expires: NOW + 3000 },
+      { id: "cs_live_other01", cents: 84000, via: "link", expires: NOW + 3000 },
+    ]);
+    const s = stripe({ status: { cs_live_paid_now: "complete" } });
+    expect(
+      await expirePlanCardPages(env.db, PLAN, {
+        fetcher: s.fetcher,
+        nowS: NOW,
+        over: ["cs_live_paid_now"],
+      }),
+    ).toEqual({ closed: 1, failed: [] });
+    expect(s.calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "POST https://api.stripe.com/v1/checkout/sessions/cs_live_other01/expire",
+    ]);
+    expect(kept(env).every((x) => x.closed)).toBe(true);
+  });
+  it("the webhook hands the page its message is about, and the event's page id is read", () => {
+    expect(eventSessionId({ data: { object: { id: "cs_live_abc" } } })).toBe("cs_live_abc");
+    expect(eventSessionId({ data: { object: { id: "pi_123" } } })).toBeNull();
+    expect(eventSessionId(null)).toBeNull();
+    const hook = flat("src/routes/api.stripe.webhook.ts");
+    expect(hook).toContain("const sessionId = eventSessionId(event);");
+    expect(
+      hook.match(/expirePlanCardPages\(supabaseAdmin, plan\.id, \{ over: overNow \}\)/g),
+    ).toHaveLength(2);
   });
 });

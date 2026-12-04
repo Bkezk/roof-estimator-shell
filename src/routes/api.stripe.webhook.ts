@@ -48,6 +48,7 @@ import {
   cardPaidNotice,
   eventMode,
   eventModeFits,
+  eventSessionId,
   paidPlanEvent,
   stripeKeyMode,
   unmatchedMoneyNotice,
@@ -101,6 +102,10 @@ async function handle(event: unknown): Promise<Response> {
   // Nov 26: paid on one of our pages, and not readable as a plan's payment (another currency).
   const odd = paid || bank ? null : unmatchedPaidEvent(event);
   const about = paid ?? bank ?? odd;
+  // The page this message is about is over (paid, or its bank payment started): when the
+  // plan's other pages are closed, it is marked without asking Stripe (Dec 4, 2026).
+  const sessionId = eventSessionId(event);
+  const overNow = sessionId ? [sessionId] : [];
   if (!about) return Response.json({ ok: true, handled: false });
 
   // Nov 24: a notice counts only when it is from the same side of Stripe, test or live, as the
@@ -246,7 +251,7 @@ async function handle(event: unknown): Promise<Response> {
     };
     if (bank.step === "started" && step === "started") {
       // Money is on its way: any other page still open for this plan is closed.
-      await expirePlanCardPages(supabaseAdmin, plan.id);
+      await expirePlanCardPages(supabaseAdmin, plan.id, { over: overNow });
       try {
         await notifyMod.notify(await admins(), bankPaymentNotice(facts), supabaseAdmin);
       } catch (e) {
@@ -303,7 +308,7 @@ async function handle(event: unknown): Promise<Response> {
   if (result !== "already") {
     // Nov 26: the payment is in. Every other page still open for this plan is closed, so a
     // second one cannot be paid. After a payment that was short, too: its own page is over.
-    await expirePlanCardPages(supabaseAdmin, plan.id);
+    await expirePlanCardPages(supabaseAdmin, plan.id, { over: overNow });
     // The payment as the database kept it: what it was for, what was owed, what is over.
     let payment: CardPaymentRow | null = null;
     try {

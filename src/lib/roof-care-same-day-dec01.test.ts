@@ -36,10 +36,8 @@ import {
   isSameDayRefusal,
   otherJobsOpen,
   pastOfficeNoon,
-  SAME_DAY_AFTER_NOON_LINE,
   SAME_DAY_FINISHED_STAGES,
   SAME_DAY_NOT_READ_LINE,
-  SAME_DAY_OTHER_JOBS_LINE,
   SAME_DAY_REFUSALS,
   sameDayClock,
   sameDayLine,
@@ -220,13 +218,14 @@ describe("who is offered it", () => {
 });
 
 describe("the words", () => {
-  it("one plain line under the choices, and none for a person who is not a technician", () => {
-    expect(SAME_DAY_AFTER_NOON_LINE).toBe("A same day inspection is not offered after noon.");
-    expect(SAME_DAY_OTHER_JOBS_LINE).toBe(
-      "A same day inspection is not offered while you have other jobs today that are not finished.",
-    );
-    expect(sameDayLine({ offered: false, why: "past_noon" })).toBe(SAME_DAY_AFTER_NOON_LINE);
-    expect(sameDayLine({ offered: false, why: "other_jobs" })).toBe(SAME_DAY_OTHER_JOBS_LINE);
+  it("no line when the choice is not offered: past noon, other jobs, not a technician (Dec 4)", () => {
+    // Owner, Dec 4, 2026: "we dont need this line to show, the option is there if its before
+    // noon and the tech has no other jobs and its not if those parameters arent met".
+    expect(sameDayLine({ offered: false, why: "past_noon" })).toBeNull();
+    expect(sameDayLine({ offered: false, why: "other_jobs" })).toBeNull();
+    const src = readFileSync("src/lib/roof-care-same-day.ts", "utf8");
+    expect(src).not.toContain("A same day inspection is not offered after noon.");
+    expect(src).not.toContain("A same day inspection is not offered while you have other jobs");
     expect(sameDayLine({ offered: false, why: "not_technician" })).toBeNull();
     expect(sameDayLine({ offered: true, why: null })).toBeNull();
   });
@@ -256,12 +255,7 @@ describe("the words", () => {
     expect(isSameDayRefusal("The price changed")).toBe(false);
   });
   it("no jargon, no dash and no arrow in anything shown, and nobody is sent to the office", () => {
-    for (const s of [
-      SAME_DAY_AFTER_NOON_LINE,
-      SAME_DAY_OTHER_JOBS_LINE,
-      SAME_DAY_NOT_READ_LINE,
-      ...Object.values(SAME_DAY_REFUSALS),
-    ]) {
+    for (const s of [SAME_DAY_NOT_READ_LINE, ...Object.values(SAME_DAY_REFUSALS)]) {
       expect(s).not.toMatch(/[—–→]|->/);
       expect(s.toLowerCase()).not.toContain("office");
     }
