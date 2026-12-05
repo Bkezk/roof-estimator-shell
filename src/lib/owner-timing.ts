@@ -425,6 +425,8 @@ export interface LateBid {
   sent: string | null;
   /** Calendar days after the due day: to the day it was sent, or to today. */
   daysLate: number;
+  /** Marked Lost from Draft after its due day, never marked Sent (Dec 5, 2026). */
+  lostFromDraft?: boolean;
   /** Who started it, by name; null when unknown. */
   person: string | null;
 }
@@ -453,13 +455,29 @@ const dayDiff = (from: string, to: string) =>
 export function bidAgainstDue(
   b: BidIn,
   today: string,
-): { late: boolean; sent: string | null; daysLate: number } | null {
+): { late: boolean; sent: string | null; daysLate: number; lostFromDraft?: true } | null {
   const due = b.due_date;
   if (!due || !/^\d{4}-\d{2}-\d{2}$/.test(due)) return null;
   if (b.submitted_at) {
     const sent = officeDay(b.submitted_at);
     const late = sent > due;
     return { late, sent, daysLate: late ? dayDiff(due, sent) : 0 };
+  }
+  // Never marked Sent (Dec 5, 2026, owner: "go with 1", after "my fear is people make them won
+  // or lost to avoid it ending up on the overdue tab", "we really need to know if we lost a bid
+  // because it went overdue" and "1 would count won bids late when we wouldn't have won them if
+  // they were late"). Won: it went out in time, or it would not have been won. Lost after its due
+  // day: overdue, from the due day to the day it was marked Lost, so marking a late draft Lost
+  // never hides it. Lost on or before its due day: on time. Unused: another version of a
+  // project, not counted.
+  if (b.status === "won") return { late: false, sent: null, daysLate: 0 };
+  if (b.status === "lost") {
+    const lostOn = b.status_changed_at ? officeDay(b.status_changed_at) : null;
+    if (!lostOn) return null;
+    const late = lostOn > due;
+    return late
+      ? { late, sent: null, daysLate: dayDiff(due, lostOn), lostFromDraft: true }
+      : { late, sent: null, daysLate: 0 };
   }
   if (b.status !== "draft") return null;
   if (due >= today) return null;
@@ -498,7 +516,8 @@ export function bidOverdue(
   for (const b of bids) {
     const m = bidAgainstDue(b, today);
     if (!m) continue;
-    if (m.late && m.sent === null) overdueNow += 1;
+    // Still a Draft and past due today: never a bid already marked Won or Lost.
+    if (m.late && m.sent === null && b.status === "draft") overdueNow += 1;
     const due = b.due_date!;
     if (due > start && due <= today) these.push({ b, m });
     else if (due > prevStart && due <= start) {
@@ -531,6 +550,7 @@ export function bidOverdue(
         due: b.due_date!,
         sent: m.sent,
         daysLate: m.daysLate,
+        ...(m.lostFromDraft ? { lostFromDraft: true } : {}),
         person: b.created_by ? (names.get(b.created_by) ?? null) : null,
       }))
       .sort((a, b) => b.due.localeCompare(a.due)),

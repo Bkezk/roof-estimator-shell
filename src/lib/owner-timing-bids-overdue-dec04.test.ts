@@ -53,10 +53,10 @@ describe("one bid against its due day", () => {
     expect(bidAgainstDue(bid({ status: "draft", due_date: TODAY }), TODAY)).toBeNull();
     expect(bidAgainstDue(bid({ status: "draft", due_date: "2026-12-11" }), TODAY)).toBeNull();
   });
-  it("not measured: no due day, or Won, Lost or Unused with no sent day", () => {
+  it("not measured: no due day, an Unused bid never sent, or a Lost one with no decided day", () => {
     expect(bidAgainstDue(bid({ submitted_at: "2026-11-23T15:00:00Z" }), TODAY)).toBeNull();
-    for (const status of ["won", "lost", "unused"])
-      expect(bidAgainstDue(bid({ status, due_date: "2026-11-20" }), TODAY)).toBeNull();
+    expect(bidAgainstDue(bid({ status: "unused", due_date: "2026-11-20" }), TODAY)).toBeNull();
+    expect(bidAgainstDue(bid({ status: "lost", due_date: "2026-11-20" }), TODAY)).toBeNull();
     // Won with a sent day is measured by it.
     expect(
       bidAgainstDue(
@@ -64,6 +64,56 @@ describe("one bid against its due day", () => {
         TODAY,
       )?.late,
     ).toBe(false);
+  });
+});
+
+describe('a draft marked Won or Lost without ever being Sent (Dec 5, 2026, owner: "go with 1")', () => {
+  // Owner: "my fear is people make them won or lost to avoid it ending up on the overdue tab",
+  // "we really need to know if we lost a bid because it went overdue", and "1 would count won
+  // bids late when we wouldn't have won them if they were late".
+  it("marked Lost after its due day: overdue, from the due day to the day it was marked Lost", () => {
+    expect(
+      bidAgainstDue(
+        bid({ status: "lost", due_date: "2026-11-09", status_changed_at: "2026-11-30T15:00:00Z" }),
+        TODAY,
+      ),
+    ).toEqual({ late: true, sent: null, daysLate: 21, lostFromDraft: true });
+  });
+  it("marked Lost on or before its due day: on time", () => {
+    expect(
+      bidAgainstDue(
+        bid({ status: "lost", due_date: "2026-12-02", status_changed_at: "2026-12-02T15:00:00Z" }),
+        TODAY,
+      ),
+    ).toEqual({ late: false, sent: null, daysLate: 0 });
+  });
+  it("marked Won: on time, whenever it was marked, as a late bid would not have been won", () => {
+    expect(
+      bidAgainstDue(
+        bid({ status: "won", due_date: "2026-11-09", status_changed_at: "2026-11-16T15:00:00Z" }),
+        TODAY,
+      ),
+    ).toEqual({ late: false, sent: null, daysLate: 0 });
+  });
+  it("the late list says it was marked Lost, never Sent", () => {
+    const o = bidOverdue(
+      [
+        bid({
+          id: "x",
+          name: "Lost late",
+          status: "lost",
+          due_date: "2026-11-20",
+          status_changed_at: "2026-11-25T15:00:00Z",
+        }),
+      ],
+      30,
+      NOW,
+      names,
+    );
+    expect(o).toMatchObject({ count: 1, late: 1, overdueNow: 0 });
+    expect(o.list[0]).toMatchObject({ id: "x", lostFromDraft: true, daysLate: 5 });
+    const c = readFileSync("src/components/owner-timing.tsx", "utf8");
+    expect(c).toContain('"marked Lost, never Sent"');
   });
 });
 
@@ -94,7 +144,7 @@ describe("the share for a period", () => {
     bid({ id: "6", due_date: "2026-10-10", submitted_at: "2026-10-09T15:00:00Z" }),
     // Not counted.
     bid({ id: "7", status: "draft", due_date: "2026-12-11" }),
-    bid({ id: "8", status: "lost", due_date: "2026-11-20" }),
+    bid({ id: "8", status: "unused", due_date: "2026-11-20" }),
   ];
   it("counts the bids due in the period, and those late, with the period before", () => {
     const o = bidOverdue(bids, 30, NOW, names);

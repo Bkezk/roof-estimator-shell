@@ -92,3 +92,17 @@ Nothing showed it: Work Overview and Owner › People show only the bids overdue
 - Bids are no longer in Open now by age.
 - Seen on the live data that evening: 5 of 8 bids due in the last 90 days, 63%.
 - `src/lib/owner-timing.ts` `bidOverdue`; tests `src/lib/owner-timing-bids-overdue-dec04.test.ts`.
+
+### A draft marked Won or Lost without being Sent (Dec 5, 2026)
+
+The owner: "my fear is people make them won or lost to avoid it ending up on the overdue tab",
+"we really need to know if we lost a bid because it went overdue", "1 would count won bids late
+when we wouldn't have won them if they were late", then "go with 1". A bid never marked Sent:
+
+- marked Lost after its due day counts as overdue, from the due day to the day it was marked
+  Lost, and the late list says "marked Lost, never Sent";
+- marked Lost on or before its due day counts as on time;
+- marked Won counts as on time: a late bid would not have been won;
+- marked Unused is not counted, as another version of a project.
+
+It counts in the period its due day falls in, as every bid on the tile does.

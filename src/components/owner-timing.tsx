@@ -144,8 +144,8 @@ function LateBids({ o }: { o: BidOverdue }) {
     >
       <h2 className="text-base font-semibold">Bids that went overdue</h2>
       <p className="text-sm text-muted-foreground">
-        A bid is overdue when it is sent after its due day, or is still a draft once its due day has
-        passed.{" "}
+        A bid is overdue when it is sent after its due day, is still a draft once its due day has
+        passed, or is marked Lost from draft after its due day.{" "}
         {o.overdueNow > 0
           ? `${o.overdueNow} ${o.overdueNow === 1 ? "draft is" : "drafts are"} past due right now.`
           : "No draft is past due right now."}
@@ -158,7 +158,13 @@ function LateBids({ o }: { o: BidOverdue }) {
                 {b.label}
               </Go>
               <span className="shrink-0 text-muted-foreground">
-                Due {dayWords(b.due)} · {b.sent ? `sent ${dayWords(b.sent)}` : "not sent yet"} ·{" "}
+                Due {dayWords(b.due)} ·{" "}
+                {b.sent
+                  ? `sent ${dayWords(b.sent)}`
+                  : b.lostFromDraft
+                    ? "marked Lost, never Sent"
+                    : "not sent yet"}{" "}
+                ·{" "}
                 <span className="font-semibold text-foreground">
                   {b.daysLate} {b.daysLate === 1 ? "day" : "days"} late
                 </span>
